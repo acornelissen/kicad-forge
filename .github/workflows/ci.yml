@@ -13,11 +13,15 @@ jobs:
 
       - uses: jdx/mise-action@7a4e45a543138629540c9a1616d08632b893e492 # v5.0.1
 
-      - run: uv sync
+      # --locked: a pyproject.toml change that was not followed by `uv lock`
+      # fails here, where it is cheap, and not in someone's install.
+      - run: uv sync --locked
+
+      # Seconds, so it goes first: a formatting slip should not wait for
+      # the tests to say so.
+      - run: mise run lint
 
       # Private-corpus and kicad-marked tests skip gracefully when their
       # fixtures aren't present (see tests/conftest.py) - no KiCad install
       # needed here, and no private repos are available in this CI.
       - run: mise run test
-
-      - run: mise run lint

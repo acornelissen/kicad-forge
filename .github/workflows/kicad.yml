@@ -31,8 +31,41 @@ jobs:
           ls /usr/share/kicad/3dmodels | head -3 || echo "no 3D model library"
 
       # kforge needs 3.13; uv fetches it. pcbnew stays on the image's Python,
-      # which kforge reaches through KFORGE_KICAD_PYTHON.
-      - run: uv sync
+      # which kforge reaches through KFORGE_KICAD_PYTHON. The skidl extra is
+      # for the tutorial board, which is rebuilt from its SKiDL circuit.
+      - run: uv sync --locked --extra skidl
+
+      # The tutorial board's rebuild also routes it: Java 25 from mise.toml,
+      # and the Freerouting release kforge is written against, checked
+      # against the digest kforge holds before it is put where kforge runs it.
+      - uses: jdx/mise-action@7a4e45a543138629540c9a1616d08632b893e492 # v5.0.1
+        with:
+          install_args: java
+
+      - name: Fetch the pinned Freerouting
+        run: |
+          set -eu
+          java -version
+          uv run python - <<'EOF'
+          import hashlib
+          import urllib.request
+
+          from kforge.board import FREEROUTING_SHA256, FREEROUTING_VERSION, freerouting_jar
+
+          jar = freerouting_jar()
+          url = (
+              "https://github.com/freerouting/freerouting/releases/download/"
+              f"v{FREEROUTING_VERSION}/freerouting-{FREEROUTING_VERSION}.jar"
+          )
+          with urllib.request.urlopen(url, timeout=120) as response:
+              data = response.read()
+          digest = hashlib.sha256(data).hexdigest()
+          if digest != FREEROUTING_SHA256:
+              raise SystemExit(f"freerouting digest {digest} is not the pinned one")
+          jar.parent.mkdir(parents=True, exist_ok=True)
+          jar.write_bytes(data)
+          print(f"freerouting {FREEROUTING_VERSION} -> {jar}")
+          EOF
 
       # A fresh KiCad install has no usable global library tables.
       - name: Write KiCad's global library tables
@@ -64,3 +97,17 @@ jobs:
           KICAD10_SYMBOL_DIR: /usr/share/kicad/symbols
           KICAD10_3DMODEL_DIR: /usr/share/kicad/3dmodels
         run: uv run pytest -m kicad -q -rs
+
+      # The rebuild skips where it cannot route. Here it can, so a skip is
+      # a broken job, not a quiet one.
+      - name: The tutorial board was rebuilt, not skipped
+        env:
+          KFORGE_KICAD_PYTHON: /usr/bin/python3
+          KICAD10_FOOTPRINT_DIR: /usr/share/kicad/footprints
+          KICAD10_SYMBOL_DIR: /usr/share/kicad/symbols
+          KICAD10_3DMODEL_DIR: /usr/share/kicad/3dmodels
+        run: |
+          set -eu
+          uv run pytest tests/test_example_qwiic.py -q -rs \
+            -k rebuilds_from_its_circuit | tee rebuild.txt
+          grep -q "1 passed" rebuild.txt
