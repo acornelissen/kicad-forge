@@ -36,6 +36,14 @@ def _cmd_gate(args: argparse.Namespace) -> int:
             f"and under {repo})"
         )
     sch, pcb = resolve(repo, given(args.sch), given(args.pcb))
+    if sch is not None and not sch.exists():
+        # kforge.toml names the schematic before it is drawn. Running the
+        # gates on it had each one report that it could not check, which is
+        # true and beside the point: there is nothing to gate yet.
+        raise ForgeError(
+            f"schematic not found: {sch}. kforge.toml names it and it is not "
+            "there yet; `kforge next` says what draws it"
+        )
     if pcb is not None and not pcb.exists():
         # Schematic-first capture names the pcb in kforge.toml before it is
         # drawn, so the sch stage carries on without it. Layout and fab

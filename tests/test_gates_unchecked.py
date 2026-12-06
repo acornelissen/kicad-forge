@@ -145,3 +145,19 @@ def test_the_verdict_names_the_gates_that_did_not_apply(tmp_path, capsys, monkey
     lines = capsys.readouterr().out.splitlines()
     assert lines[-2] == "not applied (2): OPT-A, OPT-B"
     assert lines[-1] == "SHIPPABLE"
+
+
+@pytest.mark.parametrize("stage", ["sch", "layout", "fab"])
+def test_a_named_schematic_that_is_not_there_gets_no_verdict(tmp_path, capsys, stage):
+    """kforge.toml names the schematic before it is drawn. The gates used to
+    run anyway and report four of themselves as unable to check; the true
+    answer is that there is nothing to gate yet."""
+    (tmp_path / "kforge.toml").write_text(
+        '[board]\nsch = "b.kicad_sch"\npcb = "b.kicad_pcb"\n'
+    )
+    (tmp_path / "b.kicad_pcb").write_text(PCB)
+    assert main(["gate", "--stage", stage, "--repo", str(tmp_path)]) == 2
+    captured = capsys.readouterr()
+    assert "could not check" not in captured.out and "SHIPPABLE" not in captured.out
+    assert "schematic not found" in captured.err and "b.kicad_sch" in captured.err
+    assert "kforge.toml" in captured.err and "kforge next" in captured.err

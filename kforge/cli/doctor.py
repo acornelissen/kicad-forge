@@ -7,8 +7,10 @@ checklist. Those three are what the gates need, and fail doctor.
 
 It also checks the tools only some stages need: SKiDL (writing the
 circuit), KiCad's symbol and footprint libraries, a Python with pcbnew
-(every board command), and Java 25 with the Freerouting jar (board route). A missing one is reported with the command it blocks, but
-doctor still passes, so a repo that only runs gates is not refused.
+(every board command), and Java 25 with the Freerouting jar (board route).
+A missing one is reported with the command it blocks, but doctor still
+passes, so a repo that only runs gates is not refused. The same goes for a
+schematic kforge.toml names that is not drawn yet.
 """
 
 from __future__ import annotations
@@ -43,6 +45,18 @@ def _board_files(repo: Path) -> DoctorCheck:
         return _per_project_boards(repo, e)
     if sch is None and pcb is None:
         return DoctorCheck("board files", False, "no .kicad_sch or .kicad_pcb found")
+    # kforge.toml may name a file before it is drawn, as a board fresh from
+    # `kforge new` does. Say so; a path printed after OK reads as found.
+    if sch is not None and not sch.exists():
+        return DoctorCheck(
+            "board files",
+            False,
+            f"{sch} is named in kforge.toml and not there yet; `kforge next` "
+            "says what draws it",
+            "kforge gate",
+        )
+    if pcb is not None and not pcb.exists():
+        return DoctorCheck("board files", True, f"sch={sch}, pcb={pcb} (not there yet)")
     return DoctorCheck("board files", True, f"sch={sch}, pcb={pcb}")
 
 

@@ -171,9 +171,14 @@ def test_agents_are_told_where_to_start(repo):
     assert "CLAUDE.md" in (repo / "AGENTS.md").read_text()
 
 
-def test_doctor_finds_the_board_and_a_current_harness(repo):
+def test_doctor_passes_a_new_board_and_says_it_is_not_drawn_yet(repo):
+    """`mise run setup` ends in kforge doctor, on a board whose schematic
+    does not exist yet: doctor must pass it without claiming to have found
+    the files kforge.toml names."""
     checks = {c.name: c for c in run_doctor(repo)}
-    assert checks["board files"].ok
+    board = checks["board files"]
+    assert not board.ok and board.needed_for == "kforge gate"
+    assert "not there yet" in board.detail
     assert checks["harness sync"].ok
 
 

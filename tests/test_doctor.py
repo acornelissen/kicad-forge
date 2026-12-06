@@ -267,3 +267,54 @@ def test_doctor_reports_kicads_libraries(tmp_path, monkeypatch):
     assert not checks["footprints"].ok
     assert checks["footprints"].needed_for == "board commands"
     assert "KICAD10_FOOTPRINT_DIR" in checks["footprints"].detail
+
+
+# --- files kforge.toml names that are not there yet
+
+
+def _named(repo, sch=True, pcb=True):
+    repo.mkdir()
+    (repo / "kforge.toml").write_text(
+        '[board]\nsch = "b.kicad_sch"\npcb = "b.kicad_pcb"\n'
+    )
+    if sch:
+        (repo / "b.kicad_sch").write_text("(kicad_sch)")
+    if pcb:
+        (repo / "b.kicad_pcb").write_text("(kicad_pcb)")
+    return repo
+
+
+def test_a_named_schematic_that_is_not_drawn_yet_is_not_reported_as_found(tmp_path):
+    """A board fresh from `kforge new` names its files before they exist.
+    doctor used to print them as found. The gates cannot run yet, and doctor
+    says so, without failing: the repo is set up right."""
+    check = _names(run_doctor(_named(tmp_path / "r", sch=False, pcb=False)))[
+        "board files"
+    ]
+    assert not check.ok
+    assert check.needed_for == "kforge gate"
+    assert "b.kicad_sch" in check.detail and "not there yet" in check.detail
+    assert "kforge next" in check.detail
+
+
+def test_a_schematic_with_its_board_still_to_come_is_ready(tmp_path):
+    check = _names(run_doctor(_named(tmp_path / "r", pcb=False)))["board files"]
+    assert check.ok
+    assert "b.kicad_pcb (not there yet)" in check.detail
+
+
+def test_named_files_that_exist_are_reported_as_before(tmp_path):
+    repo = _named(tmp_path / "r")
+    check = _names(run_doctor(repo))["board files"]
+    assert check.ok and "not there yet" not in check.detail
+
+
+def test_doctor_passes_on_a_board_that_is_not_drawn_yet(tmp_path, monkeypatch, capsys):
+    from kforge.cli import doctor, main
+
+    repo = _named(tmp_path / "r", sch=False, pcb=False)
+    sync_repo(repo)
+    monkeypatch.setattr(doctor, "kicad_cli", lambda: "/usr/bin/kicad-cli")
+    assert main(["doctor", str(repo)]) == 0
+    out = capsys.readouterr().out
+    assert "MISS  board files" in out and "(needed for kforge gate)" in out
