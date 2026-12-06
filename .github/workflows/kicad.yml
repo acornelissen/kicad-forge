@@ -7,7 +7,14 @@ name: KiCad
 on:
   push:
     branches: [main]
+  # A change is checked against KiCad before it lands, not after. This is
+  # pull_request, never pull_request_target: a fork's code runs with a
+  # read-only token and no secrets.
+  pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   kicad:

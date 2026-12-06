@@ -8,7 +8,8 @@ datasheet it follows, a test that proves it.
 
 ```sh
 mise install && uv sync
-mise run test
+mise run test:fast   # seconds: no KiCad, no reference boards
+mise run test        # everything this machine can run, skips listed
 mise run lint
 ```
 

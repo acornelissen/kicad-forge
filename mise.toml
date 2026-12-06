@@ -5,8 +5,14 @@ uv = "latest"
 java = "temurin-25"
 
 [tasks.test]
-run = "uv run pytest -q"
+# -rs: every skip is listed with its reason, so coverage lost to a missing
+# tool or board is seen, not assumed.
+run = "uv run pytest -q -rs"
 description = "Run the test suite"
+
+[tasks."test:fast"]
+run = 'uv run pytest -q -m "not kicad and not corpus and not icarus_corpus"'
+description = "The tests that need neither KiCad nor a reference board: seconds"
 
 [tasks.lint]
 run = ["uv run ruff check .", "uv run ruff format --check ."]
