@@ -1,0 +1,6 @@
+lcsc = "C965789"
+rotation = 0
+measured_by = "dump_pads.py+derive_cpl_rotations.py"
+residual_mm = 0.08
+note = "D1001 XL-0201UWC on the datasheet land (0.24x0.28 pads at +/-0.170); resid 0.080, margin 0.222. This LCSC carries TWO lands on the coupon that measured it - LED-0201-datasheet and LED-0201-ipc (0.3x0.35 at +/-0.300) - and the IPC one measures 0.050 against the same EasyEDA footprint. Rotation is 0 for both. A residual belongs to a land, not to an LCSC number"
+verified_on = "2026-08-23"

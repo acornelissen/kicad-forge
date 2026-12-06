@@ -1,0 +1,25 @@
+# __NAME__: decisions
+
+What this board must do, and every choice made on the way, in the order
+it was made. Add a row when something is decided; never renumber. An open
+question says where its answer will be written.
+
+`kforge decisions lint decisions.md` checks the numbering and the open
+questions.
+
+## Brief
+
+Replace this paragraph. Say what the board is for, what it connects to,
+how it is powered, how big it may be, how many will be built and what it
+may cost. A good brief lets someone else choose the parts.
+
+## Decisions
+
+| # | Decision | Reasoning |
+| --- | --- | --- |
+| 1 | Built and assembled by __FAB_NAME__: 2 layers, 1.6 mm, 1 oz copper, HASL | The house's standard process. `kforge.toml` and the board's stackup say the same |
+| 2 | The circuit starts as a power LED (J1, R1, D1) | A placeholder that takes the pipeline end to end. Replace it in `circuits/board.py` |
+
+## Open
+
+- What must this board do? The answer goes in the Brief above, see `decisions.md`.

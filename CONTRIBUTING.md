@@ -1,0 +1,107 @@
+# Contributing
+
+Thanks for helping. kforge exists to stop real boards from going wrong,
+so the bar for a change is evidence: a board it would have saved, a
+datasheet it follows, a test that proves it.
+
+## Set up
+
+```sh
+mise install && uv sync
+mise run test
+mise run lint
+```
+
+Tests marked `kicad` need `kicad-cli` and KiCad's bundled Python. Tests
+marked `corpus` or `icarus_corpus` run against the reference boards and
+skip unless `KFORGE_CORPUS` (an IDEN45 checkout) and
+`KFORGE_ICARUS_CORPUS` (an ICARUS checkout) say where those are. Put them
+in an untracked `mise.local.toml`.
+
+## Changes to code
+
+- **Bug fixes start with a failing test** that reproduces the bug, then
+  the fix.
+- **Tests assert the intended behaviour,** not whatever the code happens
+  to do. When a test fails, fix the code. Change a test only when the
+  intended behaviour has changed, and say so in the commit.
+- **Keep it general.** Key on LCSC part numbers and datasheet facts.
+  Take dimensions as parameters. Never hardcode a local path or one
+  board's numbers.
+- **Board files are changed through pcbnew or KiCad's own tools,** never
+  by text substitution in a `.kicad_pcb`. Only `kforge/board/` may
+  import pcbnew; a test enforces this.
+- Commits follow [Conventional Commits](https://www.conventionalcommits.org/):
+  `<type>(<scope>): <subject>`, imperative mood, with a body that says
+  why.
+
+## New gates
+
+A gate approves or refuses: pass, fail or n/a, with evidence. There is
+no "warning" level. Each gate carries an origin line naming the bug that
+shipped, or nearly shipped, and made it necessary. A proposed gate
+without one is a field note, not a gate.
+
+One gate has a different kind of origin. SCH-DATASHEET checks a circuit
+against rules read out of datasheets, and each of its findings cites the
+datasheet and page the rule comes from. A datasheet requirement is an
+origin too: it is somebody else's bug, written down before you repeat it.
+
+## Facts
+
+Facts are the riskiest contribution. A wrong rotation or land pattern
+costs someone a board, and nothing downstream will catch it, because
+the gates trust the facts. Every fact needs provenance a reviewer can
+check.
+
+**Rotations** (`kforge/facts/rotations/<LCSC>.toml`) must give:
+
+- `measured_by`: the method, for example `kforge facts verify-rotation`
+- `residual_mm`: how far the measured pads sat from the footprint's
+- `footprint`: the land the residual was measured against
+- `verified_on`: the date
+
+**Land patterns** (`kforge/facts/lands/`) must give:
+
+- `source`: the datasheet, its revision, and the page or figure, for
+  example `XINGLIGHT XL-0201UWC datasheet p.9, recommended soldering
+  pattern`
+- `verified_on`: the date
+
+**Part requirements** (`kforge/facts/parts/<LCSC>.toml`) must give:
+
+- `source`: the datasheet and its revision, for example `TI TPS7A02
+  datasheet SBVS277C (July 2019, revised September 2022)`
+- `verified_on`: the date
+- for each `[[require]]` rule, a `why` that says what the datasheet asks
+  and where: the section, table or figure, and the page
+
+A rule states only what the datasheet states. "Use a 1 uF or larger
+capacitor" is a rule; "decoupling is good practice" is not. Name pins by
+the package's own numbers where the part comes in several packages, since
+the fact is for one LCSC number and so one package.
+
+A reviewer checks a new fact against its source before merge: the
+rotation re-measured, the land compared with the cited figure, or each
+requirement read on the cited page. A fact
+confirmed by an assembled board is worth noting in the pull request.
+
+Volatile data (stock, price, lead time) is never stored as a fact.
+
+## Field notes
+
+`skills/kicad-forge/references/field-notes.md` records gotchas that no
+check enforces yet. Each note gives the symptom, the cause, the fix, a
+concrete measured example and the date. When a check comes to cover a
+note, shorten the note to a pointer at the check.
+
+## Issues
+
+Use the issue templates: a gate that passed something wrong or refused
+something right, a field note, a new fact, or a plain bug. Include the
+kforge version (`kforge --version`) and the KiCad version.
+
+## Security
+
+See [SECURITY.md](SECURITY.md). Don't report vulnerabilities in public
+issues.

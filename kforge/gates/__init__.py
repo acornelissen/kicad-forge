@@ -1,0 +1,142 @@
+from kforge import ForgeError
+from kforge.gates.base import (
+    UNCHECKED,
+    CheckResult,
+    Context,
+    Finding,
+    current_key,
+)
+from kforge.gates.overrides import Override
+
+STAGES = ("sch", "layout", "fab")
+
+# The evidence of a gate that raised instead of finishing its check.
+RAISED = "gate raised an error"
+
+
+def all_gates() -> list:
+    """Import inside the function so each gate module registers as it
+    lands, and so a syntax error in one gate names itself at run time."""
+    from kforge.gates.erc import FabErc, SchErc
+    from kforge.gates.fab_dfm import FabDfm
+    from kforge.gates.fab_flex import FabFlex
+    from kforge.gates.fab_golden import FabGolden
+    from kforge.gates.fab_land import FabLand
+    from kforge.gates.fab_layers import FabLayers
+    from kforge.gates.fab_panel import FabPanel
+    from kforge.gates.fab_rot import FabRot
+    from kforge.gates.fab_stackup import FabStackup
+    from kforge.gates.fp_klc import FpKlc
+    from kforge.gates.harness_sync import HarnessSync
+    from kforge.gates.pcb_armed import PcbArmed
+    from kforge.gates.pcb_cpl import PcbCpl
+    from kforge.gates.pcb_drc import PcbDrc
+    from kforge.gates.pcb_drc_other import PcbDrcOther
+    from kforge.gates.pcb_lib import PcbLib
+    from kforge.gates.pcb_outline import PcbOutline
+    from kforge.gates.pcb_parity import PcbParity
+    from kforge.gates.pcb_plane import PcbPlane
+    from kforge.gates.pcb_silk import PcbSilk
+    from kforge.gates.pcb_viapad import PcbViapad
+    from kforge.gates.pcb_zonefill import PcbZonefill
+    from kforge.gates.sch_datasheet import SchDatasheet
+    from kforge.gates.sch_golden import SchGolden
+    from kforge.gates.sch_netcheck import SchNetcheck
+    from kforge.gates.sch_parity import SchParity
+    from kforge.gates.sch_subunit import SchSubunit
+    from kforge.gates.src_live import SrcLive
+    from kforge.gates.sym_klc import SymKlc
+
+    return [
+        SchSubunit(),
+        SchNetcheck(),
+        SchGolden(),
+        SchErc(),
+        SchDatasheet(),
+        SchParity(),
+        SymKlc(),
+        PcbArmed(),
+        PcbCpl(),
+        PcbOutline(),
+        PcbSilk(),
+        PcbDrc(),
+        PcbDrcOther(),
+        PcbLib(),
+        PcbParity(),
+        PcbPlane(),
+        PcbViapad(),
+        PcbZonefill(),
+        FpKlc(),
+        FabDfm(),
+        FabFlex(),
+        FabLayers(),
+        FabPanel(),
+        FabRot(),
+        FabStackup(),
+        FabLand(),
+        FabGolden(),
+        FabErc(),
+        SrcLive(),
+        HarnessSync(),
+    ]
+
+
+def run_stage(ctx: Context, stage: str) -> list[CheckResult]:
+    if stage not in STAGES:
+        raise ForgeError(f"unknown stage {stage!r}; stages are {STAGES}")
+    results = []
+    for g in all_gates():
+        if stage not in g.stages:
+            continue
+        try:
+            results.append(g.run(ctx))
+        except ForgeError as e:
+            # One gate raising must never take down the other nine: a
+            # gate-level ForgeError becomes a fail result for that gate
+            # alone, so the stage still finishes and still prints a
+            # SHIPPABLE / NOT SHIPPABLE line.
+            results.append(
+                CheckResult(
+                    gate_id=g.id,
+                    status="fail",
+                    origin=g.origin,
+                    evidence=RAISED,
+                    findings=[Finding(key="error", detail=str(e))],
+                )
+            )
+    return results
+
+
+def shippable(results: list[CheckResult]) -> bool:
+    """Nothing refused, and something was checked. A stage where every gate
+    was n/a looked at nothing, and has no verdict to give."""
+    return any(r.status == "pass" for r in results) and not any(
+        r.status == "fail" for r in results
+    )
+
+
+def dead_overrides(
+    overrides: list[Override], results: list[CheckResult]
+) -> list[Override]:
+    """Board-scoped overrides that matched no finding on this run, among
+    the gates that looked at the board: a gate that was NA, raised, could
+    not check, or is not in this stage proves nothing about its overrides. A repo-wide
+    override (no board) can be live on a board this run did not gate, so
+    one run cannot call it dead; in a repo of several boards each of them
+    printed as dead on every board but the one it was written for.
+
+    A dead override is clutter, not a defect, so it is reported, never
+    failed: it waits to accept an unrelated violation that happens to land
+    on its key, and it hides how many real exceptions a board carries.
+    """
+    ran = {
+        r.gate_id
+        for r in results
+        if r.status != "na" and r.evidence not in (RAISED, UNCHECKED)
+    }
+    matched = {(r.gate_id, f.key) for r in results for f in r.accepted}
+    return [
+        o
+        for o in overrides
+        if o.board and o.gate in ran and (o.gate, current_key(o.key)) not in matched
+    ]

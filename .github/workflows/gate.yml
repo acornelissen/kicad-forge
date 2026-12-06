@@ -1,0 +1,107 @@
+name: kforge gate
+
+# Reusable workflow: a board repo calls this once per stage. Example
+# caller, in a board repo's own .github/workflows/kforge-gate.yml:
+#
+#   on: [pull_request]
+#   jobs:
+#     sch:
+#       uses: acornelissen/kicad-forge/.github/workflows/gate.yml@main
+#       with:
+#         stage: sch
+#     layout:
+#       uses: acornelissen/kicad-forge/.github/workflows/gate.yml@main
+#       with:
+#         stage: layout
+#     fab:
+#       uses: acornelissen/kicad-forge/.github/workflows/gate.yml@main
+#       with:
+#         stage: fab
+#
+# Once kicad-forge has tagged releases, pin both the `uses:` ref above and
+# `kforge-ref` below to the same tag, not `main` - a moving target on a
+# reusable workflow other repos depend on is how their CI breaks
+# unexpectedly.
+#
+# Call it from `pull_request`, as above, never from `pull_request_target`:
+# that event runs with the base repo's secrets, and the gates run tools over
+# files the pull request supplies. `fab` stage runs SRC-LIVE (JLCPCB lookups), which needs
+# network egress - the default GitHub-hosted runner has it.
+
+on:
+  workflow_call:
+    inputs:
+      stage:
+        description: "Gate stage to run: sch, layout, or fab"
+        required: true
+        type: string
+      repo:
+        description: "Path to the board repo, relative to the checkout root"
+        required: false
+        type: string
+        default: "."
+      kicad-ppa:
+        description: "Ubuntu PPA providing kicad-cli"
+        required: false
+        type: string
+        default: "ppa:kicad/kicad-10.0-releases"
+      kforge-ref:
+        description: "kicad-forge ref to install kforge from"
+        required: false
+        type: string
+        default: ""
+      forge-ref:
+        description: "Old name for kforge-ref; still read, to be removed"
+        required: false
+        type: string
+        default: ""
+
+# The token this job gets can read the repo and nothing else.
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout board repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The gates run tools over files from the pull request. Leave no
+          # token in .git/config for them to find.
+          persist-credentials: false
+
+      # There's no separate "kicad-cli"-only apt package as of KiCad 10 -
+      # this pulls in the full kicad package, which bundles kicad-cli.
+      # Inputs reach the shell through env, never pasted into the script:
+      # a pasted value is part of the script before the shell reads it.
+      - name: Install kicad-cli
+        env:
+          KICAD_PPA: ${{ inputs.kicad-ppa }}
+        run: |
+          sudo add-apt-repository --yes "$KICAD_PPA"
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends kicad
+
+      - uses: jdx/mise-action@7a4e45a543138629540c9a1616d08632b893e492 # v5.0.1
+
+      - name: Checkout kicad-forge
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: acornelissen/kicad-forge
+          ref: ${{ inputs.kforge-ref || inputs.forge-ref || 'main' }}
+          path: kicad-forge-src
+          persist-credentials: false
+
+      - name: Install kforge
+        working-directory: kicad-forge-src
+        run: uv sync
+
+      - name: kforge gate --stage ${{ inputs.stage }}
+        env:
+          STAGE: ${{ inputs.stage }}
+          BOARD_REPO: ${{ inputs.repo }}
+        run: >
+          kicad-forge-src/.venv/bin/kforge gate
+          --stage "$STAGE"
+          --repo "$GITHUB_WORKSPACE/$BOARD_REPO"

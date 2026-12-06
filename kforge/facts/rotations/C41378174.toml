@@ -1,0 +1,8 @@
+lcsc = "C41378174"
+rotation = 0
+measured_by = "kforge facts verify-rotation"
+residual_mm = 0.123
+footprint = "Package_DFN_QFN:QFN-60-1EP_7x7mm_P0.4mm_EP3.4x3.4mm"
+verified_on = "2026-11-08"
+origin_dx_mm = -0.0
+origin_dy_mm = 0.0

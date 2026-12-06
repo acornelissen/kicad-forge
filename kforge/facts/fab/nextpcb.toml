@@ -1,0 +1,57 @@
+# NextPCB, standard rigid FR4 process.
+#
+# Every number here is quoted from the source page below, not inferred, the
+# same discipline as jlcpcb.toml. NextPCB quotes mils with a rounded mm in
+# brackets ("3mil (3mil≈0.08mm)"); the mil figure is the specification, so
+# it is converted exactly here (1 mil = 0.0254 mm).
+name = "NextPCB"
+process = "standard"
+source = "https://www.nextpcb.com/pcb-capabilities"
+verified_on = "2026-10-04"
+# Where the house buys parts for assembly: SRC-LIVE checks stock there.
+parts_by = "mpn"  # NextPCB buys each BOM line by MPN from global distributors
+
+[limits]
+min_drill_mm = 0.15           # "Drill hole size(Mechanical) 0.15-6.5mm"
+max_copper_layers = 32        # "1 - 32 layers"
+min_hole_to_hole_mm = 0.2032  # "Via to via clearance(Same nets) ≥8mil"; see process_notes
+min_annular_ring_mm = 0.0889  # "1 oz Copper 3.5mil (single side)"
+min_text_height_mm = 0.762    # "Minimum text height Silkscreen printing≥30mil"
+min_text_thickness_mm = 0.127 # "Minimum line width Silkscreen printing≥5mil"
+min_copper_to_edge_mm = 0.2   # "Trace to outline ≥0.2mm"
+board_thickness_mm = [0.6, 0.8, 1.0, 1.2, 1.6, 2.0, 2.5, 3.0, 3.2]
+
+# Outer copper is offered at 1 oz and 2 oz only ("Finished copper weight of
+# outer layer could be 1 oz/2 oz"). The page's 0.5 oz row is for inner
+# layers (2.5/3 mil), which FAB-DFM does not measure separately. A class
+# may carry its own annular ring: the 2 oz figure is larger.
+[[copper_class]]
+max_oz = 1.0
+min_track_width_mm = 0.0762   # "1 oz(Outer layer) 3mil / 3mil"
+min_clearance_mm = 0.0762
+
+[[copper_class]]
+max_oz = 2.0
+min_track_width_mm = 0.1397   # "2 oz(Outer layer) 5.5mil / 5.5mil"
+min_clearance_mm = 0.1397
+min_annular_ring_mm = 0.1143  # "2 oz Copper 4.5mil (single side)"
+
+[min_via_diameter_mm]
+status = "open"
+question = """The page lists "Via pad size ≥0.1mm", which is smaller than \
+its own minimum drill (0.15mm) plus twice the 3.5mil ring, so it cannot be \
+a finished via diameter. Not checked until NextPCB says what it measures."""
+
+[process_notes]
+min_drill_condition = "0.15mm minimum drill only for PCB thickness <= 1.2mm"
+hole_to_hole_different_nets = ">=12mil (0.30mm) between holes on different nets, to avoid conductive anodic filament; KiCad's min_hole_to_hole cannot tell nets apart, so the same-net 8mil figure is the floor checked"
+pth_min = "PTH hole size >=0.2mm; non-plated holes >=0.4mm; plated and non-plated slots >=0.5mm; castellated holes >=0.5mm"
+hole_tolerance = "plated +/-0.075mm, non-plated +/-0.05mm"
+thickness_tolerance = "+/-10% at >=1.0mm, +/-0.1mm below 1.0mm"
+outline_tolerance = "CNC +/-0.15mm, V-cut +/-0.2mm; traces >=0.4mm from a V-cut line"
+smd_pad_clearance = "SMD pad to SMD pad (different nets) >=0.15mm; PTH pad to pad >=0.40mm"
+track_clearances = "via to track >=7mil, PTH to track >=9mil, NPTH to track >=8mil, SMD pad to track >=4mil"
+solder_mask_bridge = "green 3.5mil, black/white 5mil, other colours 4mil"
+pad_to_silkscreen = ">6mil (0.15mm)"
+printer_legend = "printer printing (not screen) allows 3mil lines and 24mil text"
+inner_copper = "inner layers 0.5/1/2oz; 0.5oz inner track/space 2.5mil/3mil"

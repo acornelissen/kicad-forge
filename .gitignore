@@ -1,0 +1,25 @@
+# The maintainer's issue tracker and the agent configuration that points at
+# it. They live on the maintainer's machine and are never part of this repo.
+.beads/
+.beads-credential-key
+.dolt/
+*.db
+.agents/
+.codex/
+.claude/settings.json
+CLAUDE.local.md
+
+# Python
+__pycache__/
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.beads.gate.lock
+
+# Claude Code: personal permission rules and agent worktrees
+.claude/settings.local.json
+.claude/worktrees/
+
+# Local tool settings, such as where the reference boards are checked out
+mise.local.toml

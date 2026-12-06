@@ -1,0 +1,10 @@
+lcsc = "C52923"
+rotation = 0
+measured_by = "dump_pads.py+derive_cpl_rotations.py"
+residual_mm = 0.06
+verified_on = "2026-10-04"
+# 2026-10-04: rotation re-verified with kforge facts verify-rotation, which
+# also measured where EasyEDA's origin sits in this footprint.
+footprint = "Capacitor_SMD:C_0402_1005Metric"
+origin_dx_mm = 0
+origin_dy_mm = 0

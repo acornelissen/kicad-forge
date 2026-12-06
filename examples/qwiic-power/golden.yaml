@@ -1,0 +1,38 @@
+# qwiic-power: the golden netlist. What must be connected to what, written
+# from the datasheets and the decisions in decisions.md, NOT copied from
+# circuits/. It is a second, independent statement of the design, so that
+# SCH-GOLDEN can check the circuit against it instead of against itself.
+#
+# Every net listed must exist and hold at least these members, and no two
+# nets may share one. A member is REF:PIN, the pin by number or by its
+# datasheet name.
+
+version: 1
+
+boards:
+  qwiic-power:
+    nets:
+      # USB-C receptacle, HRO TYPE-C-31-M-12 drawing, pin table:
+      # A4 A9 B4 B9 VBUS; A1 A12 B1 B12 GND; A5 CC1; B5 CC2.
+      # The regulator's IN is pin 1 and EN pin 3 (TLV755P Table 4-1, DBV).
+      # EN is tied to IN: decision 6. C1 is the input capacitor: decision 5.
+      VBUS:  [J1:A4, J1:A9, J1:B4, J1:B9, U1:1, U1:3, C1:1]
+      # Rd, 5.1 k to ground, one on each CC pin: decision 2.
+      CC1:   [J1:A5, R1:1]
+      CC2:   [J1:B5, R2:1]
+      # Regulator OUT is pin 5. C2 is the output capacitor. Qwiic pin 2 is
+      # 3.3 V. R3 feeds the power light: decision 10.
+      3V3:   [U1:5, C2:1, J2:2, J3:2, R3:1]
+      LED_A: [R3:2, D1:A]
+      # Qwiic pins 3 and 4, straight through: decision 8.
+      SDA:   [J2:3, J3:3]
+      SCL:   [J2:4, J3:4]
+      # Regulator GND is pin 2. Qwiic pin 1 is ground. The USB-C shell and
+      # the Qwiic connectors' mounting pins go to ground: decision 3.
+      GND:   [J1:A1, J1:A12, J1:B1, J1:B12, J1:SH, U1:2, C1:2, C2:2,
+              R1:2, R2:2, D1:K, J2:1, J3:1, J2:MP, J3:MP]
+
+# Pins left unconnected on purpose: USB data and sideband (decision 3),
+# and the regulator's pin 4, which has no internal connection.
+no_connect:
+  qwiic-power: [J1:A6, J1:A7, J1:B6, J1:B7, J1:A8, J1:B8, U1:4]

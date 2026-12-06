@@ -1,0 +1,8 @@
+lcsc = "C424093"
+rotation = 270
+measured_by = "kforge facts verify-rotation"
+residual_mm = 0.016
+footprint = "Package_TO_SOT_SMD:SOT-23-5"
+verified_on = "2026-11-08"
+origin_dx_mm = 0.0032
+origin_dy_mm = -0.0

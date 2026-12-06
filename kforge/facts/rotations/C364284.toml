@@ -1,0 +1,12 @@
+lcsc = "C364284"
+rotation = 0
+measured_by = "derive_cpl_rotations.py (IDEN45 scripts/kicad/)"
+residual_mm = 0.2
+note = "D6 SMAJ6.0A SMA (MDD); resid 0.200, margin 2.773 - re-measured after the 5.0A->6.0A swap, because a different part number is a different EasyEDA footprint even in the same package"
+verified_on = "2026-10-04"
+imported_from = "IDEN45's rotation table"
+# 2026-10-04: rotation re-verified with kforge facts verify-rotation, which
+# also measured where EasyEDA's origin sits in this footprint.
+footprint = "Diode_SMD:D_SMA"
+origin_dx_mm = 0
+origin_dy_mm = 0

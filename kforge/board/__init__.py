@@ -1,0 +1,1091 @@
+"""Quarantine for KiCad process-coupled code.
+
+This is the ONLY package allowed to import pcbnew (enforced by
+tests/test_dependency_rule.py). pcbnew itself is imported only by
+_swig39.py, which runs under KiCad's bundled Python 3.9. This module is the
+pure side of that contract: it turns a netlist, an outline and a placement
+file into a plain JSON plan, runs _swig39.py on it, and reads a JSON report
+back. The plan is data only, so a KiCad 11 IPC implementation can take the
+same plan.
+
+The first operation is sync: the headless form of KiCad's "Update PCB from
+Schematic". A part already on the board keeps its position unless a
+placement names it.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import functools
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from kforge import ForgeError
+from kforge.board.dxf import read_dxf
+from kforge.config import env
+from kforge.kicad import stock_library_dir
+from kforge.sch.netlist import load_netlist_file
+
+BUNDLED_PYTHON = "/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/3.9/bin/python3"
+BUNDLED_FOOTPRINTS = "/Applications/KiCad/KiCad.app/Contents/SharedSupport/footprints"
+_SWIG39 = Path(__file__).with_name("_swig39.py")
+
+# A new board's drawing frame sits on KiCad's page with the outline's
+# top-left corner this far right of and below KiCad's origin.
+PAGE_MARGIN_MM = 20.0
+
+# (x_mm, y_mm, rotation_deg, side "F" or "B"), in the DXF's frame.
+Placement = tuple[float, float, float, str]
+
+
+@dataclass
+class RouteReport:
+    tracks: int
+    vias: int
+    log: str  # Freerouting's own summary lines
+
+
+@dataclass
+class StitchReport:
+    vias: int
+    tracks: int
+    unplaced: list[str]  # targets no clear spot was found for
+
+
+@dataclass
+class SyncReport:
+    added: list[str] = field(default_factory=list)
+    replaced: list[str] = field(default_factory=list)
+    removed: list[str] = field(default_factory=list)
+    placed: list[str] = field(default_factory=list)
+
+
+# Where to look for a Python that has pcbnew when none is named and there is
+# no macOS bundle: on Linux KiCad installs pcbnew into the system Python.
+_PYTHONS = ("/usr/bin/python3", "python3")
+
+
+@functools.lru_cache(maxsize=1)
+def _python_with_pcbnew() -> str | None:
+    """The first of _PYTHONS that can import pcbnew. Asked once a run: it
+    means starting each candidate. Run in an empty folder, since `python -c`
+    looks for modules in the working folder first and that may be a board
+    repo."""
+    for candidate in _PYTHONS:
+        exe = shutil.which(candidate)
+        if not exe:
+            continue
+        try:
+            with tempfile.TemporaryDirectory(prefix="kforge-python-") as empty:
+                r = subprocess.run(
+                    [exe, "-c", "import pcbnew"],
+                    capture_output=True,
+                    check=False,
+                    timeout=60,
+                    cwd=empty,
+                )
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if r.returncode == 0:
+            return exe
+    return None
+
+
+def kicad_python() -> str:
+    """The Python that has pcbnew: the one named, the macOS bundle's own, or
+    a system Python that can import it."""
+    exe = env("KICAD_PYTHON") or os.environ.get("KICAD_PY")
+    if not exe and os.path.exists(BUNDLED_PYTHON):
+        exe = BUNDLED_PYTHON
+    exe = exe or _python_with_pcbnew()
+    if not exe:
+        raise ForgeError(
+            "no Python with KiCad's pcbnew found; set KFORGE_KICAD_PYTHON to "
+            "the one KiCad installs it into"
+        )
+    return exe
+
+
+# ---------------------------------------------------------------- libraries
+
+_LIB = re.compile(
+    r'\(lib\s+\(name\s+"?([^")\s]+)"?\)\s*\(type\s+"?[^")\s]+"?\)\s*\(uri\s+"([^"]+)"\)'
+)
+
+
+def footprint_libraries(pcb: Path) -> dict[str, str]:
+    """Nickname to .pretty directory: every library in KiCad's stock
+    footprint directory, overridden by the fp-lib-table beside the board."""
+    stock = os.environ.get("KICAD10_FOOTPRINT_DIR") or str(
+        stock_library_dir("footprints") or BUNDLED_FOOTPRINTS
+    )
+    libs: dict[str, str] = {}
+    if os.path.isdir(stock):
+        for d in sorted(os.listdir(stock)):
+            if d.endswith(".pretty"):
+                libs[d[: -len(".pretty")]] = os.path.join(stock, d)
+    here = Path(pcb).resolve().parent
+    table = here / "fp-lib-table"
+    if table.exists():
+        for name, uri in _LIB.findall(table.read_text()):
+            uri = uri.replace("${KIPRJMOD}", str(here))
+            uri = re.sub(r"\$\{KICAD\d*_FOOTPRINT_DIR\}", stock, uri)
+            libs[name] = os.path.normpath(uri)
+    return libs
+
+
+# ---------------------------------------------------------------- plan
+
+
+def _extent(e) -> tuple[list[float], list[float]]:
+    if e.kind == "line":
+        return [e.x1, e.x2], [e.y1, e.y2]
+    return [e.cx - e.r, e.cx + e.r], [e.cy - e.r, e.cy + e.r]
+
+
+def _box(ents) -> list[float]:
+    xs = [x for e in ents for x in _extent(e)[0]]
+    ys = [y for e in ents for y in _extent(e)[1]]
+    return [min(xs), min(ys), max(xs), max(ys)]
+
+
+def _ends(e) -> list[tuple[float, float]]:
+    """A line's or arc's two endpoints, rounded to 1 um; a circle has none."""
+    if e.kind == "line":
+        pts = [(e.x1, e.y1), (e.x2, e.y2)]
+    elif e.kind == "arc":
+        pts = [
+            (
+                e.cx + e.r * math.cos(math.radians(a)),
+                e.cy + e.r * math.sin(math.radians(a)),
+            )
+            for a in (e.start_deg, e.end_deg)
+        ]
+    else:
+        return []
+    return [(round(x, 3), round(y, 3)) for x, y in pts]
+
+
+def _loops(ents, where: str) -> list[list]:
+    """Group a layer's entities into closed loops: entities joined end to
+    end. Two loops that only touch (one standing on another's side) stay two.
+    Raises ForgeError on a loop with a free end."""
+    groups: list[list] = []
+    by_end: dict[tuple[float, float], int] = {}
+    for e in ents:
+        hits = sorted({by_end[p] for p in _ends(e) if p in by_end})
+        if not hits:
+            groups.append([e])
+            gid = len(groups) - 1
+        else:
+            gid = hits[0]
+            groups[gid].append(e)
+            for other in hits[1:]:
+                groups[gid] += groups[other]
+                groups[other] = []
+                for p, g in by_end.items():
+                    if g == other:
+                        by_end[p] = gid
+        for p in _ends(e):
+            by_end[p] = gid
+    loops = [g for g in groups if g]
+    for g in loops:
+        count: dict[tuple[float, float], int] = {}
+        for e in g:
+            for p in _ends(e):
+                count[p] = count.get(p, 0) + 1
+        if any(n % 2 for n in count.values()):
+            raise ForgeError(f"{where}: a loop is not closed")
+    return loops
+
+
+def _entity_points(e, step_deg: float = 5.0) -> list[tuple[float, float]]:
+    """A line's two ends, or an arc sampled every few degrees, start to end."""
+    if e.kind == "line":
+        return [(e.x1, e.y1), (e.x2, e.y2)]
+    a0, a1 = e.start_deg, e.end_deg
+    if a1 <= a0:
+        a1 += 360.0
+    n = max(2, math.ceil((a1 - a0) / step_deg))
+    return [
+        (
+            e.cx + e.r * math.cos(math.radians(a0 + (a1 - a0) * k / n)),
+            e.cy + e.r * math.sin(math.radians(a0 + (a1 - a0) * k / n)),
+        )
+        for k in range(n + 1)
+    ]
+
+
+def _loop_points(loop) -> list[tuple[float, float]]:
+    """A closed loop of entities as the polygon it draws, in order: lines
+    joined end to end, arcs and circles sampled. A keep-out used to be the
+    loop's bounding box, which made an L block its whole square and a round
+    keep-out over an LED field block the board."""
+    if len(loop) == 1 and loop[0].kind == "circle":
+        e = loop[0]
+        return [
+            (e.cx + e.r * math.cos(2 * math.pi * k / 72),
+             e.cy + e.r * math.sin(2 * math.pi * k / 72))
+            for k in range(72)
+        ]  # fmt: skip
+
+    def key(p):
+        return (round(p[0], 3), round(p[1], 3))
+
+    left = [_entity_points(e) for e in loop]
+    pts = left.pop(0)
+    while left:
+        end = key(pts[-1])
+        for i, run in enumerate(left):
+            if key(run[0]) == end:
+                pts += run[1:]
+            elif key(run[-1]) == end:
+                pts += run[::-1][1:]
+            else:
+                continue
+            left.pop(i)
+            break
+        else:
+            raise ForgeError("a keep-out loop does not join end to end")
+    if key(pts[-1]) == key(pts[0]):
+        pts.pop()
+    return pts
+
+
+def _outline_plan(outline: Path, layer_map: dict[str, str]) -> tuple[list[dict], float]:
+    ents = read_dxf(outline)
+    edge = [e for e in ents if layer_map.get(e.layer) == "Edge.Cuts"]
+    if not edge:
+        raise ForgeError(f"{outline.name}: no entity on a layer mapped to Edge.Cuts")
+    ys = [y for e in ents if e.layer in layer_map for y in _extent(e)[1]]
+    shapes = [
+        {**e.__dict__, "target": layer_map[e.layer]}
+        for e in ents
+        if e.layer in layer_map
+    ]
+    return shapes, max(ys)
+
+
+# Plane pour settings. pcbnew's defaults are 0.5 mm each, coarse for 0.4 mm
+# pitch parts: on Diptynch's main board they left GND fill joined to tracks
+# by necks under 0.1 mm, and thermals with room for one spoke.
+PLANE_POUR_MM = {"clearance_mm": 0.25, "thermal_gap_mm": 0.25, "spoke_mm": 0.25}
+
+
+def sync(
+    netlist: Path,
+    pcb: Path,
+    *,
+    outline: Path | None = None,
+    layer_map: dict[str, str] | None = None,
+    placements: dict[str, Placement] | None = None,
+    copper_layers: int | None = None,
+    thickness_mm: float | None = None,
+    refresh: bool = False,
+    zones: dict[str, str] | None = None,
+    keepouts: list[str] | None = None,
+    power_layers: list[str] | None = None,
+    parts_keepouts: list[str] | None = None,
+) -> SyncReport:
+    """Make pcb match netlist: add, replace and remove footprints, set every
+    pad's net, redraw the mapped outline layers, and apply placements.
+
+    Placements are in the outline drawing's own frame (mm, y up, the DXF's
+    origin at its bottom-left); without an outline, KiCad's own frame with y up.
+    copper_layers and thickness_mm apply only when the board is created.
+    refresh reloads every footprint from its library, keeping its place, so a
+    library fix reaches the board without rebuilding it (which would lose
+    what only the board file holds, such as the stackup).
+    zones maps a net to the copper layer it pours over the whole outline, as
+    a filled plane; keepouts names DXF layers whose extent becomes a
+    no-copper rule area on every copper layer. parts_keepouts names DXF
+    layers whose every closed loop becomes a rule area that refuses
+    footprints and allows copper, such as the corridor an FPC lies in over
+    the component side. All three are redrawn each sync.
+    power_layers are typed power, which KiCad's Specctra export marks as
+    planes, so Freerouting routes no tracks on them.
+    Raises ForgeError, before writing anything, on a footprint no library
+    has or a placement for a part the netlist does not have.
+    """
+    pcb = Path(pcb)
+    nl = load_netlist_file(Path(netlist))
+    libs = footprint_libraries(pcb)
+    components = []
+    for ref, c in sorted(nl.components.items()):
+        if ref.startswith("#") or c.exclude_from_board or not c.footprint:
+            continue
+        nick, _, name = c.footprint.partition(":")
+        lib_dir = libs.get(nick)
+        if lib_dir is None or not os.path.exists(
+            os.path.join(lib_dir, f"{name}.kicad_mod")
+        ):
+            raise ForgeError(
+                f"{ref}: footprint {c.footprint} is in no footprint library"
+            )
+        components.append(
+            {
+                "ref": ref,
+                "value": c.value,
+                "footprint": c.footprint,
+                "lib_dir": lib_dir,
+                "fields": {
+                    **dict(c.fields),
+                    "Datasheet": c.datasheet,
+                    "Description": c.description,
+                },
+                "dnp": c.dnp,
+                "exclude_from_bom": c.exclude_from_bom,
+            }
+        )
+    refs = {c["ref"] for c in components}
+    unknown = sorted(set(placements or {}) - refs)
+    if unknown:
+        raise ForgeError(f"placements name parts the netlist does not have: {unknown}")
+    pads: dict[str, dict[str, str]] = {}
+    # unconnected-(...) nets included: KiCad's parity check expects a free
+    # pin to carry its own.
+    for net in nl.nets:
+        for ref, pin in net.nodes:
+            if ref in refs:
+                pads.setdefault(ref, {})[pin] = net.name
+    shapes: list[dict] = []
+    height = 0.0
+    areas: list[dict] = []
+    if outline is not None:
+        lmap = layer_map or {"OUTLINE": "Edge.Cuts"}
+        shapes, height = _outline_plan(Path(outline), lmap)
+        ents = read_dxf(Path(outline))
+        edge = [e for e in ents if lmap.get(e.layer) == "Edge.Cuts"]
+        for net, layer in (zones or {}).items():
+            areas.append(
+                {
+                    "kind": "plane",
+                    "net": net,
+                    "layer": layer,
+                    "box": _box(edge),
+                    **PLANE_POUR_MM,
+                }
+            )
+        for dxf_layer in keepouts or []:
+            on = [e for e in ents if e.layer == dxf_layer]
+            if not on:
+                raise ForgeError(
+                    f"{Path(outline).name}: no entity on layer {dxf_layer}"
+                )
+            areas.append({"kind": "keepout", "name": dxf_layer, "box": _box(on)})
+        for dxf_layer in parts_keepouts or []:
+            on = [e for e in ents if e.layer == dxf_layer]
+            if not on:
+                raise ForgeError(
+                    f"{Path(outline).name}: no entity on layer {dxf_layer}"
+                )
+            for loop in _loops(on, f"{Path(outline).name} {dxf_layer}"):
+                areas.append(
+                    {
+                        "kind": "parts",
+                        "name": dxf_layer,
+                        "box": _box(loop),
+                        "points": [list(p) for p in _loop_points(loop)],
+                    }
+                )
+    elif zones or keepouts or parts_keepouts:
+        raise ForgeError(
+            "zones and keepouts are drawn from the outline; pass --outline"
+        )
+    plan = {
+        "pcb": str(pcb),
+        "create": {"copper_layers": copper_layers, "thickness_mm": thickness_mm},
+        "refresh": refresh,
+        "components": components,
+        "pads": pads,
+        "shapes": shapes,
+        "frame": {"x0_mm": PAGE_MARGIN_MM, "y0_mm": PAGE_MARGIN_MM + height},
+        "placements": {k: list(v) for k, v in (placements or {}).items()},
+        "areas": areas,
+        "power_layers": list(power_layers or []),
+    }
+    # A new board is saved with KiCad's default project settings, over any
+    # .kicad_pro already there: its rules and net classes. Put it back before
+    # the pour, which reads its clearances from it.
+    pro = pcb.with_suffix(".kicad_pro")
+    kept = pro.read_bytes() if not pcb.exists() and pro.exists() else None
+    report = SyncReport(**_run(plan))
+    if kept is not None:
+        pro.write_bytes(kept)
+    if areas or _has_forge_zones(pcb):
+        _run(plan, "pour")
+    return report
+
+
+def _has_forge_zones(pcb: Path) -> bool:
+    if not pcb.exists():
+        return False
+    text = pcb.read_text()
+    return '(name "kforge:' in text or '(name "forge:' in text
+
+
+# wxWidgets asserts pcbnew prints on every run outside its own app. They say
+# nothing about the board and used to be the first thing an error showed.
+_WX_NOISE = re.compile(r"^\./src/\S+\(\d+\): assert .*$", re.MULTILINE)
+
+
+def _what_pcbnew_said(output: str) -> str:
+    return _WX_NOISE.sub("", output).strip()
+
+
+def _run(plan: dict, mode: str = "sync") -> dict:
+    with tempfile.TemporaryDirectory() as td:
+        plan_path, report_path = Path(td) / "plan.json", Path(td) / "report.json"
+        plan_path.write_text(json.dumps(plan))
+        r = subprocess.run(
+            [kicad_python(), str(_SWIG39), str(plan_path), str(report_path), mode],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if r.returncode != 0 or not report_path.exists():
+            # A negative code is a signal: pcbnew crashed, and its last stderr
+            # line is often a harmless wx assert that would read as the cause.
+            how = (
+                f"killed by signal {-r.returncode}"
+                if r.returncode < 0
+                else f"exit {r.returncode}"
+            )
+            said = _what_pcbnew_said(r.stderr or r.stdout)
+            if r.returncode == 1 and said and "Traceback" not in said:
+                # The step stopped itself with a sentence for the person
+                # (a locked part, a net that is not there): that is the error.
+                raise ForgeError(said.splitlines()[-1])
+            raise ForgeError(f"board {mode} failed ({how}): {said[-800:]}")
+        return json.loads(report_path.read_text())
+
+
+# KiCad widens its DRC epsilon by ADVANCED_CFG's ExtraClearance (0.0005 mm
+# by default) before doubling it for a neck between two knockouts.
+_EXTRA_CLEARANCE_NM = 500
+
+
+def board_necks(pcb: Path, wanted: list[tuple[str, str, float]]) -> dict:
+    """Where KiCad's connection_width DRC finds necks: for each (net, layer,
+    minimum width in mm), the necks narrower than it, as KiCad's own check
+    finds them (kforge.model.necks), keyed by (net, layer)."""
+    from kforge.model.necks import find_necks
+
+    d = _run(
+        {"pcb": str(Path(pcb).resolve()),
+         "sets": [{"net": n, "layer": layer} for n, layer, _ in wanted]},
+        "copper",
+    )  # fmt: skip
+    epsilon = 2 * (d["epsilon"] + d["max_error"] + _EXTRA_CLEARANCE_NM)
+    out = {}
+    for (net, layer, min_mm), s in zip(wanted, d["sets"]):
+        limit = min_mm * 1_000_000 - epsilon
+        out[(net, layer)] = [
+            neck
+            for chain in s["chains"]
+            for neck in find_necks([tuple(p) for p in chain], limit)
+        ]
+    return out
+
+
+# ---------------------------------------------------------------- route
+
+
+# The release board route is written against, and the digest GitHub
+# publishes for its jar. A new board repo's setup task fetches exactly this.
+FREEROUTING_VERSION = "2.4.1"
+FREEROUTING_SHA256 = "251101c3eeac22d7e7dfcf6796603279e5d1000283eb82d8f093780f7afc6aa9"
+
+
+def _java() -> str:
+    return env("JAVA") or shutil.which("java") or "java"
+
+
+def freerouting_jar() -> Path:
+    """Where board route looks for Freerouting unless told otherwise."""
+    named = env("FREEROUTING_JAR")
+    if named:
+        return Path(named)
+    jar = f"freerouting-{FREEROUTING_VERSION}.jar"
+    new = Path.home() / ".cache" / "kforge" / jar
+    # Where it was cached while the command was still `forge`.
+    old = Path.home() / ".cache" / "forge" / jar
+    return old if old.exists() and not new.exists() else new
+
+
+# Freerouting 2.4.1 is compiled for Java 25 (class file 69).
+FREEROUTING_JAVA = 25
+_JAVA_VERSION = re.compile(r'version "(\d+)(?:\.(\d+))?')
+
+
+def java_major(exe: str) -> int | None:
+    """The major version `exe -version` reports, or None if it won't run.
+    Pre-9 Javas report 1.x, so "1.8.0_392" is 8."""
+    try:
+        r = subprocess.run(
+            [exe, "-version"], capture_output=True, text=True, check=False, timeout=30
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    m = _JAVA_VERSION.search(r.stderr + r.stdout)
+    if not m:
+        return None
+    first, second = int(m.group(1)), m.group(2)
+    return int(second) if first == 1 and second else first
+
+
+def require_java() -> str:
+    """The Java to run Freerouting with, refused up front when it is too old:
+    otherwise the router dies mid-run with an UnsupportedClassVersionError."""
+    exe = _java()
+    major = java_major(exe)
+    if major is None:
+        raise ForgeError(
+            f"Java not found or not runnable at {exe}; Freerouting needs Java "
+            f"{FREEROUTING_JAVA} or later - set KFORGE_JAVA"
+        )
+    if major < FREEROUTING_JAVA:
+        raise ForgeError(
+            f"{exe} is Java {major}; Freerouting 2.4.1 needs Java "
+            f"{FREEROUTING_JAVA} or later - set KFORGE_JAVA, or pin "
+            f'java = "temurin-{FREEROUTING_JAVA}" in mise.toml'
+        )
+    return exe
+
+
+def _no_vias_in_pads(dsn: str) -> str:
+    """Tell Freerouting not to drop vias inside SMD pads. KiCad's export
+    leaves via_at_smd unset, and the router's default puts them there."""
+    if "via_at_smd" in dsn:
+        return dsn
+    return dsn.replace("(structure", "(structure\n    (control (via_at_smd off))", 1)
+
+
+def route(
+    pcb: Path,
+    *,
+    jar: Path,
+    passes: int = 20,
+    timeout_s: int = 1800,
+    fresh: bool = False,
+) -> RouteReport:
+    """Autoroute pcb with Freerouting and write the result back into it.
+
+    pcbnew exports the board as a Specctra DSN, Freerouting routes it
+    headless, and pcbnew imports the session and refills the zones. Existing
+    tracks go to the router as a start and come back as it leaves them;
+    fresh=True deletes the unlocked ones first, which is what a moved
+    placement needs; locked fanout stays. The board on disk is written once,
+    after the router has answered: a router that fails leaves it as it was.
+    """
+    pcb = Path(pcb).resolve()
+    jar = Path(jar)
+    if not jar.exists():
+        raise ForgeError(f"Freerouting not found at {jar}; set KFORGE_FREEROUTING_JAR")
+    java = require_java()
+    with tempfile.TemporaryDirectory() as td:
+        dsn, ses = Path(td) / "board.dsn", Path(td) / "board.ses"
+        plan = {"pcb": str(pcb), "dsn": str(dsn), "ses": str(ses), "fresh": fresh}
+        _run(plan, "dsn")
+        dsn.write_text(_no_vias_in_pads(dsn.read_text()))
+        try:
+            r = subprocess.run(
+                [java, "-jar", str(jar), "-de", str(dsn), "-do", str(ses),
+                 "-mp", str(passes), "--gui.enabled=false"],
+                capture_output=True, text=True, check=False, timeout=timeout_s,
+            )  # fmt: skip
+        except subprocess.TimeoutExpired:
+            raise ForgeError(
+                f"Freerouting was still running after {timeout_s} s and was "
+                "stopped; the board is unchanged"
+            ) from None
+        if r.returncode != 0 or not ses.exists():
+            raise ForgeError(
+                f"Freerouting failed: {(r.stderr or r.stdout).strip()[-800:]}"
+            )
+        summary = [
+            ln for ln in r.stdout.splitlines() if "completed" in ln or "unrouted" in ln
+        ]
+        counts = _run(plan, "ses")
+    return RouteReport(
+        tracks=counts["tracks"], vias=counts["vias"], log="\n".join(summary[-3:])
+    )
+
+
+# ---------------------------------------------------------------- stitch
+
+_ITEM = re.compile(r"^(Pad|Track|Via|Zone)\b.*?\[([^\]]+)\](?: of (\S+))?")
+_PAD = re.compile(r"^Pad (\S+) \[")
+
+
+def stitch(
+    pcb: Path,
+    nets: list[str],
+    *,
+    clearance_mm: float | None = None,
+    via_drill_mm: float | None = None,
+    via_pad_mm: float | None = None,
+    track_mm: float = 0.25,
+    search_mm: float = 3.0,
+    pads: list[str] = (),
+    in_pads: list[str] = (),
+    have_mm: float = 1.0,
+) -> StitchReport:
+    """Join a plane net's stranded copper to its plane with vias.
+
+    KiCad's DRC names every unconnected pad and track end. For each one on
+    `nets`, a via goes as near as it fits, clear of every other net's copper
+    on every layer, the board edge and no-via rule areas, joined by a short
+    track; then every outer-layer pour island of those nets that holds no via
+    gets one. Zones are refilled. Routers leave exactly this undone: they
+    treat a plane net as connected by the plane and never drop the via.
+    Without clearance_mm, the nets' own class clearance (net_clearance);
+    without a via size, the nets' class via (net_via).
+
+    `pads` ("REF:PAD") are pads that are connected but sit too far from the
+    plane, a converter's ground return above all: each gets a via of its own
+    beside it, unless one of its net already lies within have_mm of the pad.
+    `in_pads` puts a via at the centre of every pad with that number (an
+    exposed pad's thermal vias), only on a board declared plugged and capped.
+    """
+    from kforge.kicad import drc_json
+
+    pcb = Path(pcb).resolve()
+    if clearance_mm is None:
+        clearance_mm = net_clearance(pcb, nets)
+    # the nets' class via, as the router and DRC take it: a fixed 0.40 broke
+    # a board's 0.45 mm minimum (ICARUS Rev A.2, 2026-10-06)
+    class_pad, class_drill = net_via(pcb, nets)
+    via_pad_mm = class_pad if via_pad_mm is None else via_pad_mm
+    via_drill_mm = class_drill if via_drill_mm is None else via_drill_mm
+    targets, seen = [], set()
+    for v in drc_json(pcb).get("unconnected_items", []):
+        for item in v["items"]:
+            m = _ITEM.match(item.get("description", ""))
+            if not m or m.group(2) not in nets or m.group(1) == "Zone":
+                continue
+            if m.group(1) == "Pad":
+                key = ("pad", m.group(3), _PAD.match(item["description"]).group(1))
+                target = {
+                    "kind": "pad",
+                    "ref": key[1],
+                    "pad": key[2],
+                    "net": m.group(2),
+                }
+            else:
+                pos = item["pos"]
+                key = ("point", round(pos["x"], 3), round(pos["y"], 3))
+                target = {
+                    "kind": "point",
+                    "x": pos["x"],
+                    "y": pos["y"],
+                    "net": m.group(2),
+                }
+            if key not in seen:
+                seen.add(key)
+                targets.append(target)
+    for kind, named in (("near_pad", pads), ("in_pad", in_pads)):
+        for spec in named:
+            ref, sep, number = spec.partition(":")
+            if not sep or not ref or not number:
+                raise ForgeError(f"stitch: pad {spec!r} is not REF:PAD")
+            targets.append({"kind": kind, "ref": ref, "pad": number})
+    plan = {
+        "pcb": str(pcb),
+        "nets": list(nets),
+        "targets": targets,
+        "clearance_mm": clearance_mm,
+        "via_drill_mm": via_drill_mm,
+        "via_pad_mm": via_pad_mm,
+        "track_mm": track_mm,
+        "search_mm": search_mm,
+        "have_mm": have_mm,
+    }
+    before = _spacing_spots(pcb)
+    return _checked(pcb, _run(plan, "stitch"), before)
+
+
+# DRC findings a via or track kforge added must never cause.
+SPACING = (
+    "clearance",
+    "hole_clearance",
+    "hole_to_hole",
+    "shorting_items",
+    "connection_width",
+    "tracks_crossing",
+    "copper_edge_clearance",
+)
+
+
+def _near(px: float, py: float, group: dict) -> bool:
+    nm = 1e-6
+    if group["via"]:
+        vx, vy = group["via"][0] * nm, group["via"][1] * nm
+        if abs(vx - px) < 0.02 and abs(vy - py) < 0.02:
+            return True
+    if group["track"]:
+        ax, ay, bx, by = (c * nm for c in group["track"])
+        dx, dy = bx - ax, by - ay
+        length2 = dx * dx + dy * dy
+        t = (
+            0.0
+            if length2 == 0
+            else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length2))
+        )
+        if (ax + t * dx - px) ** 2 + (ay + t * dy - py) ** 2 < 0.02**2:
+            return True
+    return False
+
+
+def _spacing_spots(pcb: Path) -> set[tuple[float, float]]:
+    from kforge.kicad import drc_json
+
+    return {
+        (round(item["pos"]["x"], 3), round(item["pos"]["y"], 3))
+        for v in drc_json(pcb).get("violations", [])
+        if v["type"] in SPACING
+        for item in v["items"]
+        if "pos" in item
+    }
+
+
+def _checked(pcb: Path, result: dict, before: set) -> StitchReport:
+    """Hold everything stitch or fanout added to KiCad's own DRC: any group
+    (a via and its track) a spacing finding lands on is taken out again and
+    reported as unplaced, so the board never keeps a violation kforge made.
+    Findings already on the board beforehand (`before`) are not kforge's."""
+
+    added = result.pop("added")
+    spots = [s for s in _spacing_spots(pcb) if s not in before]
+    bad = [g for g in added if any(_near(x, y, g) for x, y in spots)]
+    if bad:
+        _run({"pcb": str(pcb), "groups": bad}, "remove")
+        result["vias"] -= sum(1 for g in bad if g["via"])
+        result["tracks"] -= sum(1 for g in bad if g["track"])
+        result["unplaced"] += [f"{g['label']} (DRC)" for g in bad]
+    return StitchReport(**result)
+
+
+def fanout(
+    pcb: Path,
+    refs: list[str],
+    *,
+    nets: list[str] | None = None,
+    width_mm: float = 0.15,
+    length_mm: float = 0.4,
+    via: bool = True,
+    clearance_mm: float = 0.2,
+    via_drill_mm: float = 0.2,
+    via_pad_mm: float = 0.4,
+) -> StitchReport:
+    """Fan out the pads of tight parts before routing: from each SMD pad on
+    a net (only `nets`, if given), a thin stub along the pad's escape
+    direction, ending in a via when `via`. Stubs and vias are locked, so
+    Freerouting keeps them and unroute leaves them. Everything added is
+    held to KiCad's DRC like stitch."""
+    pcb = Path(pcb).resolve()
+    plan = {
+        "pcb": str(pcb),
+        "refs": list(refs),
+        "nets": list(nets or []),
+        "width_mm": width_mm,
+        "length_mm": length_mm,
+        "via": via,
+        "clearance_mm": clearance_mm,
+        "via_drill_mm": via_drill_mm,
+        "via_pad_mm": via_pad_mm,
+    }
+    before = _spacing_spots(pcb)
+    return _checked(pcb, _run(plan, "fanout"), before)
+
+
+def join(
+    pcb: Path,
+    src: str,
+    dst: str,
+    *,
+    mirror: bool = False,
+    lead_mm: float = 1.0,
+    width_mm: float = 0.25,
+    layer: str = "F.Cu",
+    pads: list[str] | None = None,
+) -> StitchReport:
+    """Connect pad n of src to pad n of dst, or to pad N+1-n with mirror,
+    each with three tracks on one layer: straight out of each pad towards
+    the other part for lead_mm, then straight across. This is a single-layer
+    flex: the strip cannot reorder its conductors, so each pair is its own
+    run, where an autorouter joins a multi-pin net as a tree and crosses.
+    Raises ForgeError if the two parts' numbered pads differ in count or a
+    pair's pads are on different nets. pads limits it to those numbers of
+    src, for a part whose other pads belong to a pour (a coaxial
+    receptacle's ground)."""
+    pcb = Path(pcb).resolve()
+    plan = {
+        "pcb": str(pcb),
+        "src": src,
+        "dst": dst,
+        "mirror": mirror,
+        "lead_mm": lead_mm,
+        "width_mm": width_mm,
+        "layer": layer,
+        "pads": pads or [],
+    }
+    result = _run(plan, "join")
+    if result.get("error"):
+        raise ForgeError(result["error"])
+    result.pop("added", None)
+    result.pop("error", None)
+    return StitchReport(**result)
+
+
+def unroute(
+    pcb: Path, *, everything: bool = False, nets: list[str] | None = None
+) -> StitchReport:
+    """Delete every unlocked track and via; locked fanout stays unless
+    everything=True, which a new placement needs. With nets, only those nets'
+    tracks and vias go, locked ones included: moving one connector then
+    costs only its own routing."""
+    plan = {"pcb": str(Path(pcb).resolve()), "all": everything, "nets": nets or []}
+    result = _run(plan, "unroute")
+    result.pop("added")
+    return StitchReport(**result)
+
+
+def clean(pcb: Path) -> StitchReport:
+    """Delete every via and track KiCad's DRC reports as dangling, locked or
+    not.
+
+    KiCad's own "Cleanup Tracks & Vias" skips locked items, so a fanout via
+    the router never used would survive it. The stub it sat on stays unless
+    DRC calls it dangling too, as it does the stubs a moved part leaves.
+    """
+    from kforge.kicad import drc_json
+
+    pcb = Path(pcb).resolve()
+    groups, tracks = [], 0
+    for v in drc_json(pcb).get("violations", []):
+        for item in v["items"]:
+            desc = item.get("description", "")
+            if v["type"] == "via_dangling" and desc.startswith("Via"):
+                via = [round(item["pos"]["x"] * 1e6), round(item["pos"]["y"] * 1e6)]
+                groups.append({"via": via, "track": None, "label": "dangling via"})
+            elif v["type"] == "track_dangling" and desc.startswith("Track"):
+                groups.append(
+                    {"via": None, "track": None, "uuid": item["uuid"],
+                     "label": "dangling track"}
+                )  # fmt: skip
+                tracks += 1
+    if groups:
+        _run({"pcb": str(pcb), "groups": groups}, "remove")
+    return StitchReport(vias=len(groups) - tracks, tracks=tracks, unplaced=[])
+
+
+@dataclass
+class LabelReport:
+    placed: int
+    fab: list[str]  # references moved to the Fab layer: no clear spot
+
+
+def labels(
+    pcb: Path,
+    *,
+    height_mm: float = 1.0,
+    thickness_mm: float = 0.15,
+    gap_mm: float = 0.15,
+    edge_mm: float = 0.3,
+) -> LabelReport:
+    """Put every reference label where it clears each pad's mask opening,
+    all other silkscreen, the labels already placed and the board edge by
+    gap_mm (edge_mm to the edge), trying spots around its part, larger parts
+    first. A label that fits nowhere goes to the Fab layer, so it stays on
+    the assembly drawing. The defaults are JLCPCB's minimum legible text:
+    1.0 mm high, 0.15 mm stroke.
+    """
+    pcb = Path(pcb).resolve()
+    plan = {
+        "pcb": str(pcb),
+        "height_mm": height_mm,
+        "thickness_mm": thickness_mm,
+        "gap_mm": gap_mm,
+        "edge_mm": edge_mm,
+    }
+    return LabelReport(**_run(plan, "labels"))
+
+
+def fixvias(
+    pcb: Path,
+    *,
+    clearance_mm: float = 0.2,
+    search_mm: float = 3.0,
+    plane_nets: list[str] | None = None,
+) -> StitchReport:
+    """Bring every via up to its net class's size, and move any via sitting
+    in an SMD pad, or that KiCad's DRC names in a spacing or size finding, to
+    the nearest spot where it clears other copper by clearance_mm and its
+    hole clears every SMD pad; the tracks that met it are joined again.
+    Vias DRC is content with are never moved. A via on one of plane_nets
+    with no clear spot is taken out, and stitch joins what it served to the
+    plane again.
+    Returns how many vias changed and any that found no spot."""
+    from kforge.kicad import drc_json
+
+    pcb = Path(pcb).resolve()
+    pad_mm, drill_mm = _default_via(pcb)
+    flagged = [
+        [round(item["pos"]["x"] * 1e6), round(item["pos"]["y"] * 1e6)]
+        for v in drc_json(pcb).get("violations", [])
+        if v["type"] in SPACING + ("via_diameter", "annular_width")
+        for item in v["items"]
+        if item.get("description", "").startswith("Via")
+    ]
+    plan = {
+        "pcb": str(pcb),
+        "clearance_mm": clearance_mm,
+        "via_drill_mm": drill_mm,
+        "via_pad_mm": pad_mm,
+        "flagged": flagged,
+        "search_mm": search_mm,
+        "plane_nets": list(plane_nets or []),
+    }
+    result = _run(plan, "fixvias")
+    result.pop("added")
+    report = StitchReport(**result)
+    if plane_nets:
+        # Vias taken out on plane nets leave pads and track ends for stitch.
+        again = stitch(pcb, list(plane_nets), clearance_mm=clearance_mm)
+        report.unplaced += again.unplaced
+    return report
+
+
+def widen(
+    pcb: Path,
+    nets: list[str],
+    *,
+    width_mm: float,
+    step_mm: float = 0.05,
+    clearance_mm: float | None = None,
+    passes: int = 8,
+) -> StitchReport:
+    """Widen every straight track on `nets` to width_mm, or as near as it
+    fits: each track gets the widest step below width_mm that clears other
+    nets' copper by clearance_mm (the nets' own class clearance unless
+    given), the board edge and no-track rule areas, and never less than it
+    had. A router leaves power nets at their class width; this gives a
+    battery or supply path the copper its current needs without a re-route.
+
+    KiCad's DRC has the last word: a widened track a new spacing finding
+    lands on (a stricter class's clearance, a pour neck) steps down and is
+    checked again, up to `passes` times. Any finding still left, and any
+    connection the refilled pours lost, comes back as unplaced."""
+    from kforge.kicad import drc_json
+
+    pcb = Path(pcb).resolve()
+    if clearance_mm is None:
+        clearance_mm = net_clearance(pcb, nets)
+    before = _spacing_spots(pcb)
+    open_before = len(drc_json(pcb).get("unconnected_items", []))
+    step_nm = round(step_mm * 1e6)
+    plan = {
+        "pcb": str(pcb),
+        "nets": list(nets),
+        "width_mm": width_mm,
+        "step_mm": step_mm,
+        "clearance_mm": clearance_mm,
+        "via_drill_mm": 0.2,
+        "via_pad_mm": 0.4,
+    }
+    result = _run(plan, "widen")
+    widened = {g["key"]: g for g in result["added"]}
+    caps: dict[str, dict] = {}
+    for _ in range(passes):
+        spots = [s for s in _spacing_spots(pcb) if s not in before]
+        bad = [g for g in widened.values() if any(_near(x, y, g) for x, y in spots)]
+        if not bad:
+            break
+        caps = {g["key"]: {"max": g["width"] - step_nm, "orig": g["orig"]} for g in bad}
+        again = _run({**plan, "caps": caps}, "widen")
+        for g in bad:
+            widened.pop(g["key"])
+        widened.update({g["key"]: g for g in again["added"] if g["width"] > g["orig"]})
+    unplaced = [
+        f"DRC finding at {x:.2f},{y:.2f} after widening"
+        for x, y in _spacing_spots(pcb)
+        if (x, y) not in before
+    ]
+    open_after = len(drc_json(pcb).get("unconnected_items", []))
+    if open_after > open_before:
+        unplaced.append(
+            f"{open_after - open_before} connection(s) lost in the refilled pours"
+        )
+    return StitchReport(vias=0, tracks=len(widened), unplaced=unplaced)
+
+
+def net_clearance(pcb: Path, nets: list[str]) -> float:
+    """The clearance, in mm, of the net classes `nets` belong to, from the
+    project file beside the board: the largest, when they differ. A net's
+    class is its explicit assignment, else the first pattern it matches,
+    else Default. KiCad's own default (0.2 mm) if there is no project file.
+
+    A via placed at this clearance can still sit too near a net of a
+    stricter class; stitch holds every via it adds to KiCad's DRC, which
+    applies the larger of the two classes, and takes such a via out.
+    """
+    classes = _net_classes(pcb, nets)
+    if classes is None:
+        return 0.2
+    return max(float(c.get("clearance", 0.2)) for c in classes)
+
+
+def net_via(pcb: Path, nets: list[str]) -> tuple[float, float]:
+    """The via (pad, drill), in mm, of the net classes `nets` belong to, from
+    the project file beside the board, the larger of each where they
+    differ; kforge's own 0.4/0.2 if there is no project file. A class via
+    below the board's minimum is the board's own error, which DRC names."""
+    classes = _net_classes(pcb, nets)
+    if classes is None:
+        return (0.4, 0.2)
+    return (max(float(c.get("via_diameter", 0.4)) for c in classes),
+            max(float(c.get("via_drill", 0.2)) for c in classes))  # fmt: skip
+
+
+def _net_classes(pcb: Path, nets: list[str]) -> list[dict] | None:
+    """Each of `nets`' net class, as the .kicad_pro beside the board defines
+    it: its explicit assignment, else the first pattern it matches, else
+    Default. None if there is no project file."""
+    pro = pcb.with_suffix(".kicad_pro")
+    if not pro.exists():
+        return None
+    settings = json.loads(pro.read_text()).get("net_settings", {})
+    by_name = {c.get("name"): c for c in settings.get("classes", [])}
+    assigned = settings.get("netclass_assignments") or {}
+    patterns = settings.get("netclass_patterns") or []
+
+    def class_of(net: str) -> str:
+        if net in assigned:
+            a = assigned[net]
+            return a[0] if isinstance(a, list) else a
+        for p in patterns:
+            if fnmatch.fnmatchcase(net, p.get("pattern", "")):
+                return p.get("netclass", "Default")
+        return "Default"
+
+    return [by_name.get(class_of(n), by_name.get("Default", {})) for n in nets]
+
+
+def _default_via(pcb: Path) -> tuple[float, float]:
+    """The Default net class's via (diameter, drill) from the project file
+    beside the board; pcbnew does not wrap net classes. KiCad's own
+    defaults if there is no project file."""
+    pro = pcb.with_suffix(".kicad_pro")
+    if pro.exists():
+        for c in json.loads(pro.read_text()).get("net_settings", {}).get("classes", []):
+            if c.get("name") == "Default":
+                return float(c.get("via_diameter", 0.6)), float(c.get("via_drill", 0.3))
+    return 0.6, 0.3

@@ -1,0 +1,63 @@
+# JLCPCB, flexible (polyimide) process.
+#
+# Every number here is quoted from the source page below, not inferred, the
+# same discipline as jlcpcb.toml. A board names this profile on its own in a
+# repo whose other boards are rigid: kforge.toml's [boards.<name>] fab.
+name = "JLCPCB"
+process = "flex"
+flex = true
+source = "https://jlcpcb.com/capabilities/flex-pcb-capabilities"
+verified_on = "2026-10-01"
+# Where the house buys parts for assembly: SRC-LIVE checks stock there.
+parts_by = "lcsc"  # JLCPCB assembly buys from LCSC, its own parts store
+
+[limits]
+min_drill_mm = 0.1            # "Hole diameter: 0.1-6.5mm"
+max_copper_layers = 4         # "1-layer, 2-layers, 4-layers"
+min_copper_to_edge_mm = 0.3   # "Copper to board edge: >= 0.3mm"
+
+# Finished thickness depends on the layer count, so it is listed per count.
+# A 1-layer board on 25 um PI is 0.07 or 0.11 mm; 50 um PI gives 0.12 and
+# transparent PET 0.14.
+[limits.board_thickness_mm]
+1 = [0.07, 0.11, 0.12, 0.14]  # "25um PI, 1-layer: 0.07/0.11mm", "50um PI, 1-layer: 0.12mm", "Transparent, 1-layer: 0.14mm"
+2 = [0.11, 0.12, 0.19, 0.2, 0.24]  # "25um PI, 2-layer: 0.11/0.12/0.2mm", "50um PI, 2-layer: 0.19mm", "Transparent, 2-layer: 0.24mm"
+4 = [0.2, 0.25, 0.3, 0.35, 0.4, 0.45]  # "4-layer: 0.2/0.25/0.30/0.35/0.40/0.45mm"
+
+# Track and space by copper weight. JLCPCB names weights in um; FAB-DFM
+# works in oz (35 um), so 12 um is 0.343 oz and 18 um is 0.514 oz. Each
+# class's max_oz sits just above its weight.
+[[copper_class]]
+max_oz = 0.35               # 12 um, 2- and 4-layer only
+min_track_width_mm = 0.0762 # "12um (0.33oz): 3/3 mil"
+min_clearance_mm = 0.0762
+
+[[copper_class]]
+max_oz = 0.52               # 18 um
+min_track_width_mm = 0.0889 # "18um (0.5oz): 3.5/3.5 mil"
+min_clearance_mm = 0.0889
+
+[[copper_class]]
+max_oz = 1.0                # 35 um
+min_track_width_mm = 0.1016 # "35um (1oz): 4/4 mil"
+min_clearance_mm = 0.1016
+
+[min_via_diameter_mm]
+status = "open"
+question = """Three figures on one page: "Via hole (regular): 0.3mm minimum; \
+diameter: 0.55mm minimum", and the "extreme" vias 0.10/0.3mm on 2 layers and \
+0.15/0.35mm on 4. Which applies depends on layer count and on whether \
+"extreme" costs extra, which the page does not say. Not checked until one is \
+ordered."""
+
+# Published figures that are not pass/fail. The stiffener has no KiCad
+# layer; FAB-FLEX checks that the board draws one where kforge.toml says.
+[process_notes]
+copper_weights = "single-sided: 18um (0.5oz) or 35um (1oz); double-sided and 4-layer: 12, 18 or 35um"
+finish = "ENIG only, 1u\" or 2u\""
+coverlay = "12.5um PI + 15um adhesive on 0.5oz copper, 25um PI + 25um adhesive on 1oz; yellow, black, white or transparent"
+stiffeners = "PI 0.1/0.15/0.20/0.225/0.25mm; FR4 0.1 to 1.6mm; stainless steel 0.1/0.2/0.3mm; adhesive films 3M9077, 3M468, tesa8854"
+stiffener_drawing = "a dedicated gerber layer with filled polygons; EDA tools other than EasyEDA use an annotation layer"
+bend_radius = "single-layer >= 6x total thickness; multi-layer >= 10x"
+outline_tolerance = "+/-0.1mm, +/-0.05mm on request"
+hole_tolerance = "+/-0.08mm"

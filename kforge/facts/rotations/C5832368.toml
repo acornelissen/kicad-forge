@@ -1,0 +1,8 @@
+lcsc = "C5832368"
+rotation = 180
+measured_by = "kforge facts verify-rotation"
+residual_mm = 0.203
+footprint = "Inductor_SMD:L_Changjiang_FTC252012S"
+verified_on = "2026-11-08"
+origin_dx_mm = 0.0
+origin_dy_mm = 0.0

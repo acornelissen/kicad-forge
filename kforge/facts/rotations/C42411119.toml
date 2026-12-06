@@ -1,0 +1,9 @@
+lcsc = "C42411119"
+rotation = 180
+measured_by = "kforge facts verify-rotation plus RP2350 datasheet Figs 23 and 25"
+residual_mm = 0.25
+footprint = "L_Abracon_AOTA-B201610"
+note = "Pads fit at 0, but EasyEDA draws the polarity dot on pad 2 while RP2350 needs the dot on VOUT, away from VREG_LX. 180 puts it on KiCad pad 1. Confirm JLC's pink dot sits on the board's silk mark."
+verified_on = "2026-11-08"
+origin_dx_mm = 0.0
+origin_dy_mm = 0.0

@@ -1,0 +1,86 @@
+[tools]
+python = "3.13"
+uv = "latest"
+# kforge board route runs Freerouting 2.4.1, which needs Java 25.
+java = "temurin-25"
+
+[tasks.setup]
+description = "Fetch the pinned Freerouting jar, check its digest, then run kforge doctor"
+run = '''
+set -euo pipefail
+jar="${KFORGE_FREEROUTING_JAR:-$HOME/.cache/kforge/freerouting-2.4.1.jar}"
+sum="251101c3eeac22d7e7dfcf6796603279e5d1000283eb82d8f093780f7afc6aa9"
+if [ ! -f "$jar" ]; then
+  mkdir -p "$(dirname "$jar")"
+  curl -sSL --fail --proto '=https' --tlsv1.2 -o "$jar.part" \
+    "https://github.com/freerouting/freerouting/releases/download/v2.4.1/freerouting-2.4.1.jar"
+  # Checked before it is put where kforge will run it.
+  echo "$sum  $jar.part" | shasum -a 256 -c -
+  mv "$jar.part" "$jar"
+fi
+echo "$sum  $jar" | shasum -a 256 -c -
+kforge doctor
+'''
+
+[tasks.capture]
+description = "Run the SKiDL circuit and draw the schematic from it"
+run = "kforge sch render --circuit circuits/board.py --out . --name qwiic-power"
+
+[tasks.board]
+description = "Build or update the board from the schematic, outline and placements"
+run = [
+  # The connectors and the regulator, where place.toml puts them.
+  "kforge board sync --sch qwiic-power.kicad_sch --pcb qwiic-power.kicad_pcb --outline outline.dxf --layer OUTLINE=Edge.Cuts --place place.toml",
+  # Every two-pad part, packed beside the pins it serves.
+  "kforge board place --pcb qwiic-power.kicad_pcb --anchors place.toml --out pack.toml",
+  "kforge board sync --sch qwiic-power.kicad_sch --pcb qwiic-power.kicad_pcb --outline outline.dxf --layer OUTLINE=Edge.Cuts --place place.toml --place pack.toml",
+  # What the order will say: 1 oz copper, HASL. Change both together with decisions.md.
+  "kforge board stackup --pcb qwiic-power.kicad_pcb --copper-oz 1 --finish HASL",
+]
+
+[tasks.route]
+description = "Autoroute the board with Freerouting, then finish what a router leaves"
+run = [
+  "kforge board route --pcb qwiic-power.kicad_pcb --fresh",
+  # The router necks tracks to reach fine pads. Power nets go as wide as
+  # they fit, up to 0.4 mm.
+  "kforge board widen --pcb qwiic-power.kicad_pcb --net GND --width 0.4",
+  "kforge board widen --pcb qwiic-power.kicad_pcb --net VBUS --width 0.4",
+  "kforge board widen --pcb qwiic-power.kicad_pcb --net 3V3 --width 0.4",
+  # Reference labels clear of pads, each other and the edge.
+  "kforge board labels --pcb qwiic-power.kicad_pcb",
+]
+
+[tasks.fab]
+description = "Write the fab package to fab/, then run the fab gate"
+run = [
+  "kforge board fab --pcb qwiic-power.kicad_pcb --out fab",
+  "kforge gate --stage fab",
+]
+
+# kforge:begin v0.1.0
+[tasks."kforge:gate-sch"]
+description = "Run kforge's schematic-stage gates"
+alias = "forge:gate-sch"
+run = "kforge gate --stage sch"
+
+[tasks."kforge:gate-layout"]
+description = "Run kforge's layout-stage gates"
+alias = "forge:gate-layout"
+run = "kforge gate --stage layout"
+
+[tasks."kforge:gate-fab"]
+description = "Run kforge's fab-stage gates"
+alias = "forge:gate-fab"
+run = "kforge gate --stage fab"
+
+[tasks."kforge:doctor"]
+description = "Check this repo is ready for kforge"
+alias = "forge:doctor"
+run = "kforge doctor"
+
+[tasks."kforge:harness-sync"]
+description = "Refresh the generated CLAUDE.md block and mise tasks"
+alias = "forge:harness-sync"
+run = "kforge harness sync"
+# kforge:end

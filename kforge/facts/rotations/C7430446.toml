@@ -1,0 +1,11 @@
+lcsc = "C7430446"
+rotation = 0
+measured_by = "kforge facts verify-rotation"
+residual_mm = 0.0
+note = "J6 JST SM04B-SRSS-TB 4P SH connector; resid 0.000, margin 1.414"
+verified_on = "2026-10-04"
+# 2026-10-04: rotation re-verified with kforge facts verify-rotation, which
+# also measured where EasyEDA's origin sits in this footprint.
+footprint = "Connector_JST:JST_SH_SM04B-SRSS-TB_1x04-1MP_P1.00mm_Horizontal"
+origin_dx_mm = 0
+origin_dy_mm = 0.3

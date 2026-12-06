@@ -1,0 +1,14 @@
+# __NAME__
+
+A KiCad board built with [kicad-forge](https://github.com/acornelissen/kicad-forge).
+
+- Run `kforge next` first. It says where the board is and what comes next.
+- The circuit is `circuits/board.py`, written in SKiDL. The `.kicad_sch`
+  files are drawn from it: change the circuit, then `mise run capture`.
+- What the board must do, and each decision made, is in `decisions.md`.
+  Record a decision there when you make one.
+- `golden.yaml` says what must connect to what, from the datasheets. Write
+  a net there before you write it in the circuit; never copy it from the
+  circuit.
+- `mise tasks` lists the steps: `setup`, `capture`, `board`, `route`, `fab`,
+  and a `kforge:gate-*` task for each gate stage.

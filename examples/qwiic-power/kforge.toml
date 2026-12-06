@@ -1,0 +1,20 @@
+# kforge's settings for this board.
+
+[board]
+sch = "qwiic-power.kicad_sch"
+pcb = "qwiic-power.kicad_pcb"
+# The house this board is checked against and packaged for.
+fab = "jlcpcb"
+
+# The golden netlist: what must connect to what, written from the
+# datasheets. SCH-GOLDEN checks the schematic against it.
+[golden]
+file = "golden.yaml"
+
+[golden.boards]
+"qwiic-power.kicad_sch" = "qwiic-power"
+
+# What the order form will say. FAB-STACKUP refuses a board that disagrees.
+[board.stackup]
+layers = 2
+thickness_mm = 1.6

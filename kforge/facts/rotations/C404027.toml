@@ -1,0 +1,11 @@
+lcsc = "C404027"
+rotation = 180
+measured_by = "kforge facts verify-rotation"
+residual_mm = 0.156
+note = "U1 TLV75533 LDO SOT-23-5; resid 0.156, margin 1.878"
+verified_on = "2026-10-04"
+# 2026-10-04: rotation re-verified with kforge facts verify-rotation, which
+# also measured where EasyEDA's origin sits in this footprint.
+footprint = "Package_TO_SOT_SMD:SOT-23-5"
+origin_dx_mm = 0.033
+origin_dy_mm = 0

@@ -1,0 +1,13 @@
+[tools]
+python = "3.13"
+uv = "latest"
+# kforge board route runs Freerouting 2.4, built for Java 25.
+java = "temurin-25"
+
+[tasks.test]
+run = "uv run pytest -q"
+description = "Run the test suite"
+
+[tasks.lint]
+run = ["uv run ruff check .", "uv run ruff format --check ."]
+description = "Lint and format-check"

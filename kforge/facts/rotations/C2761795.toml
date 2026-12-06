@@ -1,0 +1,13 @@
+lcsc = "C2761795"
+rotation = 0
+measured_by = "derive_cpl_rotations.py (IDEN45 scripts/kicad/)"
+residual_mm = 0.0
+note = "D1-D4 WS2812B 5050; resid 0.000, margin 4.177 - EasyEDA pad layout is identical to KiCad's. KiBot's table says 180; the measurement says otherwise."
+contradicts = "KiBot cpl_rotations table: 180"
+verified_on = "2026-10-04"
+imported_from = "IDEN45's rotation table"
+# 2026-10-04: rotation re-verified with kforge facts verify-rotation, which
+# also measured where EasyEDA's origin sits in this footprint.
+footprint = "LED_SMD:LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm"
+origin_dx_mm = 0
+origin_dy_mm = 0

@@ -1,0 +1,9 @@
+lcsc = "C72443"
+rotation = 0
+measured_by = "manual: EasyEDA pad coordinates vs KiCad land"
+residual_mm = 0.25
+footprint = "Button_Switch_SMD:SW_Push_1P1T_NO_CK_KMR2"
+note = "verify-rotation is inconclusive because EasyEDA numbers the four contacts 1-4 and adds pad 5, a ground pin at (0, 1.16); KiCad numbers contacts 1,1,2,2. Contact pairs fit at rotation 0 with the 0.36 mm offset; 180 is electrically identical."
+verified_on = "2026-11-08"
+origin_dx_mm = 0.0
+origin_dy_mm = 0.36

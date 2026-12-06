@@ -1,0 +1,5 @@
+lcsc = "C4109"
+rotation = 0
+measured_by = "dump_pads.py+derive_cpl_rotations.py"
+residual_mm = 0.077
+verified_on = "2026-08-23"

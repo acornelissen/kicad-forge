@@ -1,0 +1,12 @@
+lcsc = "C131316"
+rotation = 270
+measured_by = "derive_cpl_rotations.py (IDEN45 scripts/kicad/)"
+residual_mm = 0.062
+note = "IC1 74HCT125 TSSOP-14; resid 0.062, margin 4.332"
+verified_on = "2026-10-04"
+imported_from = "IDEN45's rotation table"
+# 2026-10-04: rotation re-verified with kforge facts verify-rotation, which
+# also measured where EasyEDA's origin sits in this footprint.
+footprint = "Package_SO:TSSOP-14_4.4x5mm_P0.65mm"
+origin_dx_mm = 0
+origin_dy_mm = 0

@@ -1,0 +1,15 @@
+lcsc = "C908233"
+rotation = 0
+measured_by = "derive_cpl_rotations.py (IDEN45 scripts/kicad/)"
+residual_mm = 0.565
+note = "D11-D122 SS16 SMA; resid 0.565 FAILS the fit gate - EasyEDA's SMA land is 0.7mm longer than KiCad's; part and polarity confirmed by hand, verify in the preview"
+verified_on = "2026-10-04"
+imported_from = "IDEN45's rotation table"
+# 2026-10-04: rotation re-verified with kforge facts verify-rotation, which
+# now judges a fit by the pads it lands on: every
+# EasyEDA pad centre sits on KiCad's pad, the worst 45% of the way to its
+# edge, so the longer land is a fit after all. It also measured where
+# EasyEDA's origin sits in this footprint.
+footprint = "Diode_SMD:D_SMA"
+origin_dx_mm = 0
+origin_dy_mm = 0

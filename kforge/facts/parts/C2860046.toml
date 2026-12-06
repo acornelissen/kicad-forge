@@ -1,0 +1,31 @@
+lcsc = "C2860046"
+mpn = "TPS7A0233PDQNR"
+source = "TI TPS7A02 datasheet SBVS277C (July 2019, revised September 2022)"
+verified_on = "2026-12-06"
+
+# DQN package, Table 5-1 on p3: 1 OUT, 2 GND, 3 EN, 4 IN, 5 the thermal pad.
+
+[[require]]
+pins = ["4"]
+cap = { min_uf = 1.0, to = "2" }
+why = "1 uF or larger ceramic capacitor from IN to ground: Table 5-1 p3, and C_IN in section 6.3 p5"
+
+[[require]]
+pins = ["1"]
+cap = { min_uf = 1.0, to = "2" }
+why = "C_OUT is 1 uF minimum, and 0.5 uF effective is required for stability: section 6.3 p5, Table 5-1 p3"
+
+[[require]]
+pins = ["2"]
+connected = true
+why = "GND must be connected to ground on the board: Table 5-1 p3"
+
+[[require]]
+pins = ["3"]
+connected = true
+why = "a floating EN disables the device through its internal pulldown: Table 5-1 p3"
+
+[[require]]
+pins = ["5"]
+tied = "2"
+why = "the thermal pad is internally connected to ground and goes to a ground plane: Table 5-1 p3"

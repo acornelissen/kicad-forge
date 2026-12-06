@@ -1,0 +1,17 @@
+{
+  "description": "kicad-forge guard: refuses .kicad_pcb text edits, gerber exports without --layers, and Value changes without an LCSC number",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/guard.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

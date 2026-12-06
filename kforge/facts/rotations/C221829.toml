@@ -1,0 +1,8 @@
+lcsc = "C221829"
+rotation = 0
+measured_by = "kforge facts verify-rotation"
+residual_mm = 0.0
+footprint = "Button_Switch_THT:SW_Slide_SPDT_Straight_CK_OS102011MS2Q"
+verified_on = "2026-11-08"
+origin_dx_mm = 2.0001
+origin_dy_mm = 0.0

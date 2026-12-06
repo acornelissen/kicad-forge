@@ -1,0 +1,46 @@
+[tools]
+python = "3.13"
+uv = "latest"
+# kforge board route runs Freerouting __FREEROUTING_VERSION__, which needs Java 25.
+java = "temurin-25"
+
+[tasks.setup]
+description = "Fetch the pinned Freerouting jar, check its digest, then run kforge doctor"
+run = '''
+set -euo pipefail
+jar="${KFORGE_FREEROUTING_JAR:-$HOME/.cache/kforge/freerouting-__FREEROUTING_VERSION__.jar}"
+sum="__FREEROUTING_SHA256__"
+if [ ! -f "$jar" ]; then
+  mkdir -p "$(dirname "$jar")"
+  curl -sSL --fail --proto '=https' --tlsv1.2 -o "$jar.part" \
+    "https://github.com/freerouting/freerouting/releases/download/v__FREEROUTING_VERSION__/freerouting-__FREEROUTING_VERSION__.jar"
+  # Checked before it is put where kforge will run it.
+  echo "$sum  $jar.part" | shasum -a 256 -c -
+  mv "$jar.part" "$jar"
+fi
+echo "$sum  $jar" | shasum -a 256 -c -
+kforge doctor
+'''
+
+[tasks.capture]
+description = "Run the SKiDL circuit and draw the schematic from it"
+run = "kforge sch render --circuit circuits/board.py --out . --name __NAME__"
+
+[tasks.board]
+description = "Build or update the board from the schematic, outline and placements"
+run = [
+  "kforge board sync --sch __NAME__.kicad_sch --pcb __NAME__.kicad_pcb --outline outline.dxf --layer OUTLINE=Edge.Cuts --place place.toml",
+  # What the order will say: 1 oz copper, HASL. Change both together with decisions.md.
+  "kforge board stackup --pcb __NAME__.kicad_pcb --copper-oz 1 --finish HASL",
+]
+
+[tasks.route]
+description = "Autoroute the board with Freerouting, replacing its routing"
+run = "kforge board route --pcb __NAME__.kicad_pcb"
+
+[tasks.fab]
+description = "Write the fab package to fab/, then run the fab gate"
+run = [
+  "kforge board fab --pcb __NAME__.kicad_pcb --out fab",
+  "kforge gate --stage fab",
+]

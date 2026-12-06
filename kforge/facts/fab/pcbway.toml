@@ -1,0 +1,90 @@
+# PCBWay, standard process.
+#
+# A second house exists to keep FAB-DFM honest: if the check only ever ran
+# against JLCPCB, house-specific numbers and universal truths would be
+# indistinguishable. They are not - PCBWay prints silkscreen text down to
+# 0.8mm where JLCPCB wants 1.0mm, so the same board can be fine at one house
+# and flagged at the other.
+name = "PCBWay"
+process = "standard"
+source = "https://www.pcbway.com/capabilities.html"
+verified_on = "2026-08-19"
+# Where the house buys parts for assembly: SRC-LIVE checks stock there.
+parts_by = "mpn"  # PCBWay buys each BOM line by MPN from global distributors
+
+[limits]
+min_drill_mm = 0.15           # "0.15-6.0mm"
+min_hole_to_hole_mm = 0.279   # ">=11MIL" for vias <= 0.45mm
+min_text_height_mm = 0.8      # "Minimum character height: 0.8mm"
+min_text_thickness_mm = 0.15  # "Minimum character width: 0.15mm"
+min_annular_ring_mm = 0.15    # "Minimum annular ring: 0.15mm(6mil)"
+max_copper_layers = 14        # "1-14 layers" standard
+board_thickness_mm = [
+    0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.6, 2.0, 2.4, 2.6, 2.8, 3.0, 3.2,
+]
+
+# PCBWay quotes trace/space by copper thickness in micrometres rather than by
+# layer count: 18um ">=4/5 mil", 35um ">=5/6 mil", 70um ">=7/8mil", 105um
+# ">=10/12 mil" on outer layers. 18um is 0.5oz, 35um 1oz, 70um 2oz, 105um 3oz.
+[[copper_class]]
+max_oz = 0.5
+min_track_width_mm = 0.102    # 4 mil
+min_clearance_mm = 0.127      # 5 mil
+
+[[copper_class]]
+max_oz = 1.0
+min_track_width_mm = 0.127    # 5 mil
+min_clearance_mm = 0.152      # 6 mil
+
+[[copper_class]]
+max_oz = 2.0
+min_track_width_mm = 0.178    # 7 mil
+min_clearance_mm = 0.203      # 8 mil
+
+[[copper_class]]
+max_oz = 3.0
+min_track_width_mm = 0.254    # 10 mil
+min_clearance_mm = 0.305      # 12 mil
+
+[min_via_diameter_mm]
+status = "open"
+question = """PCBWay's page quotes a drill range and an annular ring but no \
+finished via diameter the way JLCPCB does. Not derived from the other two: \
+that would be kforge inventing a vendor's spec."""
+
+# HDI process: laser microvias and sequential lamination, a separate product
+# with its own page. A board whose copper carries a microvia, blind or buried
+# via is judged against this table automatically; any limit it does not
+# publish (text, hole-to-hole, layer count, thickness) falls back to the
+# standard [limits] above, cited to that page.
+[hdi]
+source = "https://www.pcbway.com/hdi-pcb.html"
+verified_on = "2026-10-03"
+
+[hdi.limits]
+min_laser_drill_mm = 0.1      # "Laser drilling: Standard 4 mil, 3 mil require evaluation"
+max_laser_drill_mm = 0.2      # "8 mil (corresponding dielectric thickness cannot exceed 0.15mm)"
+min_drill_mm = 0.15           # "Mechanical drilling: 0.15mm"
+max_aspect_ratio = 14.0       # "Max 14:1; evaluate if greater"
+
+# The page gives one trace/space figure and one finished-copper range, not a
+# figure per weight: "0.065mm/0.065mm" and "18um-70um". 70um is 2oz.
+[[hdi.copper_class]]
+max_oz = 2.0
+min_track_width_mm = 0.065
+min_clearance_mm = 0.065
+
+[hdi.min_laser_annular_ring_mm]
+status = "open"
+question = """The HDI page publishes laser drill sizes but no pad or annular \
+ring for a laser via, and the standard page's 0.15mm ring is for mechanical \
+drills. Not derived from either: that would be kforge inventing a vendor's \
+spec. Ask PCBWay with the order."""
+
+[hdi.process_notes]
+structures = "1+N+1, 2+N+2, ... 6+N+6 (>=6 orders require evaluation)"
+laser_drill_3mil = "3 mil (0.075mm) laser drill requires evaluation"
+max_laser_drill_condition = "8 mil max laser drill only where the dielectric is <= 0.15mm"
+resin_filled_vias = "Diameter range of resin-filled vias: 0.254-6.5mm"
+solder_mask_bridge = "4mil (green, <=1oz), 5mil (other colours, <=1oz)"
+assembly = "PCB Assembly services are offered alongside HDI fabrication"

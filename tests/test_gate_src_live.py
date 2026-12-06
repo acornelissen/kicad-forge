@@ -1,0 +1,256 @@
+import json
+import time
+
+from kforge.gates.base import Context
+from kforge.gates.src_live import FETCH_KEY, SrcLive
+
+PCB = """(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal))
+  (footprint "R_0603" (layer "F.Cu") (at 0 0)
+    (property "Reference" "R1") (property "LCSC" "C25804")
+    (pad "1" smd rect (at 0 0) (size 1 1)))
+  (footprint "R_0603" (layer "F.Cu") (at 5 0)
+    (property "Reference" "R2") (property "LCSC" "C25804")
+    (pad "1" smd rect (at 0 0) (size 1 1)))
+  (footprint "X" (layer "F.Cu") (at 9 0)
+    (property "Reference" "U1") (property "LCSC" "C404")
+    (pad "1" smd rect (at 0 0) (size 1 1))))
+"""
+
+
+def _fetch_factory(stock_by_code):
+    def fetch(url, body):
+        kw = json.loads(body)["keyword"]
+        items = (
+            [
+                {
+                    "componentCode": kw,
+                    "stockCount": stock_by_code[kw],
+                    "componentLibraryType": "base",
+                    "describe": "",
+                }
+            ]
+            if kw in stock_by_code
+            else []
+        )
+        return json.dumps({"code": 200, "data": {"componentPageInfo": {"list": items}}})
+
+    return fetch
+
+
+def test_src_live(tmp_path):
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(PCB)
+    fetch = _fetch_factory({"C25804": 73000})  # C404 not in catalogue
+    r = SrcLive().run(Context(repo=tmp_path, pcb=pcb, extras={FETCH_KEY: fetch}))
+    assert r.status == "fail"
+    assert [f.key for f in r.findings] == ["C404"]
+    assert "checked live" in r.evidence
+
+
+def test_src_live_zero_stock(tmp_path):
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(PCB)
+    fetch = _fetch_factory({"C25804": 0, "C404": 12})
+    r = SrcLive().run(Context(repo=tmp_path, pcb=pcb, extras={FETCH_KEY: fetch}))
+    assert any(f.key == "C25804" and "0 in stock" in f.detail for f in r.findings)
+
+
+def test_src_live_queries_run_concurrently(tmp_path):
+    """Independent per-part stock lookups must run in parallel, not one
+    curl subprocess after another - a fetch that sleeps 50ms per call
+    proves it: 6 sequential calls would take >=300ms, in parallel well
+    under that."""
+    lcscs = [f"C{n}" for n in range(6)]
+    footprints = "\n".join(
+        f'  (footprint "X" (layer "F.Cu") (at {i} 0)\n'
+        f'    (property "Reference" "U{i}") (property "LCSC" "{lcsc}")\n'
+        '    (pad "1" smd rect (at 0 0) (size 1 1)))'
+        for i, lcsc in enumerate(lcscs)
+    )
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(
+        f'(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal))\n{footprints})\n'
+    )
+
+    def slow_fetch(url, body):
+        time.sleep(0.05)
+        kw = json.loads(body)["keyword"]
+        return json.dumps(
+            {
+                "code": 200,
+                "data": {
+                    "componentPageInfo": {
+                        "list": [
+                            {
+                                "componentCode": kw,
+                                "stockCount": 5,
+                                "componentLibraryType": "base",
+                                "describe": "",
+                            }
+                        ]
+                    }
+                },
+            }
+        )
+
+    start = time.monotonic()
+    r = SrcLive().run(Context(repo=tmp_path, pcb=pcb, extras={FETCH_KEY: slow_fetch}))
+    elapsed = time.monotonic() - start
+
+    assert r.status == "pass"
+    assert elapsed < 0.3  # 6 * 50ms sequential would be >=300ms
+
+
+def test_src_live_flags_in_bom_part_with_no_lcsc(tmp_path):
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(
+        '(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal))\n'
+        '  (footprint "R_0603" (layer "F.Cu") (at 0 0)\n'
+        '    (property "Reference" "R1") (property "Value" "10k")\n'
+        '    (pad "1" smd rect (at 0 0) (size 1 1))))\n'
+    )
+    fetch = _fetch_factory({})
+    r = SrcLive().run(Context(repo=tmp_path, pcb=pcb, extras={FETCH_KEY: fetch}))
+    assert r.status == "fail"
+    assert any(f.key == "R1" and "no LCSC" in f.detail for f in r.findings)
+
+
+def test_src_live_does_not_flag_board_only_part_with_no_lcsc(tmp_path):
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(
+        '(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal))\n'
+        '  (footprint "MountingHole" (layer "F.Cu") (at 0 0)\n'
+        "    (attr exclude_from_bom)\n"
+        '    (property "Reference" "H1") (property "Value" "M2")\n'
+        '    (pad "1" thru_hole circle (at 0 0) (size 2 2) (drill 2))))\n'
+    )
+    fetch = _fetch_factory({})
+    r = SrcLive().run(Context(repo=tmp_path, pcb=pcb, extras={FETCH_KEY: fetch}))
+    assert r.status == "pass"
+
+
+def test_src_live_raw_exception_becomes_finding_not_crash(tmp_path):
+    """A fetch that raises a raw (non-SourceError) exception - e.g. curl
+    missing from PATH, or an injected fetch that doesn't pre-wrap
+    its own errors - must not crash the gate run. It has to surface as a
+    finding for the affected part, same as any other transport failure."""
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(PCB)
+
+    def fetch(url, body):
+        raise ConnectionError("curl not found")
+
+    r = SrcLive().run(Context(repo=tmp_path, pcb=pcb, extras={FETCH_KEY: fetch}))
+    assert r.status == "fail"
+    assert {f.key for f in r.findings} == {"C25804", "C404"}
+
+
+def test_a_part_that_could_not_be_checked_says_so(tmp_path):
+    """A failed lookup is not a stock answer; the finding must not read
+    like one."""
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(PCB)
+
+    def fetch(url, body):
+        raise ConnectionError("reset")
+
+    r = SrcLive().run(Context(repo=tmp_path, pcb=pcb, extras={FETCH_KEY: fetch}))
+    assert all("could not check" in f.detail for f in r.findings), r.findings
+
+
+# --- the house a board goes to decides where stock is checked
+
+MPN_PCB = """(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal))
+  (footprint "J" (layer "F.Cu") (at 0 0)
+    (property "Reference" "J1") (property "LCSC" "C160403")
+    (property "MPN" "SM03B-SRSS-TB(LF)(SN)")
+    (pad "1" smd rect (at 0 0) (size 1 1)))
+  (footprint "R" (layer "F.Cu") (at 5 0)
+    (property "Reference" "R1")
+    (pad "1" smd rect (at 0 0) (size 1 1))))
+"""
+
+
+def _mpn_house_ctx(tmp_path, fab):
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(MPN_PCB)
+    (tmp_path / "kforge.toml").write_text(f'[board]\nfab = "{fab}"\n')
+
+    def fetch(url, body):
+        raise AssertionError("an MPN-sourcing house must not query LCSC")
+
+    return Context(repo=tmp_path, pcb=pcb, extras={FETCH_KEY: fetch})
+
+
+def test_a_nextpcb_board_is_not_failed_on_lcsc_stock(tmp_path):
+    """C160403 showed 0 at LCSC while Farnell, TME and
+    Mouser held thousands of the same MPN, which is where NextPCB buys."""
+    r = SrcLive().run(_mpn_house_ctx(tmp_path, "nextpcb"))
+    assert [f.key for f in r.findings] == ["R1"]  # no MPN to buy it by
+    assert "MPN" in r.findings[0].detail
+
+
+def test_an_mpn_house_says_stock_was_not_checked(tmp_path):
+    r = SrcLive().run(_mpn_house_ctx(tmp_path, "pcbway"))
+    assert "PCBWay" in r.evidence and "not checked" in r.evidence
+
+
+def test_a_board_with_no_house_is_checked_at_lcsc_as_before(tmp_path):
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(PCB)
+    (tmp_path / "kforge.toml").write_text("[board]\n")
+    fetch = _fetch_factory({"C25804": 73000})
+    r = SrcLive().run(Context(repo=tmp_path, pcb=pcb, extras={FETCH_KEY: fetch}))
+    assert [f.key for f in r.findings] == ["C404"]
+
+
+def test_every_fab_profile_says_how_it_buys_parts():
+    from kforge.facts import fab_houses, load_fab_profile
+
+    by = {h: load_fab_profile(h).parts_by for h in fab_houses()}
+    assert by == {
+        "jlcpcb": "lcsc",
+        "jlcpcb-flex": "lcsc",
+        "nextpcb": "mpn",
+        "nextpcb-flex": "mpn",
+        "pcbway": "mpn",
+    }
+
+
+# --- a part that is never fitted is never bought
+
+UNFITTED = (
+    PCB.replace(
+        '(footprint "X" (layer "F.Cu") (at 9 0)',
+        '(footprint "X" (layer "F.Cu") (at 9 0) (attr smd dnp exclude_from_pos_files)',
+    )
+    + ""
+)
+
+
+def test_an_unfitted_part_is_not_checked_for_stock(tmp_path):
+    """U1 is do-not-populate and not in LCSC's catalogue. board fab leaves it
+    out of the BOM, so the gate has no business failing on it."""
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(UNFITTED)
+    fetch = _fetch_factory({"C25804": 73000})
+    r = SrcLive().run(Context(repo=tmp_path, pcb=pcb, extras={FETCH_KEY: fetch}))
+    assert r.status == "pass", [f.detail for f in r.findings]
+
+
+def test_an_unfitted_part_needs_no_part_number(tmp_path):
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(UNFITTED.replace(' (property "LCSC" "C404")', ""))
+    fetch = _fetch_factory({"C25804": 73000})
+    r = SrcLive().run(Context(repo=tmp_path, pcb=pcb, extras={FETCH_KEY: fetch}))
+    assert r.status == "pass", [f.detail for f in r.findings]
+
+
+def test_an_unfitted_part_needs_no_rotation_fact(tmp_path):
+    from kforge.facts import rotation_coverage
+    from kforge.model.from_pcb import load_pcb
+
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(UNFITTED)
+    covered, missing = rotation_coverage(load_pcb(pcb))
+    assert "U1" not in covered and "U1" not in missing

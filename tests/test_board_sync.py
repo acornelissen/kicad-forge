@@ -1,0 +1,1638 @@
+"""kforge board sync: a netlist, an outline and a placement file in, a
+.kicad_pcb out. The board is read back with kforge's own pure reader, never
+with pcbnew, so the check does not trust the code it checks."""
+
+import math
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from kforge import ForgeError
+from kforge.board import sync
+from kforge.board.dxf import read_dxf
+from kforge.model.from_pcb import load_pcb
+from kforge.sch.netlist import load_netlist_file
+
+FIX = Path(__file__).parent / "fixtures"
+SMALL = FIX / "render" / "small.net"
+OUTLINE = FIX / "board" / "outline.dxf"
+
+
+def test_dxf_reader_returns_each_entity_on_its_layer():
+    ents = read_dxf(OUTLINE)
+    assert sorted({e.layer for e in ents}) == [
+        "KEEPOUT_MAGNET",
+        "KEEPOUT_TALL",
+        "OUTLINE",
+    ]
+    lines = [e for e in ents if e.kind == "line"]
+    assert len(lines) == 4
+    assert (lines[0].x1, lines[0].y1, lines[0].x2, lines[0].y2) == (0.0, 0.0, 40.0, 0.0)
+    (arc,) = [e for e in ents if e.kind == "arc"]
+    assert (arc.cx, arc.cy, arc.r, arc.start_deg, arc.end_deg) == (
+        20.0,
+        15.0,
+        5.0,
+        0.0,
+        90.0,
+    )
+    (circle,) = [e for e in ents if e.kind == "circle"]
+    assert (circle.cx, circle.cy, circle.r) == (6.0, 6.0, 4.0)
+
+
+def test_dxf_reader_refuses_an_entity_it_cannot_draw(tmp_path):
+    bad = tmp_path / "bad.dxf"
+    bad.write_text(
+        "  0\nSECTION\n  2\nENTITIES\n  0\nSPLINE\n  8\nOUTLINE\n  0\nENDSEC\n  0\nEOF\n"
+    )
+    with pytest.raises(ForgeError, match="SPLINE"):
+        read_dxf(bad)
+
+
+def _nets_by_pad(design):
+    return {
+        (p.ref, land.number): land.net
+        for p in design.parts.values()
+        for land in p.lands
+        if land.net
+    }
+
+
+@pytest.mark.kicad
+def test_new_board_has_every_part_and_every_pad_on_its_net(tmp_path):
+    pcb = tmp_path / "small.kicad_pcb"
+    report = sync(SMALL, pcb, copper_layers=4, thickness_mm=0.8)
+    design = load_pcb(pcb)
+    netlist = load_netlist_file(SMALL)
+    assert set(design.parts) == set(netlist.components)
+    for p in design.parts.values():
+        assert p.footprint == netlist.components[p.ref].footprint
+    # Every net, KiCad's unconnected-(...) ones included: KiCad's own parity
+    # check expects a free pin to carry one.
+    want = {node: net.name.lstrip("/") for net in netlist.nets for node in net.nodes}
+    got = {k: v.lstrip("/") for k, v in _nets_by_pad(design).items()}
+    assert got == want
+    assert design.parts["U1"].lcsc == "C46749"
+    text = pcb.read_text()
+    assert '"http://www.ti.com/lit/ds/symlink/ne555.pdf"' in text
+    assert design.stackup.copper_layers == ("F.Cu", "In1.Cu", "In2.Cu", "B.Cu")
+    assert design.stackup.board_thickness_mm == pytest.approx(0.8)
+    assert sorted(report.added) == sorted(netlist.components)
+
+
+@pytest.mark.kicad
+def test_resync_keeps_positions_replaces_changed_footprints_removes_stale(tmp_path):
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(SMALL, pcb, placements={"R2": (10.0, 5.0, 90.0, "F")})
+    before = load_pcb(pcb).parts
+
+    changed = tmp_path / "changed.net"
+    text = SMALL.read_text()
+    text = text.replace(
+        '(comp (ref "R1")\n\t\t\t(value "10k")\n\t\t\t(footprint "Resistor_SMD:R_0603_1608Metric")',
+        '(comp (ref "R1")\n\t\t\t(value "10k")\n\t\t\t(footprint "Resistor_SMD:R_0402_1005Metric")',
+    )
+    assert "R_0402_1005Metric" in text
+    changed.write_text(text)
+    sync(changed, pcb, placements={"R1": (20.0, 5.0, 0.0, "F")})
+    report = sync(changed, pcb)
+    after = load_pcb(pcb).parts
+
+    assert after["R1"].footprint == "Resistor_SMD:R_0402_1005Metric"
+    # R2 was placed on the first sync and not named since: it stays put.
+    assert (after["R2"].x_mm, after["R2"].y_mm) == (
+        before["R2"].x_mm,
+        before["R2"].y_mm,
+    )
+    assert after["R2"].rotation_deg == 90.0
+    assert report.added == [] and report.removed == [] and report.replaced == []
+
+
+@pytest.mark.kicad
+def test_resync_removes_a_stale_part_and_still_updates_the_rest(tmp_path):
+    """Removing a footprint corrupts SWIG's type registry for the rest of
+    the process, so a sync that removed a stale part first and then set the
+    fields of every other part died with 'SwigPyObject has no attribute'."""
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(SMALL, pcb)
+    text = SMALL.read_text()
+    start = text.index('(comp (ref "C1")')
+    end = text.index("(comp ", start + 1)
+    fewer = tmp_path / "fewer.net"
+    fewer.write_text(text[:start] + text[end:])
+    report = sync(fewer, pcb)
+    parts = load_pcb(pcb).parts
+    assert report.removed == ["C1"]
+    assert "C1" not in parts
+    assert {"C2", "D1", "J1", "R1", "R2", "R3", "U1"} <= set(parts)
+
+
+@pytest.mark.kicad
+def test_resync_replaces_a_changed_footprint_on_the_back_and_keeps_it_there(tmp_path):
+    """A part on B.Cu whose footprint changes is replaced on its side, in its
+    place. The replacement used to be flipped before it was on the board,
+    and pcbnew segfaults flipping a footprint that belongs to no board."""
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(SMALL, pcb, placements={"R1": (20.0, 5.0, 90.0, "B")})
+    before = load_pcb(pcb).parts["R1"]
+    assert before.side == "B"
+
+    changed = tmp_path / "changed.net"
+    text = SMALL.read_text().replace(
+        '(comp (ref "R1")\n\t\t\t(value "10k")\n\t\t\t(footprint "Resistor_SMD:R_0603_1608Metric")',
+        '(comp (ref "R1")\n\t\t\t(value "10k")\n\t\t\t(footprint "Resistor_SMD:R_0402_1005Metric")',
+    )
+    assert "R_0402_1005Metric" in text
+    changed.write_text(text)
+    report = sync(changed, pcb)
+    after = load_pcb(pcb).parts["R1"]
+
+    assert report.replaced == ["R1"]
+    assert after.footprint == "Resistor_SMD:R_0402_1005Metric"
+    assert after.side == "B"
+    assert (after.x_mm, after.y_mm) == (before.x_mm, before.y_mm)
+    assert after.rotation_deg == before.rotation_deg
+
+    # A placement on the sync that replaces a part moves the new footprint,
+    # not the old one, which shares its reference until it is removed.
+    sync(SMALL, pcb, placements={"R1": (25.0, 8.0, 0.0, "B")})
+    moved = load_pcb(pcb).parts["R1"]
+    assert moved.footprint == "Resistor_SMD:R_0603_1608Metric"
+    assert (moved.x_mm, moved.y_mm) != (after.x_mm, after.y_mm)
+
+
+@pytest.mark.kicad
+def test_outline_and_placements_use_the_drawing_frame(tmp_path):
+    """The DXF's own frame (mm, y up, its origin at the bottom-left) is the
+    frame placements are written in, so a mechanical model and a placement
+    file agree without anyone converting coordinates by hand."""
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(
+        SMALL,
+        pcb,
+        outline=OUTLINE,
+        layer_map={
+            "OUTLINE": "Edge.Cuts",
+            "KEEPOUT_TALL": "User.1",
+            "KEEPOUT_MAGNET": "User.2",
+        },
+        placements={"U1": (30.0, 20.0, 0.0, "F"), "R1": (5.0, 5.0, 0.0, "B")},
+    )
+    design = load_pcb(pcb)
+    box = design.outline
+    assert box.max_x_mm - box.min_x_mm == pytest.approx(40.0)
+    assert box.max_y_mm - box.min_y_mm == pytest.approx(30.0)
+    u1 = design.parts["U1"]
+    # Drawing (30, 20) is 30 right of the outline's left edge and 20 up from
+    # its bottom edge; KiCad's y grows downwards.
+    assert u1.x_mm - box.min_x_mm == pytest.approx(30.0)
+    assert box.max_y_mm - u1.y_mm == pytest.approx(20.0)
+    r1 = design.parts["R1"]
+    assert r1.side == "B"
+    text = pcb.read_text()
+    assert '(layer "User.1")' in text and '(layer "User.2")' in text
+
+
+@pytest.mark.kicad
+def test_refuses_a_footprint_no_library_has(tmp_path):
+    bad = tmp_path / "bad.net"
+    bad.write_text(SMALL.read_text().replace("R_0603_1608Metric", "R_NOPE", 1))
+    with pytest.raises(ForgeError, match="R_NOPE"):
+        sync(bad, tmp_path / "x.kicad_pcb")
+
+
+@pytest.mark.kicad
+def test_refuses_a_placement_for_a_part_not_in_the_netlist(tmp_path):
+    with pytest.raises(ForgeError, match="Q99"):
+        sync(SMALL, tmp_path / "x.kicad_pcb", placements={"Q99": (0.0, 0.0, 0.0, "F")})
+
+
+@pytest.mark.kicad
+def test_cli_syncs_with_a_placement_file(tmp_path, capsys):
+    from kforge.cli import main
+
+    place = tmp_path / "place.toml"
+    place.write_text(
+        '[place.U1]\nx = 30\ny = 20\nrot = 90\n\n[place.R1]\nx = 5\ny = 5\nside = "B"\n'
+    )
+    pcb = tmp_path / "small.kicad_pcb"
+    rc = main(
+        [
+            "board",
+            "sync",
+            "--netlist",
+            str(SMALL),
+            "--pcb",
+            str(pcb),
+            "--outline",
+            str(OUTLINE),
+            "--layer",
+            "OUTLINE=Edge.Cuts",
+            "--place",
+            str(place),
+            "--copper-layers",
+            "4",
+            "--thickness",
+            "0.8",
+        ]
+    )
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "placed      2  R1 U1" in out
+    design = load_pcb(pcb)
+    assert design.parts["U1"].rotation_deg == 90.0
+    assert design.parts["R1"].side == "B"
+
+
+def test_cli_refuses_a_placement_without_coordinates(tmp_path):
+    from kforge.cli import _read_placements
+
+    place = tmp_path / "place.toml"
+    place.write_text("[place.U1]\nx = 3\n")
+    with pytest.raises(ForgeError, match=r"\[place.U1\] has no y"):
+        _read_placements(place)
+
+
+@pytest.mark.kicad
+def test_refresh_reloads_a_changed_library_footprint_and_keeps_its_place(tmp_path):
+    """A library fix must reach the board without rebuilding it: a rebuilt
+    board loses everything set only in the board file, such as its stackup."""
+    import os
+    import shutil
+
+    from kforge.board import BUNDLED_FOOTPRINTS
+
+    stock = Path(os.environ.get("KICAD10_FOOTPRINT_DIR") or BUNDLED_FOOTPRINTS)
+    lib = tmp_path / "t.pretty"
+    lib.mkdir()
+    shutil.copy(stock / "Resistor_SMD.pretty" / "R_0603_1608Metric.kicad_mod", lib)
+    (tmp_path / "fp-lib-table").write_text(
+        '(fp_lib_table (version 7) (lib (name "T") (type "KiCad") (uri "${KIPRJMOD}/t.pretty") (options "") (descr "")))'
+    )
+    net = tmp_path / "small.net"
+    net.write_text(
+        SMALL.read_text().replace(
+            '"Resistor_SMD:R_0603_1608Metric"', '"T:R_0603_1608Metric"'
+        )
+    )
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(net, pcb, placements={"R1": (10.0, 5.0, 90.0, "F")})
+    before = load_pcb(pcb).parts["R1"]
+
+    fp = lib / "R_0603_1608Metric.kicad_mod"
+    fp.write_text(fp.read_text().replace("(size 0.8 0.95)", "(size 0.9 1.0)"))
+    assert sync(net, pcb).replaced == []  # without refresh, the copy stays
+    report = sync(net, pcb, refresh=True)
+    after = load_pcb(pcb).parts["R1"]
+
+    assert "R1" in report.replaced
+    assert {(land.size_x_mm, land.size_y_mm) for land in after.lands} == {(0.9, 1.0)}
+    assert (after.x_mm, after.y_mm, after.rotation_deg) == (
+        before.x_mm,
+        before.y_mm,
+        90.0,
+    )
+    assert {land.net for land in after.lands} == {land.net for land in before.lands}
+
+
+@pytest.mark.kicad
+def test_keeps_library_bom_attributes_and_keeps_dnp_parts_out_of_assembly(tmp_path):
+    """A test pad's footprint excludes itself from the BOM and the position
+    files; the netlist saying nothing must not undo that. A part marked DNP
+    stays in the BOM, marked DNP, as KiCad's schematic-parity check expects,
+    but is not placed, so it is kept out of the position files."""
+    tp = (
+        '(comp (ref "TP1")\n\t\t\t(value "TestPoint")\n'
+        '\t\t\t(footprint "TestPoint:TestPoint_Pad_D1.0mm")\n'
+        '\t\t\t(libsource (lib "Connector") (part "TestPoint"))\n'
+        '\t\t\t(sheetpath (names "/") (tstamps "/")))\n\t\t'
+    )
+    text = SMALL.read_text().replace('(comp (ref "J1")', tp + '(comp (ref "J1")', 1)
+    text = text.replace(
+        '(comp (ref "R3")\n\t\t\t(value "330")\n\t\t\t(footprint "Resistor_SMD:R_0603_1608Metric")',
+        '(comp (ref "R3")\n\t\t\t(value "330")\n\t\t\t(footprint "Resistor_SMD:R_0603_1608Metric")\n\t\t\t(property (name "dnp"))',
+    )
+    assert '(property (name "dnp"))' in text
+    net = tmp_path / "small.net"
+    net.write_text(text)
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(net, pcb)
+    parts = load_pcb(pcb).parts
+    assert parts["TP1"].in_bom is False and parts["TP1"].exclude_from_pos is True
+    assert parts["R3"].in_bom is True and parts["R3"].exclude_from_pos is True
+    assert parts["R2"].in_bom is True and parts["R2"].exclude_from_pos is False
+
+
+_R3 = (
+    '(comp (ref "R3")\n\t\t\t(value "330")\n'
+    '\t\t\t(footprint "Resistor_SMD:R_0603_1608Metric")'
+)
+
+
+@pytest.mark.kicad
+def test_a_part_fitted_again_goes_back_into_the_position_files(tmp_path):
+    """Sync only ever switched the exclusions on. Mark R3
+    do-not-populate, sync, clear the mark, sync: it stayed out of the
+    position files, so the BOM ordered a part that no placement file placed."""
+    fitted = SMALL.read_text()
+    assert fitted.count(_R3) == 1
+    unfitted = fitted.replace(_R3, _R3 + '\n\t\t\t(property (name "dnp"))')
+    net, pcb = tmp_path / "small.net", tmp_path / "small.kicad_pcb"
+
+    net.write_text(unfitted)
+    sync(net, pcb)
+    r3 = load_pcb(pcb).parts["R3"]
+    assert (r3.dnp, r3.exclude_from_pos) == (True, True)
+
+    net.write_text(fitted)
+    sync(net, pcb)
+    r3 = load_pcb(pcb).parts["R3"]
+    assert (r3.dnp, r3.exclude_from_pos, r3.in_bom) == (False, False, True)
+
+
+@pytest.mark.kicad
+def test_a_kept_footprint_keeps_its_librarys_own_exclusions(tmp_path):
+    """Clearing the flags on a kept part must not clear what its library
+    footprint says of itself: a test pad is never bought or placed."""
+    tp = (
+        '(comp (ref "TP1")\n\t\t\t(value "TestPoint")\n'
+        '\t\t\t(footprint "TestPoint:TestPoint_Pad_D1.0mm")\n'
+        '\t\t\t(libsource (lib "Connector") (part "TestPoint"))\n'
+        '\t\t\t(sheetpath (names "/") (tstamps "/")))\n\t\t'
+    )
+    net, pcb = tmp_path / "small.net", tmp_path / "small.kicad_pcb"
+    net.write_text(
+        SMALL.read_text().replace('(comp (ref "J1")', tp + '(comp (ref "J1")', 1)
+    )
+    sync(net, pcb)
+    sync(net, pcb)  # TP1 is kept, not reloaded
+    tp1 = load_pcb(pcb).parts["TP1"]
+    assert (tp1.in_bom, tp1.exclude_from_pos) == (False, True)
+
+
+@pytest.mark.kicad
+def test_planes_fill_and_keepouts_block_copper(tmp_path):
+    """--zone pours a net over the whole outline on one layer and fills it;
+    --keepout turns a DXF layer's extent into a no-copper rule area on every
+    copper layer. A second sync replaces kforge's zones, never stacks them."""
+    pcb = tmp_path / "small.kicad_pcb"
+    kw = {
+        "outline": OUTLINE,
+        "layer_map": {"OUTLINE": "Edge.Cuts"},
+        "copper_layers": 4,
+        "zones": {"GND": "In1.Cu", "+5V": "F.Cu,B.Cu"},
+        "power_layers": ["In1.Cu"],
+        "keepouts": ["KEEPOUT_TALL"],
+    }
+    sync(SMALL, pcb, **kw)
+    sync(SMALL, pcb, **kw)
+    design = load_pcb(pcb)
+    planes = [z for z in design.zone_outlines if z.net == "GND"]
+    assert [z.layers for z in planes] == [("In1.Cu",)] and planes[0].is_filled
+    assert sum(z.is_keepout for z in design.zone_outlines) == 1
+    # One zone may pour a net on several layers: NET=F.Cu,B.Cu.
+    outer = [z for z in design.zone_outlines if z.net == "+5V"]
+    assert [sorted(z.layers) for z in outer] == [["B.Cu", "F.Cu"]]
+    assert any(z.net == "GND" and z.layer == "In1.Cu" for z in design.zones)
+    text = pcb.read_text()
+    assert text.count('(name "kforge:keepout:KEEPOUT_TALL")') == 1
+    assert "(keepout" in text and "(tracks not_allowed)" in text
+    # A plane layer is typed power, so a router keeps its tracks off it.
+    assert '"In1.Cu" power)' in text
+    # pcbnew's zone defaults are 0.5 mm clearance, thermal gap and spoke:
+    # coarse for 0.4 mm pitch parts. On Diptynch's main board they left four
+    # GND fill necks under 0.1 mm and nine single-spoke thermals.
+    import re
+
+    planes = re.findall(r'\(name "kforge:plane:[^"]*"\).*?\(polygon', text, re.DOTALL)
+    assert len(planes) == 2
+    for block in planes:
+        assert "(clearance 0.25)" in block
+        assert re.search(r"\(thermal_gap 0.25\)\s*\(thermal_bridge_width 0.25\)", block)
+
+
+@pytest.mark.kicad
+def test_parts_keepouts_block_footprints_loop_by_loop(tmp_path):
+    """--parts-keepout turns each closed loop on a DXF layer into its own
+    rule area that refuses footprints and allows copper: the corridor an FPC
+    lies in over a board's component side. Diptynch's panel FPC corridor is a
+    T (wide section, then the narrow tail), and one box round both would
+    have kept parts off the corners beside the tail."""
+    from kforge.sexpr import parse
+
+    pcb = tmp_path / "small.kicad_pcb"
+    kw = {
+        "outline": FIX / "board" / "parts_keepout.dxf",
+        "layer_map": {"OUTLINE": "Edge.Cuts"},
+        "parts_keepouts": ["KEEPOUT_PARTS"],
+    }
+    sync(SMALL, pcb, **kw)
+    sync(SMALL, pcb, **kw)
+    areas = []
+    for zone in parse(pcb.read_text()).all("zone"):
+        name = zone.first("name")
+        if name is None or name.atom() != "kforge:parts-keepout:KEEPOUT_PARTS":
+            continue
+        pts = zone.first("polygon").first("pts").all("xy")
+        xs = [float(p.atoms()[0]) for p in pts]
+        ys = [float(p.atoms()[1]) for p in pts]
+        rules = zone.first("keepout")
+        areas.append(
+            (
+                round(max(xs) - min(xs), 3),
+                round(max(ys) - min(ys), 3),
+                rules.first("footprints").atom(),
+                rules.first("tracks").atom(),
+                rules.first("vias").atom(),
+                rules.first("copperpour").atom(),
+            )
+        )
+    assert sorted(areas) == [
+        (10.0, 6.0, "not_allowed", "allowed", "allowed", "allowed"),
+        (20.0, 7.0, "not_allowed", "allowed", "allowed", "allowed"),
+    ]
+
+
+@pytest.mark.kicad
+def test_parts_keepout_refuses_a_layer_with_an_open_loop(tmp_path):
+    """A loop that does not close has no inside to keep parts out of."""
+    dxf = tmp_path / "open.dxf"
+    text = (FIX / "board" / "parts_keepout.dxf").read_text()
+    # Drop the last side of the second keep-out rectangle.
+    cut = text.rfind("  0\nLINE")
+    dxf.write_text(text[:cut] + "  0\nENDSEC\n  0\nEOF\n")
+    with pytest.raises(ForgeError, match="KEEPOUT_PARTS.*not closed"):
+        sync(
+            SMALL,
+            tmp_path / "small.kicad_pcb",
+            outline=dxf,
+            layer_map={"OUTLINE": "Edge.Cuts"},
+            parts_keepouts=["KEEPOUT_PARTS"],
+        )
+
+
+@pytest.mark.kicad
+def test_sync_prints_no_netlist_field_on_the_silkscreen(tmp_path):
+    """sync copies every netlist field (LCSC, MPN, SKiDL's source line) onto
+    its footprint. pcbnew adds a new field visible on the silkscreen at the
+    footprint's origin: on Diptynch's main board that was 466 labels piled on
+    the parts. KiCad's own Update PCB adds them hidden; so does sync."""
+    import re
+
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(SMALL, pcb, outline=OUTLINE)
+    shown = [
+        m.group(1)
+        for m in re.finditer(
+            r'\(property "([^"]+)" "[^"]*"(.*?)\(effects', pcb.read_text(), re.DOTALL
+        )
+        if m.group(1) != "Reference"
+        and "SilkS" in m.group(2)
+        and "(hide yes)" not in m.group(2)
+    ]
+    assert shown == []
+
+
+@pytest.mark.kicad
+def test_labels_clear_the_silkscreen_or_go_to_fab(tmp_path):
+    """Packed parts leave their library-default reference labels on each
+    other's pads and outlines. labels moves each to a spot clear of pads,
+    silkscreen, other labels and the edge, at the fab's minimum text size, or
+    to the Fab layer when no spot fits. Diptynch's main board had about 190
+    such findings."""
+    from kforge.board import labels
+    from kforge.kicad import drc_json
+
+    placements = {
+        "J1": (5.0, 15.0, 90.0, "F"), "U1": (20.0, 15.0, 0.0, "F"),
+        "R1": (10.0, 25.0, 0.0, "F"), "R2": (10.0, 24.2, 0.0, "F"),
+        "R3": (11.9, 25.0, 0.0, "F"), "C1": (10.0, 5.0, 0.0, "F"),
+        "C2": (15.0, 5.0, 0.0, "F"), "D1": (30.0, 5.0, 0.0, "F"),
+    }  # fmt: skip
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(SMALL, pcb, outline=OUTLINE, placements=placements)
+
+    def ref_findings():
+        return [
+            v for v in drc_json(pcb)["violations"]
+            if v["type"].startswith("silk")
+            and any(i["description"].startswith("Reference") for i in v["items"])
+        ]  # fmt: skip
+
+    assert ref_findings()
+    report = labels(pcb)
+    assert ref_findings() == []
+    assert report.placed + len(report.fab) == len(placements)
+    assert report.placed >= 5
+    text = pcb.read_text()
+    assert "(size 1 1)" in text and "(thickness 0.15)" in text
+
+
+@pytest.mark.kicad
+def test_unroute_can_take_out_only_the_named_nets(tmp_path):
+    """Moving one connector should not cost a whole board's routing: unroute
+    --net takes out that connector's nets, locked or not, and leaves the
+    rest for the router to keep."""
+    import subprocess
+
+    from kforge.board import kicad_python, unroute
+
+    pcb = _small_4layer(tmp_path)
+    script = tmp_path / "plant.py"
+    script.write_text(
+        "import pcbnew, os\n"
+        f"b = pcbnew.LoadBoard({str(pcb)!r})\n"
+        "M = pcbnew.FromMM\n"
+        "for net, y, locked in (('GND', 30, False), ('+5V', 32, False), ('+5V', 34, True)):\n"
+        "    t = pcbnew.PCB_TRACK(b); t.SetLayer(pcbnew.F_Cu); t.SetWidth(M(0.2))\n"
+        "    t.SetStart(pcbnew.VECTOR2I(M(22), M(y))); t.SetEnd(pcbnew.VECTOR2I(M(26), M(y)))\n"
+        "    t.SetNet(b.FindNet(net)); t.SetLocked(locked); b.Add(t)\n"
+        f"pcbnew.SaveBoard({str(pcb)!r}, b)\n"
+        "os._exit(0)\n"
+    )
+    subprocess.run([kicad_python(), str(script)], check=True, capture_output=True)
+    unroute(pcb, nets=["+5V"])
+    text = pcb.read_text()
+    assert text.count("(segment") == 1
+    assert '(net "GND")' in text.split("(segment", 1)[1].split("\n\t)", 1)[0]
+
+
+@pytest.mark.kicad
+def test_clean_removes_dangling_tracks(tmp_path):
+    """Moving a connector leaves the stubs that met its old pads. clean
+    takes out every track KiCad's DRC calls dangling, as it does vias."""
+    import subprocess
+
+    from kforge.board import clean, kicad_python
+    from kforge.kicad import drc_json
+
+    pcb = _small_4layer(tmp_path)
+    script = tmp_path / "plant.py"
+    script.write_text(
+        "import pcbnew, os\n"
+        f"b = pcbnew.LoadBoard({str(pcb)!r})\n"
+        "M = pcbnew.FromMM\n"
+        "t = pcbnew.PCB_TRACK(b); t.SetLayer(pcbnew.F_Cu); t.SetWidth(M(0.2))\n"
+        "t.SetStart(pcbnew.VECTOR2I(M(22), M(30))); t.SetEnd(pcbnew.VECTOR2I(M(26), M(30)))\n"
+        "t.SetNet(b.FindNet('+5V')); b.Add(t)\n"
+        f"pcbnew.SaveBoard({str(pcb)!r}, b)\n"
+        "os._exit(0)\n"
+    )
+    subprocess.run([kicad_python(), str(script)], check=True, capture_output=True)
+
+    def dangling():
+        return [v for v in drc_json(pcb)["violations"] if v["type"] == "track_dangling"]
+
+    assert dangling()
+    report = clean(pcb)
+    assert report.tracks == 1
+    assert dangling() == []
+    assert pcb.read_text().count("(segment") == 0
+
+
+@pytest.mark.kicad
+def test_creating_a_board_keeps_the_project_file(tmp_path):
+    """Design rules and net classes live in the .kicad_pro. Creating a new
+    board beside one wrote KiCad's defaults over it: Diptynch's half-b lost
+    every rule it had just been given, and PCB-ARMED read DRC as disarmed."""
+    import json
+
+    pro = tmp_path / "small.kicad_pro"
+    pro.write_text(json.dumps({
+        "board": {"design_settings": {"rules": {"min_clearance": 0.123}}},
+        "meta": {"filename": "small.kicad_pro", "version": 3},
+    }))  # fmt: skip
+    sync(SMALL, tmp_path / "small.kicad_pcb", outline=OUTLINE)
+    rules = json.loads(pro.read_text())["board"]["design_settings"]["rules"]
+    assert rules["min_clearance"] == 0.123
+
+
+def _declare_via_in_pad(pcb, tmp_path):
+    """Declare the board's vias plugged and capped, as a via-in-pad build."""
+    import subprocess
+
+    from kforge.board import kicad_python
+
+    script = tmp_path / "declare.py"
+    script.write_text(
+        "import pcbnew, os\n"
+        f"b = pcbnew.LoadBoard({str(pcb)!r})\n"
+        "ds = b.GetDesignSettings()\n"
+        "ds.m_PlugViasFront = True; ds.m_PlugViasBack = True\n"
+        "ds.m_CapVias = True; ds.m_FillVias = True\n"
+        f"pcbnew.SaveBoard({str(pcb)!r}, b)\n"
+        "os._exit(0)\n"
+    )
+    subprocess.run([kicad_python(), str(script)], check=True, capture_output=True)
+
+
+@pytest.mark.kicad
+def test_stitch_puts_a_via_in_a_pad_only_as_a_last_resort(tmp_path):
+    """Albert (Diptynch, 2026-09-27): via-in-pad where there is no other
+    choice, on a board built with plugged and capped vias. With no room
+    around a pad (a 0.1 mm search here) stitch refuses, unless the board
+    declares that build; then it drops the via in the pad itself."""
+    from kforge.board import stitch
+    from kforge.model.vias import vias_in_pads
+
+    pcb = _small_4layer(tmp_path)
+    refused = stitch(pcb, ["GND"], search_mm=0.1)
+    assert refused.unplaced and vias_in_pads(load_pcb(pcb)) == ()
+
+    declared = tmp_path / "declared"
+    declared.mkdir()
+    pcb = _small_4layer(declared)
+    _declare_via_in_pad(pcb, tmp_path)
+    report = stitch(pcb, ["GND"], search_mm=0.1)
+    assert not [u for u in report.unplaced if ":" in u]
+    assert vias_in_pads(load_pcb(pcb))
+
+
+@pytest.mark.kicad
+def test_fixvias_keeps_an_in_pad_via_it_cannot_move_on_a_declared_board(tmp_path):
+    """On a board declared for via-in-pad, a GND via in its own pad with no
+    clear spot nearby stays; fixvias used to delete it as a stuck plane
+    via, reopening the join a person had made by hand."""
+    import subprocess
+
+    from kforge.board import fixvias, kicad_python
+    from kforge.model.vias import vias_in_pads
+
+    pcb = _small_4layer(tmp_path)
+    _declare_via_in_pad(pcb, tmp_path)
+    script = tmp_path / "plant.py"
+    script.write_text(
+        "import pcbnew, os\n"
+        f"b = pcbnew.LoadBoard({str(pcb)!r})\n"
+        "fp = b.FindFootprintByReference('C1')\n"
+        "pad = [p for p in fp.Pads() if p.GetNetname() == 'GND'][0]\n"
+        "v = pcbnew.PCB_VIA(b); v.SetPosition(pad.GetPosition()); v.SetDrill(300000)\n"
+        "v.SetWidth(600000); v.SetNet(pad.GetNet()); b.Add(v)\n"
+        f"pcbnew.SaveBoard({str(pcb)!r}, b)\n"
+        "os._exit(0)\n"
+    )
+    subprocess.run([kicad_python(), str(script)], check=True, capture_output=True)
+    report = fixvias(pcb, search_mm=0.0, plane_nets=["GND"])  # no spot to try
+    assert report.unplaced == []
+    assert vias_in_pads(load_pcb(pcb))
+
+
+@pytest.mark.kicad
+def test_fixvias_leaves_a_microvia_alone(tmp_path):
+    """A laser microvia in its own pad is the HDI design, not a router's
+    mistake: fixvias sized every via to the net class's through via and
+    moved it out of the pad, which on ICARUS Rev A would have grown all 317
+    cathode microvias to 0.45/0.15 and pulled them off their LEDs."""
+    import subprocess
+
+    from kforge.board import fixvias, kicad_python
+
+    pcb = _small_4layer(tmp_path)
+    _declare_via_in_pad(pcb, tmp_path)
+    script = tmp_path / "plant.py"
+    script.write_text(
+        "import pcbnew, os\n"
+        f"b = pcbnew.LoadBoard({str(pcb)!r})\n"
+        "fp = b.FindFootprintByReference('C1')\n"
+        "pad = [p for p in fp.Pads() if p.GetNetname() == 'GND'][0]\n"
+        "v = pcbnew.PCB_VIA(b); v.SetViaType(pcbnew.VIATYPE_MICROVIA)\n"
+        "v.SetLayerPair(pcbnew.F_Cu, pcbnew.In1_Cu)\n"
+        "v.SetPosition(pad.GetPosition()); v.SetDrill(100000)\n"
+        "v.SetWidth(300000); v.SetNet(pad.GetNet()); b.Add(v)\n"
+        f"pcbnew.SaveBoard({str(pcb)!r}, b)\n"
+        "print(pad.GetPosition().x, pad.GetPosition().y, flush=True)\n"
+        "os._exit(0)\n"
+    )
+    out = subprocess.run(
+        [kicad_python(), str(script)], check=True, capture_output=True, text=True
+    ).stdout
+    x, y = (int(v) for v in out.split()[-2:])
+    fixvias(pcb, plane_nets=["GND"])
+    probe = tmp_path / "probe.py"
+    probe.write_text(
+        "import pcbnew, os\n"
+        f"b = pcbnew.LoadBoard({str(pcb)!r})\n"
+        "for v in b.GetTracks():\n"
+        "    if v.GetClass() == 'PCB_VIA' and v.GetViaType() == pcbnew.VIATYPE_MICROVIA:\n"
+        "        p = v.GetPosition()\n"
+        "        print(p.x, p.y, v.GetWidth(pcbnew.F_Cu), v.GetDrillValue(), flush=True)\n"
+        "os._exit(0)\n"
+    )
+    out = subprocess.run(
+        [kicad_python(), str(probe)], check=True, capture_output=True, text=True
+    ).stdout.split()
+    assert out[-4:] == [str(x), str(y), "300000", "100000"]
+
+
+@pytest.mark.kicad
+def test_copper_drawn_as_shapes_is_an_obstacle(tmp_path):
+    """A net tie's copper is a footprint shape, not a pad; kforge's obstacle
+    list held only pads and tracks, so on Diptynch's half-b fixvias kept
+    moving a via to 0.23 mm from NT1's polygon, below the hole clearance.
+    Copper shapes, in footprints or on the board, are obstacles too."""
+    import subprocess
+
+    import kforge.board
+    from kforge.board import kicad_python
+
+    pcb = _small_4layer(tmp_path)
+    script = tmp_path / "probe.py"
+    script.write_text(
+        "import os, sys, pcbnew\n"
+        f"sys.path.insert(0, {str(Path(kforge.board.__file__).parent)!r})\n"
+        "import _swig39\n"
+        f"b = pcbnew.LoadBoard({str(pcb)!r})\n"
+        "M = pcbnew.FromMM\n"
+        "s = pcbnew.PCB_SHAPE(b); s.SetShape(pcbnew.SHAPE_T_RECT); s.SetLayer(pcbnew.F_Cu)\n"
+        "s.SetFilled(True); s.SetStart(pcbnew.VECTOR2I(M(22), M(22)))\n"
+        "s.SetEnd(pcbnew.VECTOR2I(M(24), M(24))); b.Add(s)\n"
+        "items = _swig39._copper_items(b)\n"
+        "print('shape' if any(i.GetClass() == 'PCB_SHAPE' for i in items) else 'none')\n"
+        "sys.stdout.flush(); os._exit(0)\n"
+    )
+    out = subprocess.run(
+        [kicad_python(), str(script)], check=True, capture_output=True, text=True
+    ).stdout
+    assert out.strip().endswith("shape")
+
+
+def _freerouting() -> Path:
+    from kforge.board import freerouting_jar
+
+    return freerouting_jar()
+
+
+FREEROUTING = _freerouting()
+
+
+def _java_major() -> int:
+    from kforge.board import _java, java_major
+
+    return java_major(_java()) or 0
+
+
+@pytest.mark.kicad
+@pytest.mark.skipif(
+    not FREEROUTING.exists() or _java_major() < 25,
+    reason="needs Freerouting 2.4 cached and Java 25 (KFORGE_JAVA)",
+)
+def test_route_leaves_nothing_unconnected(tmp_path):
+    from kforge.board import route
+    from kforge.kicad import drc_json
+
+    placements = {
+        "J1": (5.0, 15.0, 90.0, "F"), "U1": (20.0, 15.0, 0.0, "F"),
+        "R1": (10.0, 25.0, 0.0, "F"), "R2": (15.0, 25.0, 0.0, "F"),
+        "R3": (30.0, 25.0, 0.0, "F"), "C1": (10.0, 5.0, 0.0, "F"),
+        "C2": (15.0, 5.0, 0.0, "F"), "D1": (30.0, 5.0, 0.0, "F"),
+    }  # fmt: skip
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(SMALL, pcb, outline=OUTLINE, placements=placements)
+    report = route(pcb, jar=FREEROUTING, passes=10)
+    assert report.tracks > 0
+    drc = drc_json(pcb)
+    assert drc.get("unconnected_items", []) == []
+    # A placement change: fresh drops the old wires rather than keeping them.
+    sync(SMALL, pcb, placements={"R3": (25.0, 22.0, 90.0, "F")})
+    again = route(pcb, jar=FREEROUTING, passes=10, fresh=True)
+    assert again.tracks > 0
+    assert drc_json(pcb).get("unconnected_items", []) == []
+
+
+@pytest.mark.kicad
+def test_stitch_joins_every_pad_of_a_plane_net_to_its_plane(tmp_path):
+    """Nothing routed, GND poured on In1: every GND pad is left unconnected
+    until stitch fans each one out to a via on the plane."""
+    from kforge.board import stitch
+    from kforge.kicad import drc_json
+
+    placements = {
+        "J1": (5.0, 15.0, 90.0, "F"), "U1": (20.0, 15.0, 0.0, "F"),
+        "R1": (10.0, 25.0, 0.0, "F"), "R2": (15.0, 25.0, 0.0, "F"),
+        "R3": (30.0, 25.0, 0.0, "F"), "C1": (10.0, 5.0, 0.0, "F"),
+        "C2": (15.0, 5.0, 0.0, "F"), "D1": (30.0, 5.0, 0.0, "F"),
+    }  # fmt: skip
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(
+        SMALL, pcb, outline=OUTLINE, placements=placements, copper_layers=4,
+        zones={"GND": "In1.Cu"}, power_layers=["In1.Cu"],
+    )  # fmt: skip
+
+    def open_on(net):
+        return [
+            v for v in drc_json(pcb).get("unconnected_items", [])
+            if any(f"[{net}]" in i["description"] for i in v["items"])
+        ]  # fmt: skip
+
+    assert open_on("GND")
+    report = stitch(pcb, ["GND"])
+    assert report.vias > 0
+    assert open_on("GND") == []
+    assert [
+        v
+        for v in drc_json(pcb)["violations"]
+        if v["type"] in ("clearance", "shorting_items")
+    ] == []
+
+
+SPACING = (
+    "clearance",
+    "hole_clearance",
+    "hole_to_hole",
+    "shorting_items",
+    "connection_width",
+)
+
+
+def _small_4layer(tmp_path):
+    placements = {
+        "J1": (5.0, 15.0, 90.0, "F"), "U1": (20.0, 15.0, 0.0, "F"),
+        "R1": (10.0, 25.0, 0.0, "F"), "R2": (15.0, 25.0, 0.0, "F"),
+        "R3": (30.0, 25.0, 0.0, "F"), "C1": (10.0, 5.0, 0.0, "F"),
+        "C2": (15.0, 5.0, 0.0, "F"), "D1": (30.0, 5.0, 0.0, "F"),
+    }  # fmt: skip
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(
+        SMALL, pcb, outline=OUTLINE, placements=placements, copper_layers=4,
+        zones={"GND": "In1.Cu"}, power_layers=["In1.Cu"],
+    )  # fmt: skip
+    return pcb
+
+
+@pytest.mark.kicad
+def test_fanout_gives_each_pad_a_locked_stub_and_via_and_unroute_keeps_them(tmp_path):
+    """Fanout is the step a person does before routing a tight part: a short
+    thin stub off each pad, ending in a via. The stubs are locked so the
+    router keeps them, and unroute clears everything else."""
+    from kforge.board import fanout, unroute
+    from kforge.kicad import drc_json
+
+    pcb = _small_4layer(tmp_path)
+    report = fanout(pcb, ["R1", "R2"], width_mm=0.15, length_mm=0.4, via=True)
+    assert report.vias == 4 and report.unplaced == []
+    text = pcb.read_text()
+    assert text.count("(locked yes)") >= 8  # 4 stubs + 4 vias
+    assert [v for v in drc_json(pcb)["violations"] if v["type"] in SPACING] == []
+
+    # A second pass skips pads that already have their stub.
+    assert fanout(pcb, ["R1", "R2"], via=False).tracks == 0
+    left = unroute(pcb)
+    assert left.vias == 4 and left.tracks == 4  # the locked fanout stays
+    assert unroute(pcb, everything=True).tracks == 0
+
+
+def _gnd_land(pcb, ref):
+    (land,) = [x for x in load_pcb(pcb).parts[ref].lands if x.net == "GND"]
+    return land
+
+
+@pytest.mark.kicad
+def test_stitch_pad_target_drops_a_via_beside_a_named_pad(tmp_path):
+    """Diptynch (2026-10-03): a converter's ground pads reached the plane
+    through 3 to 19 mm of pour because nothing was stranded, so stitch never
+    looked at them. A named pad gets its own via beside it, joined by a
+    short track, and a second run adds nothing."""
+    import math
+
+    from kforge.board import stitch
+    from kforge.kicad import drc_json
+    from kforge.model.vias import absolute_pad_center, vias_in_pads
+
+    pcb = _small_4layer(tmp_path)
+    stitch(pcb, ["GND"])
+    land = _gnd_land(pcb, "C1")
+    target = f"C1:{land.number}"
+    design = load_pcb(pcb)
+    cx, cy = absolute_pad_center(design.parts["C1"], land)
+    reach = 1.0 + max(land.size_x_mm, land.size_y_mm)
+
+    def near(d):
+        return [v for v in d.vias if math.hypot(v.x_mm - cx, v.y_mm - cy) <= reach]
+
+    had = len(near(design))
+    report = stitch(pcb, ["GND"], pads=[target], have_mm=0.0)
+    assert report.unplaced == [] and report.vias == 1
+    after = load_pcb(pcb)
+    assert len(near(after)) == had + 1
+    assert vias_in_pads(after) == ()
+    assert [v for v in drc_json(pcb)["violations"] if v["type"] in SPACING] == []
+    again = stitch(pcb, ["GND"], pads=[target])
+    assert again.vias == 0 and again.unplaced == []
+
+
+@pytest.mark.kicad
+def test_stitch_pad_target_drops_a_via_beside_every_pad_with_that_number(tmp_path):
+    """A U.FL receptacle's two ground pads are both pad 2, either side of
+    the centre pin (diptynch's antenna relay, 2026-10-06). A coplanar line
+    wants the top ground tied to the plane beside each of them, not beside
+    whichever pad KiCad lists first."""
+    import math
+
+    from kforge.board import stitch
+    from kforge.kicad import drc_json
+    from kforge.model.vias import absolute_pad_center
+
+    pcb = tmp_path / "coax.kicad_pcb"
+    sync(
+        FIX / "board" / "coax.net", pcb, outline=OUTLINE, copper_layers=2,
+        placements={"J1": (15.0, 20.0, 180.0, "F"), "J2": (25.0, 20.0, 0.0, "F")},
+        zones={"GND": "F.Cu,B.Cu"},
+    )  # fmt: skip
+    report = stitch(pcb, ["GND"], pads=["J1:2"], have_mm=0.0)
+    assert report.unplaced == [] and report.vias == 2
+    design = load_pcb(pcb)
+    grounds = [
+        absolute_pad_center(design.parts["J1"], land)
+        for land in design.parts["J1"].lands
+        if land.number == "2"
+    ]
+    assert len(grounds) == 2
+    for gx, gy in grounds:
+        assert any(math.hypot(v.x_mm - gx, v.y_mm - gy) <= 2.5 for v in design.vias)
+    assert [v for v in drc_json(pcb)["violations"] if v["type"] in SPACING] == []
+
+
+@pytest.mark.kicad
+def test_stitch_in_pad_puts_a_via_at_the_pad_centre_only_on_a_declared_board(tmp_path):
+    """Espressif's WROOM-1U land pattern (datasheet v1.8, fig. 11-2) draws
+    thermal vias in the module's EPAD. in_pads drops one at the centre of
+    every pad with that number, and only on a board built with plugged,
+    capped vias; otherwise it refuses and says so."""
+    from kforge.board import stitch
+    from kforge.model.vias import vias_in_pads
+
+    pcb = _small_4layer(tmp_path)
+    target = f"C1:{_gnd_land(pcb, 'C1').number}"
+    refused = stitch(pcb, ["GND"], in_pads=[target])
+    assert any(u.startswith(target) for u in refused.unplaced)
+    assert ("C1", target.split(":")[1]) not in vias_in_pads(load_pcb(pcb))
+
+    declared = tmp_path / "declared"
+    declared.mkdir()
+    pcb = _small_4layer(declared)
+    _declare_via_in_pad(pcb, tmp_path)
+    report = stitch(pcb, ["GND"], in_pads=[target])
+    assert not any(u.startswith(target) for u in report.unplaced)
+    assert ("C1", target.split(":")[1]) in vias_in_pads(load_pcb(pcb))
+
+
+@pytest.mark.kicad
+def test_stitch_never_leaves_a_spacing_violation(tmp_path):
+    """Every via and track stitch adds is checked by KiCad's own DRC, and any
+    one it flags is taken out again and reported, never left in."""
+    from kforge.board import stitch
+    from kforge.kicad import drc_json
+
+    pcb = _small_4layer(tmp_path)
+    stitch(pcb, ["GND"])
+    assert [v for v in drc_json(pcb)["violations"] if v["type"] in SPACING] == []
+
+
+@pytest.mark.kicad
+def test_clean_removes_dangling_vias_even_locked_ones(tmp_path):
+    """A fanout via the router never used dangles, and KiCad's own cleanup
+    skips it because fanout locks it. clean takes it out and keeps the stub."""
+    from kforge.board import clean, fanout
+    from kforge.kicad import drc_json
+
+    pcb = _small_4layer(tmp_path)
+    added = fanout(pcb, ["R3"], via=True)
+    assert added.vias >= 1
+
+    def dangling():
+        return [v for v in drc_json(pcb)["violations"] if v["type"] == "via_dangling"]
+
+    assert dangling()
+    report = clean(pcb)
+    assert report.vias == added.vias
+    assert dangling() == []
+    assert pcb.read_text().count("(segment") == added.tracks  # the stubs stay
+
+
+def test_dsn_forbids_vias_in_smd_pads():
+    """KiCad's Specctra export leaves via_at_smd unset, and Freerouting then
+    drops vias inside SMD pads: eight on Diptynch's main board, which PCB-
+    VIAPAD refused. The DSN handed to the router now says no."""
+    from kforge.board import _no_vias_in_pads
+
+    dsn = "(pcb x\\n  (structure\\n    (layer F.Cu\\n      (type signal))\\n  )\\n)\\n"
+    out = _no_vias_in_pads(dsn)
+    assert "(control (via_at_smd off))" in out
+    assert out.index("(structure") < out.index("(control") < out.index("(layer F.Cu")
+    assert _no_vias_in_pads(out).count("via_at_smd") == 1
+
+
+@pytest.mark.kicad
+def test_fixvias_moves_a_via_out_of_its_pad_and_keeps_it_connected(tmp_path):
+    """A router's via dropped inside an SMD pad is moved to the nearest spot
+    whose hole clears every SMD pad, with a track from the pad to it; the
+    board stays connected and PCB-VIAPAD finds nothing."""
+    from kforge.board import fixvias
+    from kforge.kicad import drc_json
+    from kforge.model.vias import vias_in_pads
+
+    pcb = _small_4layer(tmp_path)
+    # Plant an undersized GND via at the centre of C1's GND pad, as a router
+    # or a hand might.
+    import subprocess
+
+    from kforge.board import kicad_python
+
+    script = tmp_path / "plant.py"
+    script.write_text(
+        "import pcbnew, sys, os\n"
+        f"b = pcbnew.LoadBoard({str(pcb)!r})\n"
+        "fp = b.FindFootprintByReference('C1')\n"
+        "pad = [p for p in fp.Pads() if p.GetNetname() == 'GND'][0]\n"
+        "for t in list(b.GetTracks()):\n"
+        "    b.Delete(t)\n"
+        "v = pcbnew.PCB_VIA(b); v.SetPosition(pad.GetPosition()); v.SetDrill(200000)\n"
+        "v.SetWidth(300000); v.SetNet(pad.GetNet()); b.Add(v)\n"
+        f"pcbnew.SaveBoard({str(pcb)!r}, b)\n"
+        "os._exit(0)\n"
+    )
+    subprocess.run([kicad_python(), str(script)], check=True, capture_output=True)
+    assert vias_in_pads(load_pcb(pcb))
+
+    report = fixvias(pcb)
+    assert report.vias == 1 and report.unplaced == []
+    assert vias_in_pads(load_pcb(pcb)) == ()
+    drc = drc_json(pcb)
+    assert [
+        v
+        for v in drc["violations"]
+        if v["type"] in SPACING + ("via_diameter", "annular_width")
+    ] == []
+    # C1's GND pad still reaches the plane through the moved via. (The
+    # fixture's other GND pads were never stitched, so GND as a whole is not
+    # the test.)
+    assert not any(
+        "[GND] of C1" in i["description"]
+        for v in drc.get("unconnected_items", [])
+        for i in v["items"]
+    )
+
+
+@pytest.mark.kicad
+def test_fixvias_moves_a_via_whose_ring_laps_a_pad(tmp_path):
+    """Diptynch main, 2026-10-04: a via 0.196 mm off C8's pad had its hole
+    clear and its ring on the pad, which a tented build cannot cover.
+    fixvias moves it until the ring clears every SMD pad, and the pad
+    stays joined to it."""
+    import subprocess
+
+    from kforge.board import fixvias, kicad_python
+    from kforge.kicad import drc_json
+    from kforge.model.vias import vias_in_pads, vias_touching_pads
+
+    pcb = _small_4layer(tmp_path)
+    script = tmp_path / "plant.py"
+    script.write_text(
+        "import pcbnew, os\n"
+        f"b = pcbnew.LoadBoard({str(pcb)!r})\n"
+        "fp = b.FindFootprintByReference('C1')\n"
+        "pad = [p for p in fp.Pads() if p.GetNetname() == 'GND'][0]\n"
+        "for t in list(b.GetTracks()):\n"
+        "    b.Delete(t)\n"
+        "c = pad.GetPosition()\n"
+        "edge = c.x + pad.GetBoundingBox().GetWidth() // 2\n"
+        "v = pcbnew.PCB_VIA(b); v.SetPosition(pcbnew.VECTOR2I(edge + 196000, c.y))\n"
+        "v.SetDrill(200000); v.SetWidth(400000); v.SetNet(pad.GetNet()); b.Add(v)\n"
+        f"pcbnew.SaveBoard({str(pcb)!r}, b)\n"
+        "os._exit(0)\n"
+    )
+    subprocess.run([kicad_python(), str(script)], check=True, capture_output=True)
+    design = load_pcb(pcb)
+    assert vias_in_pads(design) == () and vias_touching_pads(design)
+
+    report = fixvias(pcb)
+    assert report.unplaced == []
+    assert vias_touching_pads(load_pcb(pcb)) == ()
+    drc = drc_json(pcb)
+    assert [v for v in drc["violations"] if v["type"] in SPACING] == []
+    assert not any(
+        "[GND] of C1" in i["description"]
+        for v in drc.get("unconnected_items", [])
+        for i in v["items"]
+    )
+
+
+@pytest.mark.kicad
+def test_stitch_never_laps_a_via_ring_onto_a_pad(tmp_path):
+    from kforge.board import stitch
+    from kforge.model.vias import vias_touching_pads
+
+    pcb = _small_4layer(tmp_path)
+    stitch(pcb, ["GND"])
+    assert vias_touching_pads(load_pcb(pcb)) == ()
+
+
+@pytest.mark.kicad
+def test_stitch_never_puts_a_via_in_a_pad(tmp_path):
+    from kforge.board import stitch
+    from kforge.model.vias import vias_in_pads
+
+    pcb = _small_4layer(tmp_path)
+    stitch(pcb, ["GND"])
+    assert vias_in_pads(load_pcb(pcb)) == ()
+
+
+@pytest.mark.kicad
+def test_stitch_searches_the_whole_stranded_island(tmp_path):
+    """DRC names one end of a stranded GND track. On Diptynch's main board
+    that end sat in J6's pad row, boxed in by the next pads, while the far end
+    at J6's mounting tab had room for a via. Stitch reported no clear spot.
+    Here the named end sits in a corridor of another net too narrow for a via;
+    the other end, 4 mm away, is open board."""
+    import subprocess
+
+    from kforge.board import kicad_python, stitch
+    from kforge.kicad import drc_json
+
+    pcb = _small_4layer(tmp_path)
+    script = tmp_path / "plant.py"
+    script.write_text(
+        "import pcbnew, os\n"
+        f"b = pcbnew.LoadBoard({str(pcb)!r})\n"
+        "M = pcbnew.FromMM\n"
+        "def seg(net, x1, y1, x2, y2):\n"
+        "    t = pcbnew.PCB_TRACK(b); t.SetLayer(pcbnew.F_Cu); t.SetWidth(M(0.2))\n"
+        "    t.SetStart(pcbnew.VECTOR2I(M(x1), M(y1)))\n"
+        "    t.SetEnd(pcbnew.VECTOR2I(M(x2), M(y2)))\n"
+        "    t.SetNet(b.FindNet(net)); b.Add(t)\n"
+        "seg('GND', 53.0, 33.0, 57.0, 33.0)\n"
+        "seg('/OUT', 52.3, 32.55, 55.0, 32.55)\n"
+        "seg('/OUT', 52.3, 33.45, 55.0, 33.45)\n"
+        "seg('/OUT', 52.3, 32.55, 52.3, 33.45)\n"
+        f"pcbnew.SaveBoard({str(pcb)!r}, b)\n"
+        "os._exit(0)\n"
+    )
+    subprocess.run([kicad_python(), str(script)], check=True, capture_output=True)
+    named = [
+        i["pos"]
+        for v in drc_json(pcb).get("unconnected_items", [])
+        for i in v["items"]
+        if i["description"].startswith("Track [GND]")
+    ]
+    assert named and all(abs(p["x"] - 53.0) < 0.01 for p in named)
+
+    report = stitch(pcb, ["GND"], search_mm=1.5)
+    assert not [u for u in report.unplaced if u.startswith("GND@")]
+    assert not any(
+        i["description"].startswith("Track [GND]")
+        for v in drc_json(pcb).get("unconnected_items", [])
+        for i in v["items"]
+    )
+    assert [v for v in drc_json(pcb)["violations"] if v["type"] in SPACING] == []
+
+
+@pytest.mark.kicad
+def test_join_draws_each_pad_pair_straight_out_then_across(tmp_path):
+    """join connects pad n of one part to pad n of another (or pad N+1-n
+    with mirror) with three tracks: out of each pad towards the other part
+    for `lead`, then straight across. A single-layer flex is exactly this,
+    and an autorouter joining multi-pin nets as trees cannot do it without
+    crossings."""
+    from kforge.board import join
+    from kforge.kicad import drc_json
+
+    pcb = tmp_path / "join.kicad_pcb"
+    sync(
+        FIX / "board" / "join.net",
+        pcb,
+        placements={"J1": (5.0, 5.0, 0.0, "F"), "J2": (25.0, 12.62, 180.0, "F")},
+    )
+    report = join(pcb, "J1", "J2", mirror=True, lead_mm=3.0, width_mm=0.25)
+    assert report.tracks == 12 and report.unplaced == []
+    drc = drc_json(pcb)
+    assert drc.get("unconnected_items", []) == []
+    assert not [
+        v
+        for v in drc["violations"]
+        if v["type"] in ("shorting_items", "tracks_crossing", "clearance")
+    ]
+
+
+@pytest.mark.kicad
+def test_join_with_pads_draws_only_those_pairs(tmp_path):
+    """A coaxial receptacle's centre pin is the one track to draw; its
+    ground pads share one number and belong to the pour. pads limits join
+    to the pairs it names."""
+    from kforge.board import join
+    from kforge.kicad import drc_json
+
+    pcb = tmp_path / "join.kicad_pcb"
+    sync(
+        FIX / "board" / "join.net",
+        pcb,
+        placements={"J1": (5.0, 5.0, 0.0, "F"), "J2": (25.0, 12.62, 180.0, "F")},
+    )
+    report = join(pcb, "J1", "J2", mirror=True, lead_mm=3.0, width_mm=0.25, pads=["1"])
+    assert report.tracks == 3
+    unconnected = {
+        i["description"].split("[")[1].split("]")[0]
+        for v in drc_json(pcb).get("unconnected_items", [])
+        for i in v["items"]
+    }
+    assert "A" not in unconnected and {"B", "C"} <= unconnected
+
+
+@pytest.mark.kicad
+def test_join_refuses_a_pad_the_part_does_not_have(tmp_path):
+    from kforge.board import join
+
+    pcb = tmp_path / "join.kicad_pcb"
+    sync(
+        FIX / "board" / "join.net",
+        pcb,
+        placements={"J1": (5.0, 5.0, 0.0, "F"), "J2": (25.0, 12.62, 180.0, "F")},
+    )
+    with pytest.raises(ForgeError, match="J1 has no pad 9"):
+        join(pcb, "J1", "J2", mirror=True, lead_mm=3.0, width_mm=0.25, pads=["9"])
+
+
+@pytest.mark.kicad
+def test_join_refuses_a_pair_on_two_nets(tmp_path):
+    """Pairing the wrong pads would short two nets; join says which."""
+    from kforge.board import join
+
+    pcb = tmp_path / "join.kicad_pcb"
+    sync(
+        FIX / "board" / "join.net",
+        pcb,
+        placements={"J1": (5.0, 5.0, 0.0, "F"), "J2": (25.0, 12.62, 180.0, "F")},
+    )
+    with pytest.raises(ForgeError, match="J1:1 is on A but J2:1 is on D"):
+        join(pcb, "J1", "J2", mirror=False, lead_mm=3.0, width_mm=0.25)
+
+
+def _pro(tmp_path, net_settings):
+    import json
+
+    pro = tmp_path / "b.kicad_pro"
+    pro.write_text(json.dumps({"net_settings": net_settings}))
+    return tmp_path / "b.kicad_pcb"
+
+
+CLASSES = [
+    {"name": "Default", "clearance": 0.15},
+    {"name": "Power", "clearance": 0.18},
+    {"name": "HV", "clearance": 0.3},
+]
+
+
+def test_stitch_clearance_is_the_net_s_class_clearance(tmp_path):
+    """A stranded PGND island had one legal via spot at the board's 0.15 mm
+    Default clearance; stitch's fixed 0.2 mm refused it."""
+    from kforge.board import net_clearance
+
+    pcb = _pro(tmp_path, {
+        "classes": CLASSES,
+        "netclass_patterns": [{"netclass": "Power", "pattern": "GND"},
+                              {"netclass": "HV", "pattern": "EPD_*"}],
+        "netclass_assignments": {"PGND": "Default"},
+    })  # fmt: skip
+    assert net_clearance(pcb, ["PGND"]) == 0.15
+    assert net_clearance(pcb, ["GND"]) == 0.18
+    assert net_clearance(pcb, ["EPD_VSH1"]) == 0.3
+    assert net_clearance(pcb, ["OTHER"]) == 0.15
+    assert net_clearance(pcb, ["PGND", "GND"]) == 0.18  # the larger, for both
+
+
+def test_stitch_clearance_without_a_project_file_is_kicad_s_default(tmp_path):
+    from kforge.board import net_clearance
+
+    assert net_clearance(tmp_path / "b.kicad_pcb", ["GND"]) == 0.2
+
+
+def test_stitch_via_is_the_net_s_class_via(tmp_path):
+    """ICARUS Rev A.2's main board has a 0.45 mm minimum via; stitch's fixed
+    0.40/0.20 via broke it seven times (2026-10-06). Its via is the nets'
+    class via (pad, drill), the larger where classes differ."""
+    from kforge.board import net_via
+
+    pcb = _pro(tmp_path, {
+        "classes": [{"name": "Default", "via_diameter": 0.45, "via_drill": 0.2},
+                    {"name": "Power", "via_diameter": 0.6, "via_drill": 0.3}],
+        "netclass_patterns": [{"netclass": "Power", "pattern": "VBAT"}],
+    })  # fmt: skip
+    assert net_via(pcb, ["GND"]) == (0.45, 0.2)
+    assert net_via(pcb, ["VBAT"]) == (0.6, 0.3)
+    assert net_via(pcb, ["GND", "VBAT"]) == (0.6, 0.3)
+
+
+def test_stitch_via_without_a_project_file_is_forge_s_default(tmp_path):
+    from kforge.board import net_via
+
+    assert net_via(tmp_path / "b.kicad_pcb", ["GND"]) == (0.4, 0.2)
+
+
+def _line(x1, y1, x2, y2, layer="K"):
+    from kforge.board.dxf import DxfEntity
+
+    return DxfEntity("line", layer, x1=x1, y1=y1, x2=x2, y2=y2)
+
+
+def test_a_keep_out_loop_keeps_its_shape():
+    """A parts keep-out was each loop's bounding box: an L round a corner
+    blocked the whole square, and a round one over an LED field the board."""
+    from kforge.board import _loop_points
+
+    ell = [_line(0, 0, 4, 0), _line(4, 0, 4, 1), _line(1, 1, 4, 1),
+           _line(1, 1, 1, 3), _line(0, 3, 1, 3), _line(0, 0, 0, 3)]  # fmt: skip
+    pts = _loop_points(ell)
+    assert len(pts) == 6
+    assert sorted(pts) == sorted([(0, 0), (4, 0), (4, 1), (1, 1), (1, 3), (0, 3)])
+
+
+def test_a_round_keep_out_stays_round():
+    from kforge.board import _loop_points
+    from kforge.board.dxf import DxfEntity
+
+    pts = _loop_points([DxfEntity("circle", "K", cx=5, cy=5, r=2)])
+    assert len(pts) >= 32
+    assert all(abs(math.hypot(x - 5, y - 5) - 2) < 1e-6 for x, y in pts)
+
+
+def _widths(pcb, net):
+    return sorted({round(t.width_mm, 3) for t in load_pcb(pcb).tracks if t.net == net})
+
+
+@pytest.mark.kicad
+def test_widen_widens_a_net_s_tracks_and_leaves_other_nets_alone(tmp_path):
+    """A router leaves a power net at its class width. widen takes each of
+    that net's tracks to the asked width where it clears other copper, and
+    touches no other net."""
+    from kforge.board import fanout, widen
+    from kforge.kicad import drc_json
+
+    pcb = _small_4layer(tmp_path)
+    fanout(pcb, ["R3"], width_mm=0.15, length_mm=1.0, via=False)
+    assert _widths(pcb, "/OUT") == [0.15]
+    report = widen(pcb, ["/OUT"], width_mm=0.3)
+    assert report.tracks >= 1 and report.unplaced == []
+    assert _widths(pcb, "/OUT") == [0.3]
+    assert _widths(pcb, "/Net-(D1-A)") == [0.15]
+    assert [v for v in drc_json(pcb)["violations"] if v["type"] in SPACING] == []
+
+
+@pytest.mark.kicad
+def test_widen_stops_short_of_another_net_s_copper(tmp_path):
+    """Asked for more than fits beside another net's pad, a track gets the
+    widest step that still clears it, never less than it had, and KiCad's
+    DRC stays clean."""
+    from kforge.board import fanout, widen
+    from kforge.kicad import drc_json
+
+    placements = {
+        "J1": (5.0, 15.0, 90.0, "F"), "U1": (20.0, 15.0, 0.0, "F"),
+        "R1": (10.0, 25.0, 0.0, "F"), "R2": (32.0, 26.2, 0.0, "F"),
+        "R3": (30.0, 25.0, 0.0, "F"), "C1": (10.0, 5.0, 0.0, "F"),
+        "C2": (15.0, 5.0, 0.0, "F"), "D1": (30.0, 5.0, 0.0, "F"),
+    }  # fmt: skip
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(SMALL, pcb, outline=OUTLINE, placements=placements, copper_layers=4)
+    # R3's stub on its D1 side runs along R2's pads.
+    fanout(pcb, ["R3"], width_mm=0.15, length_mm=3.0, via=False)
+    report = widen(pcb, ["/Net-(D1-A)"], width_mm=3.0)
+    assert report.unplaced == []
+    assert 0.15 < max(_widths(pcb, "/Net-(D1-A)")) < 3.0
+    assert _widths(pcb, "/OUT") == [0.15]
+    assert [v for v in drc_json(pcb)["violations"] if v["type"] in SPACING] == []
+
+
+@pytest.mark.kicad
+def test_widen_necks_down_to_the_pad_a_track_enters(tmp_path):
+    """A track wider than the pad it enters heats that end of a two-pad part
+    faster in reflow and can tombstone it. widen keeps the last stretch into
+    a pad no wider than the pad's narrow side and widens the rest."""
+    from kforge.board import fanout, widen
+
+    pcb = _small_4layer(tmp_path)
+    fanout(pcb, ["R3"], width_mm=0.15, length_mm=3.0, via=False)
+    widen(pcb, ["/OUT"], width_mm=2.0)
+    design = load_pcb(pcb)
+    (land,) = [x for x in design.parts["R3"].lands if x.net == "/OUT"]
+    narrow = min(land.size_x_mm, land.size_y_mm)
+    widths = _widths(pcb, "/OUT")
+    assert len(widths) == 2
+    assert widths[0] <= narrow < widths[1]
+
+
+# --- a router that fails must not cost the board its routing
+
+
+def _board_with_one_loose_track(tmp_path) -> Path:
+    """The small board with a single unlocked track on it."""
+    import kforge.board
+    from kforge.board import kicad_python
+
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(SMALL, pcb, outline=OUTLINE)
+    script = tmp_path / "track.py"
+    script.write_text(
+        "import os, sys, pcbnew\n"
+        f"b = pcbnew.LoadBoard({str(pcb)!r})\n"
+        "M = pcbnew.FromMM\n"
+        "t = pcbnew.PCB_TRACK(b)\n"
+        "t.SetStart(pcbnew.VECTOR2I(M(2), M(2))); t.SetEnd(pcbnew.VECTOR2I(M(8), M(2)))\n"
+        "t.SetWidth(M(0.2)); t.SetLayer(pcbnew.F_Cu); b.Add(t)\n"
+        f"pcbnew.SaveBoard({str(pcb)!r}, b)\n"
+        "sys.stdout.flush(); os._exit(0)\n"
+    )
+    subprocess.run([kicad_python(), str(script)], check=True, capture_output=True)
+    assert kforge.board  # imported for kicad_python's module
+    assert len(load_pcb(pcb).tracks) == 1
+    return pcb
+
+
+def _fake_java(tmp_path, on_jar: str) -> Path:
+    import stat
+
+    java = tmp_path / "java"
+    java.write_text(
+        "#!/bin/sh\n"
+        'case "$1" in\n'
+        "  -version) echo 'openjdk version \"25.0.1\"' >&2 ;;\n"
+        f"  *) {on_jar} ;;\n"
+        "esac\n"
+    )
+    java.chmod(java.stat().st_mode | stat.S_IEXEC)
+    return java
+
+
+@pytest.mark.kicad
+def test_a_router_that_fails_leaves_the_boards_routing_alone(tmp_path, monkeypatch):
+    """route --fresh deleted the unlocked tracks and saved the board before
+    Freerouting ran. A failed router, a missing Java or a timeout then left
+    a board on disk with no routing."""
+    from kforge.board import route
+
+    pcb = _board_with_one_loose_track(tmp_path)
+    monkeypatch.setenv(
+        "KFORGE_JAVA", str(_fake_java(tmp_path, "echo boom >&2; exit 1"))
+    )
+    jar = tmp_path / "freerouting.jar"
+    jar.write_bytes(b"")
+    with pytest.raises(ForgeError, match="Freerouting failed"):
+        route(pcb, jar=jar, fresh=True)
+    assert len(load_pcb(pcb).tracks) == 1
+
+
+@pytest.mark.kicad
+def test_a_router_that_hangs_is_an_error_not_a_traceback(tmp_path, monkeypatch):
+    from kforge.board import route
+
+    pcb = _board_with_one_loose_track(tmp_path)
+    monkeypatch.setenv("KFORGE_JAVA", str(_fake_java(tmp_path, "sleep 30")))
+    jar = tmp_path / "freerouting.jar"
+    jar.write_bytes(b"")
+    with pytest.raises(ForgeError, match="still running after 1 s"):
+        route(pcb, jar=jar, fresh=True, timeout_s=1)
+    assert len(load_pcb(pcb).tracks) == 1
+
+
+# --- a DXF's units and drawing plane
+
+
+def _dxf(tmp_path, body: str, units: str | None = None) -> Path:
+    header = (
+        f"  0\nSECTION\n  2\nHEADER\n  9\n$INSUNITS\n 70\n{units}\n  0\nENDSEC\n"
+        if units is not None
+        else ""
+    )
+    p = tmp_path / "o.dxf"
+    p.write_text(
+        header + "  0\nSECTION\n  2\nENTITIES\n" + body + "  0\nENDSEC\n  0\nEOF\n"
+    )
+    return p
+
+
+_LINE = "  0\nLINE\n  8\nOUTLINE\n 10\n0.0\n 20\n0.0\n 11\n1.0\n 21\n2.0\n"
+_CIRCLE = "  0\nCIRCLE\n  8\nOUTLINE\n 10\n1.0\n 20\n1.0\n 40\n0.5\n"
+
+
+def test_a_dxf_that_says_nothing_about_units_is_millimetres(tmp_path):
+    (line,) = read_dxf(_dxf(tmp_path, _LINE))
+    assert (line.x2, line.y2) == (1.0, 2.0)
+
+
+def test_a_dxf_in_millimetres_is_read_as_drawn(tmp_path):
+    (line,) = read_dxf(_dxf(tmp_path, _LINE, units="4"))
+    assert (line.x2, line.y2) == (1.0, 2.0)
+
+
+def test_a_dxf_in_inches_is_scaled_not_shrunk(tmp_path):
+    """An outline exported in inches came in 25.4 times too small, with no
+    error: a 2 inch board became a 2 mm one."""
+    line, circle = read_dxf(_dxf(tmp_path, _LINE + _CIRCLE, units="1"))
+    assert (line.x2, line.y2) == pytest.approx((25.4, 50.8))
+    assert (circle.cx, circle.cy, circle.r) == pytest.approx((25.4, 25.4, 12.7))
+
+
+@pytest.mark.parametrize(
+    ("units", "name"), [("0", "no unit"), ("2", "feet"), ("6", "metres")]
+)
+def test_a_dxf_in_any_other_unit_is_refused(tmp_path, units, name):
+    with pytest.raises(ForgeError, match=name):
+        read_dxf(_dxf(tmp_path, _LINE, units=units))
+
+
+def test_an_entity_drawn_on_the_back_of_the_plane_is_refused(tmp_path):
+    """A CIRCLE whose extrusion points down (0, 0, -1) has its x mirrored.
+    Read as drawn it lands on the wrong side of the board."""
+    flipped = _CIRCLE + "210\n0.0\n220\n0.0\n230\n-1.0\n"
+    with pytest.raises(ForgeError, match="extrusion"):
+        read_dxf(_dxf(tmp_path, flipped))
+
+
+def test_the_default_extrusion_written_out_is_fine(tmp_path):
+    plain = _CIRCLE + "210\n0.0\n220\n0.0\n230\n1.0\n"
+    (circle,) = read_dxf(_dxf(tmp_path, plain))
+    assert circle.cx == 1.0
+
+
+# --- a locked footprint stays where it is
+
+
+def _lock(tmp_path, pcb, ref) -> None:
+    from kforge.board import kicad_python
+
+    script = tmp_path / "lock.py"
+    script.write_text(
+        "import os, sys, pcbnew\n"
+        f"b = pcbnew.LoadBoard({str(pcb)!r})\n"
+        f"b.FindFootprintByReference({ref!r}).SetLocked(True)\n"
+        f"pcbnew.SaveBoard({str(pcb)!r}, b)\n"
+        "sys.stdout.flush(); os._exit(0)\n"
+    )
+    subprocess.run([kicad_python(), str(script)], check=True, capture_output=True)
+
+
+_WHERE = {"R1": (10.0, 20.0, 0.0, "F"), "R2": (15.0, 20.0, 0.0, "F")}
+
+
+def _placed_and_locked(tmp_path) -> Path:
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(SMALL, pcb, outline=OUTLINE, placements=_WHERE)
+    _lock(tmp_path, pcb, "R1")
+    assert load_pcb(pcb).parts["R1"].locked
+    return pcb
+
+
+@pytest.mark.kicad
+def test_a_placement_that_would_move_a_locked_part_is_refused(tmp_path):
+    """Nothing in kforge read a footprint's lock. A lock is someone saying
+    'do not move this', and a placement file moved it anyway."""
+    pcb = _placed_and_locked(tmp_path)
+    before = pcb.read_bytes()
+    moved = {**_WHERE, "R1": (12.0, 20.0, 0.0, "F"), "R2": (18.0, 20.0, 0.0, "F")}
+    with pytest.raises(ForgeError, match=r"R1 is locked") as e:
+        sync(SMALL, pcb, outline=OUTLINE, placements=moved)
+    # The reason alone: no "board sync failed", no wxWidgets assert in front.
+    assert str(e.value).startswith("R1 is locked on the board")
+    assert "Unlock in KiCad" in str(e.value)
+    # Refused before anything was written: R2 has not moved either.
+    assert pcb.read_bytes() == before
+
+
+@pytest.mark.kicad
+@pytest.mark.parametrize(
+    "change",
+    [(10.0, 20.0, 90.0, "F"), (10.0, 20.0, 0.0, "B")],
+    ids=["turned", "flipped"],
+)
+def test_turning_or_flipping_a_locked_part_is_moving_it(tmp_path, change):
+    pcb = _placed_and_locked(tmp_path)
+    with pytest.raises(ForgeError, match="R1 is locked"):
+        sync(SMALL, pcb, outline=OUTLINE, placements={**_WHERE, "R1": change})
+
+
+@pytest.mark.kicad
+def test_a_placement_that_agrees_with_a_locked_part_is_fine(tmp_path):
+    """The same placement file is replayed on every sync. Locking a part
+    where the file already puts it must not stop the next sync."""
+    pcb = _placed_and_locked(tmp_path)
+    report = sync(SMALL, pcb, outline=OUTLINE, placements=_WHERE)
+    assert "R1" in report.placed
+    r1 = load_pcb(pcb).parts["R1"]
+    assert r1.locked
+
+
+@pytest.mark.kicad
+def test_a_replaced_footprint_keeps_its_lock(tmp_path):
+    pcb = _placed_and_locked(tmp_path)
+    report = sync(SMALL, pcb, outline=OUTLINE, placements=_WHERE, refresh=True)
+    assert "R1" in report.replaced
+    parts = load_pcb(pcb).parts
+    assert parts["R1"].locked and not parts["R2"].locked
+
+
+@pytest.mark.kicad
+def test_the_layout_report_says_which_parts_are_locked(tmp_path):
+    from kforge.board.place import board_layout
+
+    pcb = _placed_and_locked(tmp_path)
+    parts = board_layout(pcb).parts
+    assert parts["R1"]["locked"] is True and parts["R2"]["locked"] is False

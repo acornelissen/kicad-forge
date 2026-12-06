@@ -1,0 +1,20 @@
+# kforge's settings for this board.
+
+[board]
+sch = "__NAME__.kicad_sch"
+pcb = "__NAME__.kicad_pcb"
+# The house this board is checked against and packaged for.
+fab = "__FAB__"
+
+# The golden netlist: what must connect to what, written from the
+# datasheets. SCH-GOLDEN checks the schematic against it.
+[golden]
+file = "golden.yaml"
+
+[golden.boards]
+"__NAME__.kicad_sch" = "__NAME__"
+
+# What the order form will say. FAB-STACKUP refuses a board that disagrees.
+[board.stackup]
+layers = 2
+thickness_mm = 1.6

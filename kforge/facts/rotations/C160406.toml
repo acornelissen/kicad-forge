@@ -1,0 +1,8 @@
+lcsc = "C160406"
+rotation = 0
+measured_by = "kforge facts verify-rotation"
+residual_mm = 0.0
+footprint = "Connector_JST:JST_SH_SM07B-SRSS-TB_1x07-1MP_P1.00mm_Horizontal"
+verified_on = "2026-11-08"
+origin_dx_mm = 0.0
+origin_dy_mm = -0.0875

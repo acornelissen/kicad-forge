@@ -1,0 +1,19 @@
+# __NAME__: the golden netlist. What must be connected to what, written from
+# the datasheets and the decisions in decisions.md, NOT copied from
+# circuits/. It is a second, independent statement of the design, so that
+# SCH-GOLDEN can check the circuit against it instead of against itself.
+#
+# Every net listed must exist and hold at least these members, and no two
+# nets may share one. A member is REF:PIN, the pin by number or by its
+# datasheet name. Write a net here before you write it in SKiDL.
+
+version: 1
+
+boards:
+  __NAME__:
+    nets:
+      # Power in on J1, a 1k series resistor, the LED to ground: about
+      # 2.7 mA at 5 V into a 2.3 V red LED (XL-1608SURC-06).
+      VIN:   [J1:1, R1:1]
+      LED_A: [R1:2, D1:A]
+      GND:   [D1:K, J1:2]

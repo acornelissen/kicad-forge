@@ -1,0 +1,37 @@
+# Where each anchor part goes: the connectors, which the case and the
+# cables decide, and the regulator between them. Frame: outline.dxf's own,
+# mm, y up, origin at the outline's bottom-left corner. rot is in degrees,
+# side is "F" or "B".
+#
+# Every other part is a two-pad passive. `kforge board place --anchors
+# place.toml --out pack.toml` packs each one beside the pins it serves.
+
+# USB-C, mouth out over the left edge. The HRO drawing puts the board edge
+# 5.79 mm from the rear shell slots, which is 2.66 mm from this footprint's
+# origin.
+[place.J1]
+x = 2.66
+y = 9.0
+rot = 270
+side = "F"
+
+# The regulator, between the USB-C connector and the Qwiic connectors.
+[place.U1]
+x = 12.5
+y = 9.0
+rot = 0
+side = "F"
+
+# Qwiic, cable leaving over the bottom edge.
+[place.J2]
+x = 19.0
+y = 3.5
+rot = 0
+side = "F"
+
+# Qwiic, cable leaving over the top edge.
+[place.J3]
+x = 19.0
+y = 14.5
+rot = 180
+side = "F"

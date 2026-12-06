@@ -1,0 +1,3 @@
+prefixes = ["R_0", "R_1", "C_0", "C_1", "L_0603"]
+note = "two-terminal, non-polar: rotation cannot be wrong. Listed, not inferred, so a polarised part in a similar package fails FAB-ROT instead of quietly passing."
+imported_from = "IDEN45's rotation table"

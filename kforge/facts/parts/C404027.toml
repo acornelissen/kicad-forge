@@ -1,0 +1,26 @@
+lcsc = "C404027"
+mpn = "TLV75533PDBVR"
+source = "TI TLV755P datasheet SBVS320D (November 2017, revised September 2024)"
+verified_on = "2026-12-06"
+
+# DBV package (SOT-23-5), Table 4-1 on p3: 1 IN, 2 GND, 3 EN, 4 NC, 5 OUT.
+
+[[require]]
+pins = ["1"]
+cap = { min_uf = 1.0, to = "2" }
+why = "a capacitor of 1 uF or larger is required from IN to ground: Table 4-1 p3, C_IN in section 5.3 p4"
+
+[[require]]
+pins = ["5"]
+cap = { min_uf = 1.0, to = "2" }
+why = "a capacitor of 1 uF or larger is required from OUT to ground: Table 4-1 p3, C_OUT in section 5.3 p4"
+
+[[require]]
+pins = ["2"]
+connected = true
+why = "ground pin: Table 4-1 p3"
+
+[[require]]
+pins = ["3"]
+connected = true
+why = "EN is an input that turns the regulator on above V_HI and off below V_LO, so it must be driven: Table 4-1 p3"

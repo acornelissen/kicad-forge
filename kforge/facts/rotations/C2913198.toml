@@ -1,0 +1,12 @@
+lcsc = "C2913198"
+rotation = 0
+measured_by = "derive_cpl_rotations.py (IDEN45 scripts/kicad/)"
+residual_mm = 0.139
+note = "U1 ESP32-S3-WROOM-1; resid 0.139, margin 13.398"
+verified_on = "2026-10-04"
+imported_from = "IDEN45's rotation table"
+# 2026-10-04: rotation re-verified with kforge facts verify-rotation, which
+# also measured where EasyEDA's origin sits in this footprint.
+footprint = "RF_Module:ESP32-S3-WROOM-1"
+origin_dx_mm = 0
+origin_dy_mm = -3.651

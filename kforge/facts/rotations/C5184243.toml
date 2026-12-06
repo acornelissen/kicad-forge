@@ -1,0 +1,8 @@
+lcsc = "C5184243"
+rotation = 0
+measured_by = "kforge facts verify-rotation"
+residual_mm = 0.0
+footprint = "Connector_USB:USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal"
+verified_on = "2026-11-08"
+origin_dx_mm = 0.0001
+origin_dy_mm = 1.3024

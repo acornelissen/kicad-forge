@@ -1,0 +1,66 @@
+name: KiCad
+
+# kforge's kicad-marked tests drive kicad-cli and pcbnew, which the plain CI
+# job does not have, so they skip there. This job runs them in KiCad's own
+# image, and reports which Python the image's pcbnew binds to: the system
+# Python 3.13 in KiCad 10.0.6, not the 3.9 of the macOS app bundle.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  kicad:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/kicad/kicad:10.0
+      # The image runs as a non-root "kicad" user, but the runner mounts the
+      # workspace owned by root, so actions/checkout fails with EACCES.
+      options: --user root
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+
+      - name: Which Python has pcbnew
+        run: |
+          set -x
+          kicad-cli version
+          command -v python3 && python3 --version
+          python3 -c "import sys, pcbnew; print(sys.version); print(pcbnew.GetBuildVersion())"
+          ls /usr/share/kicad/3dmodels | head -3 || echo "no 3D model library"
+
+      # kforge needs 3.13; uv fetches it. pcbnew stays on the image's Python,
+      # which kforge reaches through KFORGE_KICAD_PYTHON.
+      - run: uv sync
+
+      # A fresh KiCad install has no usable global library tables.
+      - name: Write KiCad's global library tables
+        run: |
+          set -eu
+          cfg="${HOME}/.config/kicad/10.0"
+          mkdir -p "$cfg"
+          {
+            echo "(sym_lib_table (version 7)"
+            for f in /usr/share/kicad/symbols/*.kicad_sym; do
+              n=$(basename "$f" .kicad_sym)
+              echo "  (lib (name \"$n\")(type \"KiCad\")(uri \"$f\")(options \"\")(descr \"\"))"
+            done
+            echo ")"
+          } > "$cfg/sym-lib-table"
+          {
+            echo "(fp_lib_table (version 7)"
+            for d in /usr/share/kicad/footprints/*.pretty; do
+              n=$(basename "$d" .pretty)
+              echo "  (lib (name \"$n\")(type \"KiCad\")(uri \"$d\")(options \"\")(descr \"\"))"
+            done
+            echo ")"
+          } > "$cfg/fp-lib-table"
+
+      - name: kicad-marked tests
+        env:
+          KFORGE_KICAD_PYTHON: /usr/bin/python3
+          KICAD10_FOOTPRINT_DIR: /usr/share/kicad/footprints
+          KICAD10_SYMBOL_DIR: /usr/share/kicad/symbols
+          KICAD10_3DMODEL_DIR: /usr/share/kicad/3dmodels
+        run: uv run pytest -m kicad -q -rs

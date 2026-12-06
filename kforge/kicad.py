@@ -1,0 +1,253 @@
+"""kicad-cli as a subprocess. The only sanctioned KiCad interaction in 1a."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from collections.abc import Sequence
+from pathlib import Path
+
+from kforge import ForgeError
+from kforge.config import env
+
+BUNDLED = "/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli"
+
+# Where a stock KiCad keeps its libraries: the macOS app bundle, then a
+# Linux package. A named folder (KICAD10_SYMBOL_DIR and its kin) comes
+# before either.
+STOCK = ("/Applications/KiCad/KiCad.app/Contents/SharedSupport", "/usr/share/kicad")
+
+
+def stock_library_dir(kind: str) -> Path | None:
+    """KiCad's own "symbols", "footprints" or "3dmodels" folder, wherever
+    this machine's install put it, or None when it is in none of the usual
+    places."""
+    for root in STOCK:
+        folder = Path(root) / kind
+        if folder.is_dir():
+            return folder
+    return None
+
+
+def kicad_cli() -> str:
+    exe = (
+        env("KICAD_CLI")
+        or shutil.which("kicad-cli")
+        or (BUNDLED if os.path.exists(BUNDLED) else None)
+    )
+    if not exe:
+        raise ForgeError("kicad-cli not found. Install KiCad or set KFORGE_KICAD_CLI.")
+    return exe
+
+
+def _run(args: list[str]) -> subprocess.CompletedProcess:
+    r = subprocess.run(
+        [kicad_cli(), *args], capture_output=True, text=True, check=False
+    )
+    if r.returncode != 0:
+        raise ForgeError(
+            f"kicad-cli {' '.join(args[:3])} failed "
+            f"(exit {r.returncode}): {r.stderr.strip()[-400:]}"
+        )
+    return r
+
+
+def export_netlist(sch: Path, out: Path) -> None:
+    _run(
+        ["sch", "export", "netlist", "--format", "kicadsexpr", "-o", str(out), str(sch)]
+    )
+    if not out.exists():
+        raise ForgeError(f"kicad-cli reported success but {out} is missing")
+
+
+# pcbnew's DRC engine (pcbnew/drc/drc_engine.cpp) silently stops counting a
+# violation type once it hits a hardcoded per-type cap, before the JSON
+# report is ever written - both the GUI and kicad-cli share the same engine.
+# The report carries no signal that this happened: a count landing exactly
+# on the cap is indistinguishable from a genuine one and must be treated as
+# unverified, not trusted at face value.
+#
+# "clearance" was originally believed to share unconnected_items' 499 cap
+# (source: pcbnew/drc/drc_engine.cpp's EXTENDED_ERROR_LIMIT list) - retracted
+# 2026-08-16 after direct reproduction against a real board and real
+# kicad-cli 10.0.3: raising the board's min_clearance rule from 0.1mm to
+# 0.8mm and then to 3.0mm produced 505 and 502 reported clearance
+# violations respectively - neither matches the 199 default, neither
+# matches the 499 extended cap, and the near-identical counts across two
+# very different thresholds show the true (much larger) count is still
+# being truncated somewhere. Something is capping this type; it is not a
+# constant this module can currently name. Treating it as 499-capped was
+# actively worse than not checking at all - it would report "not
+# truncated" on a report that demonstrably was. unconnected_items itself
+# remains trusted at 499: it is architecturally a separate top-level JSON
+# array (not a "violations" entry mixed in with several distinct internal
+# DRC codes the way "clearance" evidently is), and was independently
+# confirmed capping cleanly at exactly 499 on a different real board.
+DRC_ERROR_LIMIT = 199
+DRC_EXTENDED_ERROR_LIMIT = 499
+DRC_EXTENDED_TYPES = frozenset({"unconnected_items"})
+DRC_UNRELIABLE_CAP_TYPES = frozenset({"clearance"})
+
+
+def drc_violation_cap(vtype: str) -> int | None:
+    """The known truncation cap for this violation type, or None if a cap
+    is known to exist but not at a value this module can currently name -
+    callers must never exact-match a count against a guessed constant for
+    such a type; treat any nonzero count for it as inherently unverifiable
+    instead."""
+    if vtype in DRC_UNRELIABLE_CAP_TYPES:
+        return None
+    return DRC_EXTENDED_ERROR_LIMIT if vtype in DRC_EXTENDED_TYPES else DRC_ERROR_LIMIT
+
+
+# A fixed page frame (not board-fitted) so two revisions of different sizes
+# still land on the same canvas - required for a pixel diff to mean anything.
+# --exclude-drawing-sheet drops the title-block/rev-date text, which would
+# otherwise show as "changed" on every diff regardless of whether the copper
+# did. --black-and-white pins the output to black-on-white: without it
+# kicad-cli uses whatever color theme the machine's PCB editor is set to, so a
+# caller that detects ink by darkness gets a result that depends on the
+# operator's GUI preferences - and a light theme (white silkscreen, say)
+# renders as no ink at all, which reads as "nothing changed" on a layer that
+# was redrawn from scratch.
+_SVG_PLOT_FLAGS = ("--exclude-drawing-sheet", "--black-and-white")
+
+# kicad-cli 10.0.3 prints one of these per plotted file, in the order the
+# layers were requested.
+_PLOTTED_RE = re.compile(r"Plotted to '([^']*)'")
+
+
+def export_svg(pcb: Path, layer: str, out: Path, *, check_zones: bool = False) -> None:
+    """One layer, one file. See _SVG_PLOT_FLAGS for the plot settings, and
+    export_svgs for check_zones."""
+    _run(
+        [
+            "pcb",
+            "export",
+            "svg",
+            "--mode-single",
+            *_SVG_PLOT_FLAGS,
+            *(["--check-zones"] if check_zones else []),
+            "--layers",
+            layer,
+            "-o",
+            str(out),
+            str(pcb),
+        ]
+    )
+    if not out.exists():
+        raise ForgeError(f"kicad-cli reported success but {out} is missing")
+
+
+def export_svgs(
+    pcb: Path, layers: Sequence[str], out_dir: Path, *, check_zones: bool = False
+) -> list[Path]:
+    """Every layer in one kicad-cli run, returned in the order requested.
+
+    check_zones re-pours the board's zones before plotting (kicad-cli's
+    --check-zones), which changes what lands in the SVG - off by default, so
+    that a caller comparing two boards is comparing what each file actually
+    stores. It does not write to the input file. See
+    kforge.report.board_diff.diff_refill for what asking for both is good for.
+
+    One run per layer means one process start and one board load per layer;
+    --mode-multi plots the whole list in a single pass (measured on a real
+    board: 0.29s for five layers against ~0.25s for one in single mode).
+
+    The awkward part is pairing the files back to the layers. kicad-cli names
+    mode-multi output after the *user-visible* layer name, not the
+    file-format name it accepts as input - ask for F.SilkS and you get
+    <board>-F_Silkscreen.svg - so the names can't be derived from the
+    request. What can be relied on is the "Plotted to" line it prints per
+    file, in request order. If those can't be read back (a localized
+    kicad-cli translates the message), fall back to plotting one layer at a
+    time into paths of our own choosing: slower, but pairing an image with
+    the wrong layer would silently report a diff against the wrong layer,
+    which is worse than slow. The fallback leaves the mode-multi attempt's
+    files in out_dir.
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    r = _run(
+        [
+            "pcb",
+            "export",
+            "svg",
+            "--mode-multi",
+            *_SVG_PLOT_FLAGS,
+            *(["--check-zones"] if check_zones else []),
+            "--layers",
+            ",".join(layers),
+            "-o",
+            str(out_dir),
+            str(pcb),
+        ]
+    )
+    plotted = [Path(p) for p in _PLOTTED_RE.findall(r.stdout or "")]
+    if len(plotted) == len(layers) and all(p.is_file() for p in plotted):
+        return plotted
+
+    out_paths = []
+    for layer in layers:
+        out = out_dir / f"{layer.replace('.', '_')}.svg"
+        export_svg(pcb, layer, out, check_zones=check_zones)
+        out_paths.append(out)
+    return out_paths
+
+
+# What kicad-cli prints, exiting 0, when --schematic-parity finds no
+# schematic beside the board or an unannotated one. The report it then
+# writes has an empty schematic_parity list, exactly as a clean comparison
+# does, so this line is the only sign the comparison never happened. The
+# text is KiCad's English; a translated kicad-cli would get past this.
+PARITY_NOT_RUN = "Failed to fetch schematic netlist for parity tests"
+
+
+def drc_json(pcb: Path) -> dict:
+    """KiCad's DRC report for a board, every severity, as parsed JSON. When
+    the schematic-parity test could not run, the report gains a
+    "parity_not_run" entry holding the line kicad-cli printed."""
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td) / "drc.json"
+        r = _run(
+            [
+                "pcb",
+                "drc",
+                "--schematic-parity",
+                "--severity-all",
+                "--format",
+                "json",
+                "-o",
+                str(out),
+                str(pcb),
+            ]
+        )
+        report = json.loads(out.read_text())
+    said = (r.stdout or "") + (r.stderr or "")
+    for line in said.splitlines():
+        if PARITY_NOT_RUN in line:
+            report["parity_not_run"] = line.strip()
+            break
+    return report
+
+
+def erc_json(sch: Path) -> dict:
+    """KiCad's ERC for a schematic, every severity, as parsed JSON."""
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td) / "erc.json"
+        _run(
+            [
+                "sch",
+                "erc",
+                "--severity-all",
+                "--format",
+                "json",
+                "-o",
+                str(out),
+                str(sch),
+            ]
+        )
+        return json.loads(out.read_text())

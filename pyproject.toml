@@ -1,0 +1,72 @@
+[project]
+name = "kicad-forge"
+version = "0.1.0"
+description = "KiCad boards from idea to fab, driven by a coding agent: headless schematic, layout, routing and fab output, with gates that refuse known mistakes"
+readme = "README.md"
+requires-python = ">=3.13"
+keywords = ["kicad", "pcb", "electronics", "eda", "skidl", "freerouting", "jlcpcb", "pcbway", "nextpcb", "dfm"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Manufacturing",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Electronic Design Automation (EDA)",
+]
+dependencies = [
+    # PCB-DIFF (kforge/report/board_diff.py): rasterize kicad-cli's SVG plot
+    # output for a real pixel diff between two board revisions. resvg-py
+    # bundles a compiled resvg binary in its wheel - no system rasterizer
+    # (ImageMagick/Inkscape/cairo) required, unlike most alternatives tried
+    # first.
+    # >=0.4: board_diff.py calls svg_to_bytes with the keyword arguments
+    # (svg_path, dpi) that 0.4 introduced. 0.1.x installs cleanly and then
+    # fails at runtime with a TypeError, so the floor has to say 0.4.
+    "resvg-py>=0.4",
+    "pillow>=10",
+    # SCH-GOLDEN reads a board repo's golden netlist (kforge/golden.py).
+    "pyyaml>=6",
+    # NextPCB takes its BOM as .xls/.xlsx (kforge/board/fab.py).
+    "openpyxl>=3.1",
+]
+license = "MIT"
+authors = [{ name = "Albert Cornelissen" }]
+
+[project.urls]
+Homepage = "https://github.com/acornelissen/kicad-forge"
+Repository = "https://github.com/acornelissen/kicad-forge"
+Issues = "https://github.com/acornelissen/kicad-forge/issues"
+Changelog = "https://github.com/acornelissen/kicad-forge/releases"
+
+[project.scripts]
+kforge = "kforge.cli:main"
+# Deprecated alias for board repos that still call `forge`.
+forge = "kforge.cli:forge_alias"
+
+[project.optional-dependencies]
+# Writing the circuit as code. kforge reads the netlist SKiDL writes and
+# never imports it, so SKiDL stays optional. 2.3 is the release the skill's
+# field notes and the netlist reader were proven against; 3.x is untried.
+skidl = ["skidl>=2.3,<3"]
+
+[dependency-groups]
+# skidl: so the test that runs a real circuit through sch render is not
+# skipped wherever KiCad is installed.
+dev = ["pytest>=8", "ruff>=0.6", "skidl>=2.3,<3"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["kforge"]
+
+[tool.pytest.ini_options]
+markers = [
+    "corpus: needs the IDEN45 regression corpus checkout",
+    "kicad: needs kicad-cli installed",
+    "icarus_corpus: needs the ICARUS repo checkout",
+]
+
+[tool.ruff]
+line-length = 88

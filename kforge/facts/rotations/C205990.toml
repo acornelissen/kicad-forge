@@ -1,0 +1,13 @@
+lcsc = "C205990"
+rotation = 270
+measured_by = "derive_cpl_rotations.py (IDEN45 scripts/kicad/)"
+residual_mm = 0.012
+note = "U2 TPS22810DBVR SOT-23-6; resid 0.012, margin 1.929 - same as U4 and for the same reason: EasyEDA draws the SOT-23-6 rows horizontal, so this is NOT KiBot's 180"
+contradicts = "KiBot cpl_rotations table: 180"
+verified_on = "2026-10-04"
+imported_from = "IDEN45's rotation table"
+# 2026-10-04: rotation re-verified with kforge facts verify-rotation, which
+# also measured where EasyEDA's origin sits in this footprint.
+footprint = "Package_TO_SOT_SMD:SOT-23-6"
+origin_dx_mm = 0
+origin_dy_mm = 0

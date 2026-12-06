@@ -1,0 +1,84 @@
+"""kforge.model.necks: KiCad's connection-width neck search, ported so a
+finding can say where it is. Coordinates in nm."""
+
+from __future__ import annotations
+
+import pytest
+
+from kforge.model.necks import find_necks
+
+MM = 1_000_000
+LIMIT = 88_000  # a 0.1 mm rule less KiCad's epsilon, as PCB-DRC asks
+
+
+def _dumbbell(bridge_mm: float) -> list[tuple[int, int]]:
+    """Two 2 mm squares joined by a 1 mm-long bridge `bridge_mm` wide."""
+    h = round(bridge_mm * MM / 2)
+    return [
+        (0, 0), (2 * MM, 0), (2 * MM, MM - h), (3 * MM, MM - h), (3 * MM, 0),
+        (5 * MM, 0), (5 * MM, 2 * MM), (3 * MM, 2 * MM), (3 * MM, MM + h),
+        (2 * MM, MM + h), (2 * MM, 2 * MM), (0, 2 * MM),
+    ]  # fmt: skip
+
+
+def test_a_bridge_narrower_than_the_limit_is_a_neck_and_says_where():
+    (neck,) = find_necks(_dumbbell(0.05), LIMIT)
+    assert neck.width == pytest.approx(0.05 * MM)
+    x, y = neck.at
+    assert 2 * MM <= x <= 3 * MM and y == pytest.approx(MM)
+
+
+def test_a_bridge_wider_than_the_limit_is_not():
+    assert find_necks(_dumbbell(0.2), LIMIT) == []
+
+
+def test_a_thin_tip_is_not_a_neck():
+    """A sliver with nothing substantial beyond it narrows below the limit
+    without joining anything; KiCad does not flag it, nor does this."""
+    tip = [(0, 0), (2 * MM, 0), (2 * MM, 2 * MM), (0, 2 * MM),
+           (0, MM + 25_000), (-MM, MM), (0, MM - 25_000)]  # fmt: skip
+    assert find_necks(tip, LIMIT) == []
+
+
+def test_either_winding_finds_the_same_neck():
+    forward = find_necks(_dumbbell(0.05), LIMIT)
+    backward = find_necks(list(reversed(_dumbbell(0.05))), LIMIT)
+    assert [n.width for n in forward] == [n.width for n in backward]
+
+
+@pytest.mark.kicad
+def test_board_necks_finds_a_neck_in_a_real_zone_fill(tmp_path):
+    """The copper mode reads a zone's fill through pcbnew as KiCad's DRC
+    does, and the search finds the dumbbell's bridge on it."""
+    import subprocess
+
+    from kforge.board import board_necks, kicad_python
+
+    pcb = tmp_path / "n.kicad_pcb"
+    pts = ", ".join(f"({x}, {y})" for x, y in _dumbbell(0.05))
+    script = tmp_path / "make.py"
+    script.write_text(
+        "import pcbnew, os\n"
+        "b = pcbnew.BOARD()\n"
+        "net = pcbnew.NETINFO_ITEM(b, 'GND')\n"
+        "b.Add(net)\n"
+        "z = pcbnew.ZONE(b)\n"
+        "z.SetLayer(pcbnew.F_Cu)\n"
+        "z.SetNet(net)\n"
+        "o = z.Outline()\n"
+        "o.NewOutline()\n"
+        f"for x, y in [{pts}]:\n"
+        "    o.Append(x + 10000000, y + 10000000)\n"
+        "fill = pcbnew.SHAPE_POLY_SET(o)\n"
+        "z.SetFilledPolysList(pcbnew.F_Cu, fill)\n"
+        "z.SetIsFilled(True)\n"
+        "b.Add(z)\n"
+        f"pcbnew.SaveBoard({str(pcb)!r}, b)\n"
+        "os._exit(0)\n"
+    )
+    subprocess.run([kicad_python(), str(script)], check=True, capture_output=True)
+
+    (neck,) = board_necks(pcb, [("GND", "F.Cu", 0.1)])[("GND", "F.Cu")]
+    assert neck.width == pytest.approx(0.05 * MM, abs=1000)
+    assert neck.at[1] == pytest.approx(11 * MM, abs=1000)
+    assert board_necks(pcb, [("GND", "F.Cu", 0.04)])[("GND", "F.Cu")] == []

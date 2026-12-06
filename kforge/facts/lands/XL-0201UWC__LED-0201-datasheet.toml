@@ -1,0 +1,6 @@
+mpn = "XL-0201UWC"
+footprint = "LED-0201-datasheet"
+pad_count = 2
+pads = [[-0.17, 0.0, 0.24, 0.28], [0.17, 0.0, 0.24, 0.28]]
+source = "XINGLIGHT XL-0201UWC datasheet p.9, recommended soldering pattern"
+verified_on = "2026-08-20"

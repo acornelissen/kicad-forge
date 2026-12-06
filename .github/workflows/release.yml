@@ -1,0 +1,80 @@
+name: Release
+
+# Publishes kicad-forge to PyPI when a version tag (v0.1.0, ...) is pushed.
+#
+# Uses PyPI trusted publishing, so no API token is stored anywhere. Before
+# the first release, on PyPI: add a trusted publisher for project
+# kicad-forge with owner acornelissen, repository kicad-forge, workflow
+# release.yml and environment pypi. On GitHub: create the "pypi"
+# environment, ideally with a required reviewer.
+#
+# Once tags exist, board repos should pin gate.yml to a tag, not @main.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No cache: a release must not build from a cache another run wrote.
+      - uses: jdx/mise-action@7a4e45a543138629540c9a1616d08632b893e492 # v5.0.1
+        with:
+          cache: false
+
+      - run: uv sync
+
+      - run: mise run test
+
+      - run: mise run lint
+
+      # A tag that disagrees with pyproject.toml would publish one version
+      # under another's name.
+      - name: Tag matches the package version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(uv run python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          if [ "$TAG" != "v$version" ]; then
+            echo "tag $TAG does not match pyproject version $version" >&2
+            exit 1
+          fi
+
+      - run: uv build --out-dir dist
+
+      # Install the wheel alone, away from the checkout, so a missing data
+      # file (facts, harness templates) fails here and not for users.
+      - name: Smoke-test the wheel
+        run: |
+          uv venv --python 3.13 /tmp/smoke
+          VIRTUAL_ENV=/tmp/smoke uv pip install dist/*.whl
+          cd /tmp
+          /tmp/smoke/bin/kforge --version
+          /tmp/smoke/bin/kforge facts show rotations > /dev/null
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

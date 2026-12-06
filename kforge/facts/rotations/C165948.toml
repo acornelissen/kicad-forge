@@ -1,0 +1,12 @@
+lcsc = "C165948"
+rotation = 0
+measured_by = "derive_cpl_rotations.py (IDEN45 scripts/kicad/)"
+residual_mm = 0.0
+note = "J8 USB-C HRO TYPE-C-31-M-12; resid 0.000, margin 1.414 over 8 pads"
+verified_on = "2026-10-04"
+imported_from = "IDEN45's rotation table"
+# 2026-10-04: rotation re-verified with kforge facts verify-rotation, which
+# also measured where EasyEDA's origin sits in this footprint.
+footprint = "Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12"
+origin_dx_mm = 0
+origin_dy_mm = 1.571

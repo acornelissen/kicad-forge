@@ -1,0 +1,12 @@
+lcsc = "C144398"
+rotation = 0
+measured_by = "derive_cpl_rotations.py (IDEN45 scripts/kicad/)"
+residual_mm = 0.001
+note = "J4 JST XH 1x07; resid 0.001, margin 6.060"
+verified_on = "2026-10-04"
+imported_from = "IDEN45's rotation table"
+# 2026-10-04: rotation re-verified with kforge facts verify-rotation, which
+# also measured where EasyEDA's origin sits in this footprint.
+footprint = "Connector_JST:JST_XH_B7B-XH-A_1x07_P2.50mm_Vertical"
+origin_dx_mm = 7.5
+origin_dy_mm = 0.001

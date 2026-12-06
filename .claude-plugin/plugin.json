@@ -1,0 +1,12 @@
+{
+  "name": "kicad-forge",
+  "description": "Take a KiCad board from idea to fab package with kforge: gates that refuse known mistakes, part facts and sourcing, schematic render, board sync, routing and fab output for JLCPCB, PCBWay and NextPCB.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Albert Cornelissen"
+  },
+  "homepage": "https://github.com/acornelissen/kicad-forge",
+  "repository": "https://github.com/acornelissen/kicad-forge",
+  "license": "MIT",
+  "keywords": ["kicad", "pcb", "electronics", "skidl", "freerouting", "jlcpcb", "pcbway", "nextpcb"]
+}

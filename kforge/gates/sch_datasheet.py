@@ -1,0 +1,297 @@
+"""SCH-DATASHEET: the circuit around each part is what its datasheet asks for.
+
+The other schematic gates prove the circuit is the one that was described.
+None of them asks whether it is a circuit that works: a regulator with no
+output capacitor passes ERC, matches its golden netlist and oscillates.
+
+A part fact (kforge.facts.parts) writes down what a part's datasheet
+requires around it, and this gate holds every board that uses the part to
+it. It reads the netlist, so it knows what is connected to what, not where
+anything sits: a decoupling capacitor on the right net at the far end of
+the board passes here.
+
+Unlike every other gate, its origin is not a bug that shipped. Each finding
+cites the datasheet and the page its rule comes from; that requirement is
+the finding's origin.
+
+A part with more than two pins that is not a connector, switch or
+mechanical part, and has no fact, is a finding: the datasheet has not been
+read into a form anyone can check. It can be accepted, with the reason.
+"""
+
+from __future__ import annotations
+
+import re
+
+from kforge import ForgeError
+from kforge.facts.parts import PartFact, Rule, load_part_facts
+from kforge.gates.base import Context, Finding, finish, na, unchecked
+from kforge.sch.read import load_hierarchy, to_design
+
+# Reference prefixes of parts whose datasheet asks for nothing around them
+# that a netlist could show: connectors, test points, switches, mounting
+# hardware and fiducials.
+_NOT_CHECKED = ("J", "P", "CN", "X", "TP", "SW", "S", "H", "MH", "FID")
+
+_PREFIX = re.compile(r"[A-Za-z_#]+")
+_CAPACITANCE = re.compile(
+    r"^\s*(?P<whole>\d+(?:[.,]\d+)?)\s*(?P<unit>[pnuµμm])?(?P<frac>\d+)?\s*[Ff]?(?![A-Za-z0-9])"
+)
+_TO_UF = {"p": 1e-6, "n": 1e-3, "u": 1.0, "µ": 1.0, "μ": 1.0, "m": 1e3}
+# A capacitor's marked value is nominal. One at its requirement counts.
+_SLACK = 0.99
+
+
+def capacitance_uf(value: str | None) -> float | None:
+    """A capacitor's Value as microfarads: "100nF", "0.1uF", "4u7", "10µF
+    16V". None when it does not start with a capacitance, such as "DNP"."""
+    m = _CAPACITANCE.match(value or "")
+    if m is None or (m["unit"] is None and m["frac"]):
+        return None
+    number = m["whole"].replace(",", ".")
+    if m["frac"]:  # 4u7 is 4.7 u
+        number = f"{number}.{m['frac']}"
+    # A bare number is taken as farads, which no board has: not a value.
+    if m["unit"] is None:
+        return None
+    return float(number) * _TO_UF[m["unit"]]
+
+
+def _prefix(ref: str) -> str:
+    m = _PREFIX.match(ref)
+    return m.group(0).upper() if m else ""
+
+
+class _Circuit:
+    """The netlist, indexed the ways the rules ask about it."""
+
+    def __init__(self, nets, parts):
+        self.net_of: dict[tuple[str, str], str] = {}
+        self.size: dict[str, int] = {}
+        self.pins: dict[str, set[str]] = {}
+        named: dict[str, dict[str, set[str]]] = {}
+        for net in nets.values():
+            self.size[net.name] = len(net.nodes)
+            for ref, pin in net.nodes:
+                self.net_of[(ref, pin)] = net.name
+                self.pins.setdefault(ref, set()).add(pin)
+                named.setdefault(ref, {}).setdefault(pin, set()).add(pin)
+            for ref, pin, name in net.functions:
+                named.setdefault(ref, {}).setdefault(name, set()).add(pin)
+        self._named = named
+        # Two-pin parts, by the pair of nets each bridges.
+        self.caps: dict[frozenset, list[tuple[str, float | None]]] = {}
+        self.resistors: dict[frozenset, list[str]] = {}
+        for ref, pins in self.pins.items():
+            if len(pins) != 2:
+                continue
+            a, b = (self.net_of[(ref, p)] for p in sorted(pins))
+            if a == b:
+                continue
+            pair = frozenset((a, b))
+            part = parts.get(ref)
+            if _prefix(ref) == "C":
+                value = capacitance_uf(part.value if part else None)
+                self.caps.setdefault(pair, []).append((ref, value))
+            elif _prefix(ref) == "R":
+                self.resistors.setdefault(pair, []).append(ref)
+
+    def pins_named(self, ref: str, token: str) -> list[str]:
+        """The pin numbers of `ref` a rule's token means: that number, or
+        every pin its symbol gives that name."""
+        return sorted(self._named.get(ref, {}).get(token, ()))
+
+    def floating(self, ref: str, pin: str) -> bool:
+        net = self.net_of.get((ref, pin))
+        return net is None or net.startswith("unconnected-(") or self.size[net] < 2
+
+
+def _checked(ref: str, circuit: _Circuit) -> bool:
+    return len(circuit.pins.get(ref, ())) > 2 and _prefix(ref) not in _NOT_CHECKED
+
+
+class SchDatasheet:
+    id = "SCH-DATASHEET"
+    stages = frozenset({"sch", "layout", "fab"})
+    origin = (
+        "each finding cites the datasheet requirement it enforces; a circuit "
+        "can match its description and still be one the part cannot work in"
+    )
+
+    def run(self, ctx: Context):
+        if ctx.sch is None:
+            return na(self, "no schematic")
+        try:
+            nets = ctx.netlist().nets
+        except ForgeError as e:
+            return unchecked(self, f"netlist export unavailable: {e}")
+        parts = to_design(load_hierarchy(ctx.sch)).parts
+        circuit = _Circuit(nets, parts)
+        refs = sorted(r for r in circuit.pins if _checked(r, circuit))
+        if not refs:
+            return na(
+                self,
+                "no part with more than two pins other than connectors and switches",
+            )
+
+        facts = load_part_facts(ctx.repo)
+        findings: list[Finding] = []
+        without: dict[str, list[str]] = {}
+        with_fact: list[tuple[str, PartFact]] = []
+        for ref in refs:
+            part = parts.get(ref)
+            lcsc = part.lcsc if part else None
+            if lcsc and lcsc in facts:
+                with_fact.append((ref, facts[lcsc]))
+            else:
+                without.setdefault(lcsc or ref, []).append(ref)
+
+        for key, group in sorted(without.items()):
+            if key in group:  # keyed on the reference: the part has no number
+                detail = (
+                    f"{key} has no LCSC number, so no requirements fact can be "
+                    "found for it. Give the part its number"
+                )
+            else:
+                detail = (
+                    f"{', '.join(group)} ({key}) has no requirements fact: its "
+                    "datasheet has not been read into rules. Write "
+                    f"kforge.facts/parts/{key}.toml from the datasheet"
+                )
+            findings.append(Finding(key=f"no-fact:{key}", detail=detail))
+
+        # What each rule asks of the circuit. Capacitors are gathered first
+        # and settled together: every rule that asks for one on a pair of
+        # nets needs its own.
+        wanted_caps: dict[frozenset, list[tuple[float, str, str, Rule, PartFact]]] = {}
+        rules = 0
+        for ref, fact in with_fact:
+            for rule in fact.rules:
+                rules += 1
+                findings += self._one(ref, fact, rule, circuit, wanted_caps)
+        findings += self._capacitors(wanted_caps, circuit)
+
+        return finish(
+            self,
+            ctx,
+            findings,
+            f"{len(refs)} part(s) to check, {len(with_fact)} against a fact, "
+            f"{rules} rule(s)",
+        )
+
+    def _one(self, ref, fact, rule, circuit, wanted_caps) -> list[Finding]:
+        cite = f"{rule.why} ({fact.source})"
+        pins = [p for token in rule.pins for p in circuit.pins_named(ref, token)]
+        missing = [t for t in rule.pins if not circuit.pins_named(ref, t)]
+        out = [
+            Finding(
+                key=f"{ref}:{token}:pin",
+                detail=(
+                    f"{ref}: the fact for {fact.lcsc} names pin {token}, which "
+                    "this part's symbol does not have. The rule was not checked: "
+                    f"{cite}"
+                ),
+            )
+            for token in missing
+        ]
+        other = None
+        if rule.to:
+            to_pins = circuit.pins_named(ref, rule.to)
+            to_nets = {circuit.net_of[(ref, p)] for p in to_pins}
+            if len(to_nets) != 1:
+                what = "no pin" if not to_pins else f"pins on {len(to_nets)} nets"
+                out.append(
+                    Finding(
+                        key=f"{ref}:{rule.to}:pin",
+                        detail=(
+                            f"{ref}: the fact for {fact.lcsc} measures to pin "
+                            f"{rule.to}, and this part has {what} of that name. "
+                            f"The rule was not checked: {cite}"
+                        ),
+                    )
+                )
+                return out
+            (other,) = to_nets
+
+        for pin in pins:
+            net = circuit.net_of[(ref, pin)]
+            name = f"{ref} pin {pin}"
+            if rule.kind == "connected":
+                if circuit.floating(ref, pin):
+                    out.append(
+                        Finding(
+                            key=f"{ref}:{pin}:connected",
+                            detail=f"{name} is not connected to anything: {cite}",
+                        )
+                    )
+            elif rule.kind == "tied":
+                if net != other:
+                    out.append(
+                        Finding(
+                            key=f"{ref}:{pin}:tied",
+                            detail=(
+                                f"{name} is on {net}, not on {other} with pin "
+                                f"{rule.to}: {cite}"
+                            ),
+                        )
+                    )
+            elif rule.kind == "pull":
+                if net == other or not circuit.resistors.get(frozenset((net, other))):
+                    out.append(
+                        Finding(
+                            key=f"{ref}:{pin}:pull",
+                            detail=(
+                                f"{name} ({net}) has no resistor to {other}, "
+                                f"the net of pin {rule.to}: {cite}"
+                            ),
+                        )
+                    )
+            elif net == other:
+                out.append(
+                    Finding(
+                        key=f"{ref}:{pin}:cap",
+                        detail=(
+                            f"{name} is on {net}, the same net as pin {rule.to}, "
+                            f"so no capacitor can sit between them: {cite}"
+                        ),
+                    )
+                )
+            else:
+                wanted_caps.setdefault(frozenset((net, other)), []).append(
+                    (rule.min_uf, ref, pin, rule, fact)
+                )
+        return out
+
+    def _capacitors(self, wanted_caps, circuit) -> list[Finding]:
+        """Each rule that asks for a capacitor between two nets needs one of
+        its own, large enough. The largest request takes the largest
+        capacitor, and so on down: if that leaves a request without one, no
+        other sharing-out would have served it."""
+        out = []
+        for pair, wanted in sorted(wanted_caps.items(), key=lambda kv: sorted(kv[0])):
+            fitted = circuit.caps.get(pair, [])
+            unread = [ref for ref, uf in fitted if uf is None]
+            have = sorted((uf for _, uf in fitted if uf is not None), reverse=True)
+            a, b = sorted(pair)
+            wanted = sorted(wanted, key=lambda w: (-w[0], w[1], w[2]))
+            for i, (min_uf, ref, pin, rule, fact) in enumerate(wanted):
+                if i < len(have) and have[i] >= min_uf * _SLACK:
+                    continue
+                there = (
+                    f"{len(have)} capacitor(s) between {a} and {b} "
+                    f"({', '.join(f'{v:g} uF' for v in have) or 'none'})"
+                )
+                if unread:
+                    there += f"; could not read a capacitance from {', '.join(unread)}"
+                out.append(
+                    Finding(
+                        key=f"{ref}:{pin}:cap",
+                        detail=(
+                            f"{ref} pin {pin} needs a capacitor of its own, at "
+                            f"least {min_uf:g} uF, to the net of pin {rule.to}. "
+                            f"{len(wanted)} such request(s) here and {there}: "
+                            f"{rule.why} ({fact.source})"
+                        ),
+                    )
+                )
+        return out

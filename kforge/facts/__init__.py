@@ -1,0 +1,660 @@
+"""Facts store: provenance-carrying, measured facts about specific parts.
+
+No fact is ever keyed on package name. Two parts in the exact same physical
+package can require a ninety-degree different pick-and-place rotation -
+proven empirically by C205990 (a T45 board's TPS22810, SOT-23-6, measures
+270 degrees) versus C58756 (an L45 board's TPS61165, also SOT-23-6, measures
+180 degrees). A table keyed on package name cannot be right about both.
+
+Beyond that, each kind of fact is keyed by whatever its provenance actually
+identifies, decided 2026-08-19 rather than defaulting
+to one key for everything:
+
+  * ROTATIONS key on LCSC part number, because that is what they are about.
+    A rotation fact measures how the part is drawn in EasyEDA's library
+    against KiCad's footprint, for JLCPCB's CPL convention - read C205990's
+    own note ("EasyEDA draws the SOT-23-6 rows horizontal, so this is NOT
+    KiBot's 180"). That is a fact about a distributor's part model, not about
+    the manufacturer's component, and MPN would be the wrong identity for it.
+  * LANDS key on manufacturer part number, because a land pattern is measured
+    from the manufacturer's datasheet. The same component bought through any
+    distributor has the same pads.
+
+The practical consequence, worth knowing before assuming otherwise: a board
+that carries no MPN on its parts cannot be land-checked at all. That is not
+hypothetical - T45 carries LCSC numbers on 89 of 100 parts and MPN on zero of
+them, while L45 and the ICARUS coupon carry both on nearly everything.
+
+Every fact records HOW it was measured and WHEN it was verified. An
+unprovenanced fact is exactly the kind of silently-trusted, quietly-wrong
+data this store exists to prevent, so a rotation fact missing its
+provenance fields raises at load time rather than being accepted.
+
+Zero runtime dependencies: stdlib `tomllib` to read, `importlib.resources`
+to locate the package data.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import datetime
+import importlib.resources
+import re
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+from kforge import ForgeError
+from kforge.config import CONFIG, FACTS_DIR, repo_path
+from kforge.model import Design, lcsc_number, library_basename, same_land
+from kforge.toml_write import toml_escape
+
+_ROTATION_PROVENANCE_FIELDS = ("measured_by", "residual_mm", "verified_on")
+
+
+@dataclass(frozen=True)
+class RotationFact:
+    lcsc: str
+    rotation: int
+    measured_by: str
+    residual_mm: float
+    verified_on: str
+    footprint: str = ""  # which land the residual was measured against - see
+    # Not part of the key: an LCSC keeps one rotation
+    # regardless of which land it sits on, but residual_mm is meaningless
+    # without knowing which footprint produced it.
+    note: str = ""
+    contradicts: str = ""
+    imported_from: str = ""
+    # Where EasyEDA's footprint origin sits in this fact's footprint, Y-up
+    # mm (kforge.model.rotation_match.origin_offset): the CPL names it.
+    origin_dx_mm: float | None = None
+    origin_dy_mm: float | None = None
+
+
+@dataclass(frozen=True)
+class LandFact:
+    mpn: str
+    footprint: str  # library basename: which land this was measured for
+    pad_count: int
+    pads: tuple[tuple[float, float, float, float], ...]  # (x, y, sx, sy) sorted
+    source: str
+    verified_on: str
+
+
+def _root():
+    """The facts package root. A monkeypatchable seam for tests."""
+    return importlib.resources.files("kforge.facts")
+
+
+OVERLAY_DIR = FACTS_DIR
+
+
+def overlay_root(repo: Path | None):
+    """A board repo's own facts directory, or None when it has none.
+
+    The shipped store is what kforge knows; the overlay is what this board's
+    owner measured. Without it, a repo with a part kforge has never seen cannot
+    record its rotation or land without editing kforge itself - which is
+    exactly what ICARUS had to work around on 2026-08-20, copying the whole
+    repo into a scratchpad to test one land fact.
+    """
+    if repo is None:
+        return None
+    d = repo_path(repo, OVERLAY_DIR)
+    return d if d.is_dir() else None
+
+
+@dataclass(frozen=True)
+class FactConflict:
+    """A repo-local fact that has a shipped counterpart.
+
+    Local wins - a measurement made against the board in hand is the more
+    specific evidence - but never silently: shadowing a shipped fact without
+    saying so is how a bad local measurement survives. `redundant` marks the
+    other case, where the local fact agrees and should be promoted upstream
+    rather than duplicated in every repo forever.
+    """
+
+    kind: str  # "rotation" | "land"
+    key: str
+    detail: str
+    redundant: bool
+
+
+def load_rotations(repo: Path | None = None) -> dict[str, RotationFact]:
+    """Every rotation fact kforge ships, overlaid with the repo's own.
+
+    A repo-local fact wins over the shipped one of the same key. Ask
+    fact_conflicts() for the ones that did, so a gate can report them: the
+    gate is where a shadowed fact has to surface, not a log line nobody
+    answers for.
+
+    Raises ForgeError, naming the file, if any entry is missing a
+    provenance field (measured_by, residual_mm, verified_on) - local facts
+    included, since making the overlay the unprovenanced path would defeat
+    the store's whole discipline.
+    """
+    merged = _rotations_from(_root() / "rotations")
+    overlay = overlay_root(repo)
+    if overlay is not None:
+        merged.update(_rotations_from(overlay / "rotations"))
+    return merged
+
+
+def _rotations_from(rotations_dir) -> dict[str, RotationFact]:
+    facts: dict[str, RotationFact] = {}
+    if not rotations_dir.is_dir():
+        return facts
+    for entry in sorted(rotations_dir.iterdir(), key=lambda p: p.name):
+        if not entry.name.endswith(".toml") or entry.name == "nonpolar.toml":
+            continue
+        data = tomllib.loads(entry.read_text())
+        for name in _ROTATION_PROVENANCE_FIELDS:
+            if name not in data:
+                raise ForgeError(
+                    f"{entry.name}: fact missing provenance field {name!r}"
+                )
+        lcsc = data.get("lcsc", entry.name.removesuffix(".toml"))
+        facts[lcsc] = RotationFact(
+            lcsc=lcsc,
+            rotation=data["rotation"],
+            measured_by=data["measured_by"],
+            residual_mm=data["residual_mm"],
+            verified_on=str(data["verified_on"]),
+            footprint=data.get("footprint", ""),
+            note=data.get("note", ""),
+            contradicts=data.get("contradicts", ""),
+            imported_from=data.get("imported_from", ""),
+            origin_dx_mm=data.get("origin_dx_mm"),
+            origin_dy_mm=data.get("origin_dy_mm"),
+        )
+    return facts
+
+
+def load_nonpolar_prefixes() -> tuple[str, ...]:
+    """Footprint prefixes that are two-terminal and non-polar, where
+    rotation cannot be wrong. Listed, not inferred, so a polarised part in
+    a similar-looking package fails FAB-ROT instead of quietly passing."""
+    data = tomllib.loads((_root() / "rotations" / "nonpolar.toml").read_text())
+    return tuple(data["prefixes"])
+
+
+def rotation_coverage(
+    design: Design, repo: Path | None = None
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Placed, in-BOM parts on `design`, partitioned into refs with a
+    resolvable rotation (a measured fact, or a listed non-polar package)
+    and refs still missing one. FAB-ROT enforces this; `kforge facts
+    coverage` reports it - same tally, two different jobs."""
+    rotations = load_rotations(repo)
+    nonpolar_prefixes = load_nonpolar_prefixes()
+
+    covered, missing = [], []
+    for part in design.parts.values():
+        # A do-not-populate part is never placed, so it needs no rotation.
+        if not part.in_bom or part.dnp or not part.lands:
+            continue
+        if part.lcsc and part.lcsc in rotations:
+            covered.append(part.ref)
+            continue
+        if library_basename(part.footprint).startswith(nonpolar_prefixes):
+            covered.append(part.ref)
+            continue
+        missing.append(part.ref)
+    return tuple(sorted(covered)), tuple(sorted(missing))
+
+
+def load_lands(repo: Path | None = None) -> dict[tuple[str, str], LandFact]:
+    """Land-pattern facts, keyed by (MPN, footprint basename).
+
+    Starts empty: they accumulate as real datasheets get measured, never as
+    placeholders.
+
+    Keyed on the pair rather than the MPN alone because one part legitimately
+    appears on more than one land. The ICARUS coupon places the same LED on a
+    datasheet land 634 times and an IPC land 622 times - that IS the
+    experiment the board exists to run - and an MPN-only key made recording
+    either land condemn every placement of the other, 622 findings all
+    correct and all false. A hand-solder variant or a rework pad does the same
+    thing on an ordinary board. Two lands, two facts.
+    """
+    merged = _lands_from(_root() / "lands")
+    overlay = overlay_root(repo)
+    if overlay is not None:
+        merged.update(_lands_from(overlay / "lands"))
+    return merged
+
+
+def _lands_from(lands_dir) -> dict[tuple[str, str], LandFact]:
+    facts: dict[tuple[str, str], LandFact] = {}
+    if not lands_dir.is_dir():
+        return facts
+    for entry in sorted(lands_dir.iterdir(), key=lambda p: p.name):
+        if not entry.name.endswith(".toml"):
+            continue
+        data = tomllib.loads(entry.read_text())
+        pads = tuple(sorted(tuple(p) for p in data["pads"]))
+        mpn = data.get("mpn", entry.name.removesuffix(".toml"))
+        footprint = library_basename(data.get("footprint", ""))
+        facts[(mpn, footprint)] = LandFact(
+            mpn=mpn,
+            footprint=footprint,
+            pad_count=data.get("pad_count", len(pads)),
+            pads=pads,
+            source=data["source"],
+            verified_on=str(data["verified_on"]),
+        )
+    return facts
+
+
+def fact_conflicts(repo: Path | None) -> tuple[FactConflict, ...]:
+    """Every repo-local fact that has a shipped counterpart.
+
+    Two kinds, and both are worth surfacing. A local fact that DISAGREES has
+    shadowed a shipped one, and the gate that consumed it says so, so the
+    decision is visible and can be accepted with a reason like any other
+    finding. A local fact that AGREES is redundant - it should go upstream
+    rather than sit in one repo forever, which is how every repo ends up
+    keeping a private copy of the same global truth.
+    """
+    overlay = overlay_root(repo)
+    if overlay is None:
+        return ()
+
+    conflicts: list[FactConflict] = []
+    shipped_rot = _rotations_from(_root() / "rotations")
+    for lcsc, local in sorted(_rotations_from(overlay / "rotations").items()):
+        shipped = shipped_rot.get(lcsc)
+        if shipped is None:
+            continue
+        same_angle = shipped.rotation == local.rotation
+        # A rotation holds on any land; where EasyEDA's origin sits holds
+        # only on the land it was measured on. So the same angle recorded
+        # for another land is its own fact, which the placement file needs:
+        # neither a copy of the shipped one nor a quarrel with it.
+        other_land = bool(
+            local.footprint
+            and shipped.footprint
+            and not same_land(local.footprint, shipped.footprint)
+        )
+        if same_angle and other_land:
+            continue
+        local_origin = (local.origin_dx_mm, local.origin_dy_mm)
+        shipped_origin = (shipped.origin_dx_mm, shipped.origin_dy_mm)
+        same_origin = local_origin == shipped_origin or local_origin == (None, None)
+        if same_angle and same_origin:
+            detail = (
+                f"{lcsc}: this repo's rotation fact agrees with the one "
+                f"kforge ships ({shipped.rotation} degrees) - promote it "
+                "upstream instead of keeping a private copy"
+            )
+        elif same_angle:
+            detail = (
+                f"{lcsc}: this repo and kforge agree on {shipped.rotation} "
+                f"degrees but not on the footprint origin: {local_origin} "
+                f"here, {shipped_origin} shipped. The local measurement is "
+                "being used"
+            )
+        else:
+            detail = (
+                f"{lcsc}: this repo measured {local.rotation} degrees "
+                f"({local.measured_by}), kforge ships "
+                f"{shipped.rotation} ({shipped.measured_by}). The "
+                "local measurement is being used"
+            )
+        conflicts.append(
+            FactConflict(
+                kind="rotation",
+                key=lcsc,
+                redundant=same_angle and same_origin,
+                detail=detail,
+            )
+        )
+
+    shipped_lands = _lands_from(_root() / "lands")
+    for key, local in sorted(_lands_from(overlay / "lands").items()):
+        shipped = shipped_lands.get(key)
+        if shipped is None:
+            continue
+        same = shipped.pads == local.pads and shipped.pad_count == local.pad_count
+        mpn, footprint = key
+        conflicts.append(
+            FactConflict(
+                kind="land",
+                key=f"{mpn} on {footprint}",
+                redundant=same,
+                detail=(
+                    f"{mpn} on {footprint}: this repo's land fact agrees with "
+                    "the one kforge ships - promote it upstream instead of "
+                    "keeping a private copy"
+                    if same
+                    else (
+                        f"{mpn} on {footprint}: this repo measured a different "
+                        f"land ({local.source}) from the one kforge ships "
+                        f"({shipped.source}). The local measurement is "
+                        "being used"
+                    )
+                ),
+            )
+        )
+    return tuple(conflicts)
+
+
+def load_fab(name: str = "jlcpcb") -> dict:
+    """Fab-specific facts, including deliberately open questions (`status =
+    "open"`) that have not been resolved yet."""
+    f = _root() / "fab" / f"{name}.toml"
+    return tomllib.loads(f.read_text())
+
+
+def render_rotation_toml(fact: RotationFact) -> str:
+    lines = [
+        f'lcsc = "{toml_escape(fact.lcsc)}"',
+        f"rotation = {fact.rotation}",
+        f'measured_by = "{toml_escape(fact.measured_by)}"',
+        f"residual_mm = {fact.residual_mm}",
+    ]
+    if fact.footprint:
+        lines.append(f'footprint = "{toml_escape(fact.footprint)}"')
+    if fact.note:
+        lines.append(f'note = "{toml_escape(fact.note)}"')
+    if fact.contradicts:
+        lines.append(f'contradicts = "{toml_escape(fact.contradicts)}"')
+    lines.append(f'verified_on = "{fact.verified_on}"')
+    if fact.imported_from:
+        lines.append(f'imported_from = "{toml_escape(fact.imported_from)}"')
+    if fact.origin_dx_mm is not None and fact.origin_dy_mm is not None:
+        lines.append(f"origin_dx_mm = {round(fact.origin_dx_mm, 4)}")
+        lines.append(f"origin_dy_mm = {round(fact.origin_dy_mm, 4)}")
+    return "\n".join(lines) + "\n"
+
+
+def _write_root(repo: Path | None):
+    """Where a newly measured fact belongs: this repo's overlay when it has
+    one (or is a board repo that should), the shipped store otherwise.
+
+    Defaulting to the overlay inside a board repo is the whole ergonomic
+    point - writing upstream by default is what forced ICARUS into a
+    scratchpad copy of kforge to record one land."""
+    if repo is None:
+        return _root()
+    d = repo_path(repo, OVERLAY_DIR)
+    if d.is_dir() or repo_path(repo, CONFIG).is_file():
+        return d
+    return _root()
+
+
+def fact_dest(kind: str, filename: str, repo: Path | None) -> tuple[Path, bool]:
+    """(path a fact would be written to, whether that is a repo overlay).
+
+    Asks _write_root, the same function the writers use, so what kforge SAYS
+    it wrote can never drift from what it wrote. An earlier version of the
+    CLI message re-derived the destination with a different predicate and
+    printed a hardcoded relative path - which named no file the reader could
+    go and look at once kforge was installed rather than run from a checkout.
+    """
+    root = _write_root(repo)
+    return root / kind / filename, root != _root()
+
+
+def write_rotation_fact(
+    lcsc: str,
+    rotation: int,
+    measured_by: str,
+    residual_mm: float,
+    footprint: str = "",
+    note: str = "",
+    contradicts: str = "",
+    verified_on: str | None = None,
+    repo: Path | None = None,
+    origin: tuple[float, float] | None = None,
+) -> RotationFact:
+    """Write a rotation fact, dated today unless given.
+
+    Destination follows _write_root: a board repo's own kforge.facts/ overlay
+    when it has one, the shipped store otherwise. A fact measured against one
+    board belongs to that board's repo until someone decides it is general;
+    fact_conflicts() flags the ones that turn out to be.
+    """
+    # It becomes a file name. Checked here as well as where a board is read,
+    # since this is also reached straight from the command line.
+    if lcsc_number(lcsc, "rotation fact") is None:
+        raise ForgeError("a rotation fact needs an LCSC part number")
+    fact = RotationFact(
+        lcsc=lcsc,
+        rotation=rotation,
+        measured_by=measured_by,
+        residual_mm=residual_mm,
+        verified_on=verified_on
+        or datetime.datetime.now(tz=datetime.UTC).date().isoformat(),
+        footprint=footprint,
+        note=note,
+        contradicts=contradicts,
+        origin_dx_mm=origin[0] if origin else None,
+        origin_dy_mm=origin[1] if origin else None,
+    )
+    dest_dir = _write_root(repo) / "rotations"
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / f"{lcsc}.toml"
+    if not note and dest.exists():
+        # Recording again, say for a new land, must not lose what the note
+        # says about the part: it was dropped unless typed in again.
+        kept = tomllib.loads(dest.read_text()).get("note", "")
+        fact = dataclasses.replace(fact, note=str(kept))
+    dest.write_text(render_rotation_toml(fact))
+    return fact
+
+
+def render_land_toml(fact: LandFact) -> str:
+    pads = ", ".join("[" + ", ".join(str(v) for v in pad) + "]" for pad in fact.pads)
+    return (
+        f'mpn = "{toml_escape(fact.mpn)}"\n'
+        f'footprint = "{toml_escape(fact.footprint)}"\n'
+        f"pad_count = {fact.pad_count}\n"
+        f"pads = [{pads}]\n"
+        f'source = "{toml_escape(fact.source)}"\n'
+        f'verified_on = "{fact.verified_on}"\n'
+    )
+
+
+def land_fact_filename(mpn: str, footprint: str) -> str:
+    """A filename for an MPN. Manufacturer part numbers are free-form strings,
+    not tokens like LCSC codes: they carry slashes, spaces and plus signs that
+    a path cannot. The file body keeps the MPN verbatim and load_lands reads it
+    from there, so this only has to be stable and unambiguous, not reversible."""
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", f"{mpn}__{library_basename(footprint)}")
+    return f"{safe}.toml"
+
+
+def write_land_fact(
+    mpn: str,
+    footprint: str,
+    pads: tuple[tuple[float, float, float, float], ...],
+    source: str,
+    pad_count: int | None = None,
+    verified_on: str | None = None,
+    repo: Path | None = None,
+) -> LandFact:
+    """Write kforge/facts/lands/<mpn>.toml, dated today unless given.
+
+    Symmetric to write_rotation_fact - facts live in kforge and travel by
+    commit. Used by `kforge facts add-land`.
+    """
+    sorted_pads = tuple(sorted(pads))
+    fact = LandFact(
+        mpn=mpn,
+        footprint=library_basename(footprint),
+        pad_count=pad_count if pad_count is not None else len(sorted_pads),
+        pads=sorted_pads,
+        source=source,
+        verified_on=verified_on
+        or datetime.datetime.now(tz=datetime.UTC).date().isoformat(),
+    )
+    dest_dir = _write_root(repo) / "lands"
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / land_fact_filename(mpn, footprint)
+    dest.write_text(render_land_toml(fact))
+    return fact
+
+
+_FAB_PROVENANCE_FIELDS = ("name", "source", "verified_on")
+
+
+@dataclass(frozen=True)
+class CopperClass:
+    """One (copper weight, layer count) band of a fab house's process. Track
+    width and spacing are the two limits that move with copper weight at every
+    house checked so far, which is why they live here and the rest don't."""
+
+    max_oz: float
+    max_layers: int | None
+    limits: dict[str, float]
+
+
+@dataclass(frozen=True)
+class CostCliff:
+    """A published figure a board can be built past, at a price: the house
+    takes the order, and the quote jumps. FAB-DFM refuses a board over one
+    unless the finding is accepted with a reason, because the order page
+    shows the price only after the board is uploaded and the jump is easy to
+    pay without noticing. min_layers is the smallest copper layer count the
+    cliff applies to."""
+
+    key: str
+    min_drill_mm: float
+    min_layers: int
+    cost: str
+    source: str
+
+
+@dataclass(frozen=True)
+class FabProfile:
+    name: str
+    source: str
+    verified_on: str
+    process: str
+    limits: dict[str, float | list]
+    copper_classes: tuple[CopperClass, ...]
+    open_questions: tuple[str, ...]
+    # Published numbers that are NOT pass/fail thresholds - tolerances, cost
+    # cliffs, process caveats. Kept out of `limits` deliberately: everything in
+    # there is something a board can fail, and a tolerance is not.
+    process_notes: dict[str, str]
+    # A flexible process: FAB-FLEX checks what only a flex board needs.
+    flex: bool = False
+    # The house's HDI process (laser microvias, blind and buried vias), with
+    # its own source page, or None for a house that declares none. Its limits
+    # are only the ones that page publishes; FAB-DFM falls back to this
+    # profile's own for the rest.
+    hdi: FabProfile | None = None
+    cost_cliffs: tuple[CostCliff, ...] = ()
+    # Where the house buys parts for assembly: "lcsc" (by LCSC code, from
+    # LCSC's own stock) or "mpn" (by MPN, from global distributors).
+    parts_by: str = "lcsc"
+
+    def copper_class(self, oz: float, layers: int) -> CopperClass | None:
+        """The first class the board fits, or None. None means "this house's
+        published capability doesn't cover this board", which is a thing to
+        report, not to approximate to the nearest class."""
+        for c in self.copper_classes:
+            if oz <= c.max_oz and (c.max_layers is None or layers <= c.max_layers):
+                return c
+        return None
+
+
+def load_fab_profile(name: str) -> FabProfile:
+    """A fab house's published process capability, keyed by file name.
+
+    Every profile must carry its own provenance (name, source, verified_on) -
+    a capability number without a citation is a number nobody can argue with
+    when a board fails against it, and the same reasoning that makes rotation
+    facts refuse to load unprovenanced applies to a limit that can block a
+    fab order.
+
+    A top-level table with status = "open" is a question this project has
+    deliberately not answered - a vendor number that contradicts itself, or
+    one whose meaning doesn't map cleanly onto anything KiCad states. Those
+    are carried through as open_questions and never checked against.
+
+    An [hdi] table is the house's HDI process, a separate product with its
+    own page, so it carries its own source and verified_on and its own open
+    questions; it loads as a nested profile named "<house> HDI".
+    """
+    f = _root() / "fab" / f"{name}.toml"
+    if not f.is_file():
+        raise ForgeError(
+            f"unknown fab house {name!r}; kforge/facts/fab/ has no {name}.toml"
+        )
+    data = tomllib.loads(f.read_text())
+    for field_name in _FAB_PROVENANCE_FIELDS:
+        if field_name not in data:
+            raise ForgeError(f"{name}.toml: profile missing provenance {field_name!r}")
+    hdi = data.get("hdi")
+    if hdi is not None:
+        for field_name in _FAB_PROVENANCE_FIELDS[1:]:
+            if field_name not in hdi:
+                raise ForgeError(
+                    f"{name}.toml: [hdi] missing provenance {field_name!r}"
+                )
+        hdi = _fab_profile(hdi, f"{data['name']} HDI", "HDI")
+    return _fab_profile(data, data["name"], data.get("process", ""), hdi=hdi)
+
+
+def _fab_profile(
+    data: dict, name: str, process: str, hdi: FabProfile | None = None
+) -> FabProfile:
+    classes = tuple(
+        CopperClass(
+            max_oz=float(c["max_oz"]),
+            max_layers=c.get("max_layers"),
+            limits={k: v for k, v in c.items() if k not in ("max_oz", "max_layers")},
+        )
+        for c in data.get("copper_class", ())
+    )
+    open_questions = tuple(
+        sorted(
+            key
+            for key, val in data.items()
+            if isinstance(val, dict) and val.get("status") == "open"
+        )
+    )
+    return FabProfile(
+        name=name,
+        source=data["source"],
+        verified_on=data["verified_on"],
+        process=process,
+        limits=data.get("limits", {}),
+        copper_classes=classes,
+        open_questions=open_questions,
+        process_notes=dict(data.get("process_notes", {})),
+        flex=bool(data.get("flex", False)),
+        hdi=hdi,
+        parts_by=_parts_by(data, name),
+        cost_cliffs=tuple(
+            CostCliff(
+                key=c["key"],
+                min_drill_mm=float(c["min_drill_mm"]),
+                min_layers=int(c["min_layers"]),
+                cost=c["cost"],
+                source=c["source"],
+            )
+            for c in data.get("cost_cliff", ())
+        ),
+    )
+
+
+def _parts_by(data: dict, name: str) -> str:
+    by = data.get("parts_by", "lcsc")
+    if by not in ("lcsc", "mpn"):
+        raise ForgeError(f'{name}: parts_by must be "lcsc" or "mpn", not {by!r}')
+    return by
+
+
+def fab_houses() -> list[str]:
+    """Every fab profile shipped, by the name kforge.toml would name."""
+    return sorted(
+        f.name.removesuffix(".toml")
+        for f in (_root() / "fab").iterdir()
+        if f.name.endswith(".toml")
+    )

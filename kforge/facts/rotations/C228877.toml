@@ -1,0 +1,7 @@
+lcsc = "C228877"
+rotation = 0
+measured_by = "derive_cpl_rotations.py (IDEN45 scripts/kicad/)"
+residual_mm = 0.087
+note = "R_0805 4.02R; resid 0.087, margin 1.266"
+verified_on = "2026-08-14"
+imported_from = "IDEN45's rotation table"

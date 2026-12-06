@@ -1,0 +1,11 @@
+lcsc = "C2856797"
+rotation = 0
+measured_by = "kforge facts verify-rotation"
+residual_mm = 0.0
+note = "J3 TE 1734839-8 8P 0.5mm FPC connector; resid 0.000, margin 1.414"
+verified_on = "2026-10-04"
+# 2026-10-04: rotation re-verified with kforge facts verify-rotation, which
+# also measured where EasyEDA's origin sits in this footprint.
+footprint = "Connector_FFC-FPC:TE_0-1734839-8_1x08-1MP_P0.5mm_Horizontal"
+origin_dx_mm = 0
+origin_dy_mm = 0.062

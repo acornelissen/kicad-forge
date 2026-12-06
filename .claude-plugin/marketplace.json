@@ -1,0 +1,17 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "kicad-forge",
+  "description": "kicad-forge's Claude Code plugin: the kforge skill for taking KiCad boards from idea to fab.",
+  "owner": {
+    "name": "Albert Cornelissen"
+  },
+  "plugins": [
+    {
+      "name": "kicad-forge",
+      "description": "The kforge skill: the pipeline from idea to fab, every command, and field notes from real boards. Needs the kforge CLI; see the README to install it.",
+      "source": "./",
+      "category": "development",
+      "homepage": "https://github.com/acornelissen/kicad-forge"
+    }
+  ]
+}

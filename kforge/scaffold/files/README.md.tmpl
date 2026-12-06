@@ -1,0 +1,23 @@
+# __NAME__
+
+A KiCad board built with [kicad-forge](https://github.com/acornelissen/kicad-forge).
+
+```sh
+mise install          # Python, uv and Java
+mise run setup        # Freerouting, then kforge doctor
+kforge next           # where the board is, and what comes next
+```
+
+The steps, in order. Each gate must print SHIPPABLE before the next step:
+
+| Step | Command |
+| --- | --- |
+| Say what it must do | `decisions.md`, then `kforge decisions lint decisions.md` |
+| Say what connects to what | `golden.yaml`, from the datasheets |
+| Write the circuit | edit `circuits/board.py` (SKiDL) |
+| Draw the schematic | `mise run capture`, then `kforge gate --stage sch` |
+| Build the board | `mise run board` (needs `outline.dxf` and `place.toml`) |
+| Route it | `mise run route`, then `kforge gate --stage layout` |
+| Fab package | `mise run fab`, which ends in the fab gate |
+
+What the board is for and every decision made is in `decisions.md`.

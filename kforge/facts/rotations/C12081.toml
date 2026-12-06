@@ -1,0 +1,12 @@
+lcsc = "C12081"
+rotation = 270
+measured_by = "derive_cpl_rotations.py (IDEN45 scripts/kicad/)"
+residual_mm = 0.08
+note = "U5 ADM2587E SOIC-20W; resid 0.080, margin 8.211"
+verified_on = "2026-10-04"
+imported_from = "IDEN45's rotation table"
+# 2026-10-04: rotation re-verified with kforge facts verify-rotation, which
+# also measured where EasyEDA's origin sits in this footprint.
+footprint = "Package_SO:SOIC-20W_7.5x12.8mm_P1.27mm"
+origin_dx_mm = 0
+origin_dy_mm = 0

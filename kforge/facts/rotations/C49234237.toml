@@ -1,0 +1,12 @@
+lcsc = "C49234237"
+rotation = 180
+measured_by = "derive_cpl_rotations.py (IDEN45 scripts/kicad/)"
+residual_mm = 0.005
+note = "SW3/SW4 Cherry MX; resid 0.005, margin 4.827"
+verified_on = "2026-10-04"
+imported_from = "IDEN45's rotation table"
+# 2026-10-04: rotation re-verified with kforge facts verify-rotation, which
+# also measured where EasyEDA's origin sits in this footprint.
+footprint = "Button_Switch_Keyboard:SW_Cherry_MX_1.00u_PCB"
+origin_dx_mm = -3.175
+origin_dy_mm = -1.27

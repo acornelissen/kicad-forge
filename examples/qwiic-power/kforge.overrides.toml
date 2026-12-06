@@ -1,0 +1,8 @@
+# Recorded gate overrides. Never silenced, always dated.
+
+[[override]]
+gate = "PCB-SILK"
+key = "silk_edge_clearance:J1:8a23cd86"
+board = "."
+because = "the USB-C receptacle overhangs the left edge by design, so its drawn outline is cut off there; nothing is printed off the board"
+date = "2026-12-06"

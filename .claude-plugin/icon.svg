@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- kicad-forge plugin icon: an F routed as copper on solder mask, with
+       a 45 degree bend and a pad at each end. Source for icon.png;
+       regenerate with scripts/render_icon.py. -->
+  <rect width="1024" height="1024" rx="224" fill="#17583a"/>
+
+  <!-- background routing, kept faint so the mark reads at 32 px -->
+  <g fill="none" stroke="#2b7a53" stroke-width="28" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="560,860 700,860 780,780 928,780"/>
+    <polyline points="928,400 840,400 800,440"/>
+    <polyline points="96,600 160,600 210,650"/>
+    <polyline points="928,160 820,160"/>
+  </g>
+  <g fill="#2b7a53">
+    <circle cx="560" cy="860" r="36"/>
+    <circle cx="800" cy="440" r="36"/>
+    <circle cx="210" cy="650" r="36"/>
+    <circle cx="820" cy="160" r="36"/>
+  </g>
+  <g fill="#17583a">
+    <circle cx="560" cy="860" r="14"/>
+    <circle cx="800" cy="440" r="14"/>
+    <circle cx="210" cy="650" r="14"/>
+    <circle cx="820" cy="160" r="14"/>
+  </g>
+
+  <!-- the F: stem and top bar as one trace with a 45 degree bend, the
+       middle bar teed off the stem, a pad at each end -->
+  <g fill="none" stroke="#e2a054" stroke-width="84" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="342,800 342,330 432,240 682,240"/>
+    <polyline points="342,520 602,520"/>
+  </g>
+  <g fill="#e2a054">
+    <circle cx="342" cy="800" r="80"/>
+    <circle cx="682" cy="240" r="80"/>
+    <circle cx="602" cy="520" r="80"/>
+  </g>
+  <g fill="#17583a">
+    <circle cx="342" cy="800" r="32"/>
+    <circle cx="682" cy="240" r="32"/>
+    <circle cx="602" cy="520" r="32"/>
+  </g>
+</svg>

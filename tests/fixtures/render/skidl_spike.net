@@ -1,0 +1,1062 @@
+(export 
+  (version "D")
+  (design
+    (source "circuit.py")
+    (date "09/24/2026 09:59 PM")
+    (tool "SKiDL (2.3.0)")
+    (sheet
+      (number 1)
+      (name "/epd_panel1/")
+      (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/")
+      (title_block
+        (title)
+        (company)
+        (rev)
+        (date)
+        (source "circuit.py")
+        (comment
+          (number "1")
+          (value ""))
+        (comment
+          (number "2")
+          (value ""))
+        (comment
+          (number "3")
+          (value ""))
+        (comment
+          (number "4")
+          (value ""))
+        (comment
+          (number "5")
+          (value ""))
+        (comment
+          (number "6")
+          (value ""))
+        (comment
+          (number "7")
+          (value ""))
+        (comment
+          (number "8")
+          (value ""))
+        (comment
+          (number "9")
+          (value ""))))
+    (sheet
+      (number 2)
+      (name "/")
+      (tstamps "/")
+      (title_block
+        (title)
+        (company)
+        (rev)
+        (date)
+        (source "circuit.py")
+        (comment
+          (number "1")
+          (value ""))
+        (comment
+          (number "2")
+          (value ""))
+        (comment
+          (number "3")
+          (value ""))
+        (comment
+          (number "4")
+          (value ""))
+        (comment
+          (number "5")
+          (value ""))
+        (comment
+          (number "6")
+          (value ""))
+        (comment
+          (number "7")
+          (value ""))
+        (comment
+          (number "8")
+          (value ""))
+        (comment
+          (number "9")
+          (value "")))))
+  (components
+    (comp
+      (ref "C101")
+      (value "4.7uF 50V")
+      (description "Unpolarized capacitor")
+      (footprint "")
+      (fields
+        (field
+          (name "Description") "Unpolarized capacitor")
+        (field
+          (name "Footprint"))
+        (field
+          (name "Datasheet"))
+        (field
+          (name "SKiDL Tag") "Uu8h6hcXQD")
+        (field
+          (name "SKiDL Line") "circuit.py:46"))
+      (libsource
+        (lib "Device")
+        (part "C"))
+      (sheetpath
+        (names "/epd_panel1/")
+        (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/"))
+      (component_classes)
+      (tstamps "be8ab9c3-8728-516d-9769-aaddc5981dd3"))
+    (comp
+      (ref "C102")
+      (value "4.7uF 50V")
+      (description "Unpolarized capacitor")
+      (footprint "")
+      (fields
+        (field
+          (name "Description") "Unpolarized capacitor")
+        (field
+          (name "Footprint"))
+        (field
+          (name "Datasheet"))
+        (field
+          (name "SKiDL Tag") "Rwm97xN_lV")
+        (field
+          (name "SKiDL Line") "circuit.py:46"))
+      (libsource
+        (lib "Device")
+        (part "C"))
+      (sheetpath
+        (names "/epd_panel1/")
+        (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/"))
+      (component_classes)
+      (tstamps "227d719d-aab8-5dc8-9e33-f7d203ddea4c"))
+    (comp
+      (ref "C103")
+      (value "4.7uF 50V")
+      (description "Unpolarized capacitor")
+      (footprint "")
+      (fields
+        (field
+          (name "Description") "Unpolarized capacitor")
+        (field
+          (name "Footprint"))
+        (field
+          (name "Datasheet"))
+        (field
+          (name "SKiDL Tag") "I2t6yw4FlA")
+        (field
+          (name "SKiDL Line") "circuit.py:46"))
+      (libsource
+        (lib "Device")
+        (part "C"))
+      (sheetpath
+        (names "/epd_panel1/")
+        (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/"))
+      (component_classes)
+      (tstamps "a9d50467-4f96-539d-9ac5-d565aff6586f"))
+    (comp
+      (ref "C104")
+      (value "4.7uF 50V")
+      (description "Unpolarized capacitor")
+      (footprint "")
+      (fields
+        (field
+          (name "Description") "Unpolarized capacitor")
+        (field
+          (name "Footprint"))
+        (field
+          (name "Datasheet"))
+        (field
+          (name "SKiDL Tag") "jzGXeVvW7Q")
+        (field
+          (name "SKiDL Line") "circuit.py:46"))
+      (libsource
+        (lib "Device")
+        (part "C"))
+      (sheetpath
+        (names "/epd_panel1/")
+        (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/"))
+      (component_classes)
+      (tstamps "87342266-6ff8-50be-9896-15d51422ad61"))
+    (comp
+      (ref "C105")
+      (value "4.7uF 50V")
+      (description "Unpolarized capacitor")
+      (footprint "")
+      (fields
+        (field
+          (name "Description") "Unpolarized capacitor")
+        (field
+          (name "Footprint"))
+        (field
+          (name "Datasheet"))
+        (field
+          (name "SKiDL Tag") "rHNVKgQK2J")
+        (field
+          (name "SKiDL Line") "circuit.py:46"))
+      (libsource
+        (lib "Device")
+        (part "C"))
+      (sheetpath
+        (names "/epd_panel1/")
+        (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/"))
+      (component_classes)
+      (tstamps "4eaa4920-1438-59d5-9695-dda2b52fab39"))
+    (comp
+      (ref "C106")
+      (value "4.7uF 50V")
+      (description "Unpolarized capacitor")
+      (footprint "")
+      (fields
+        (field
+          (name "Description") "Unpolarized capacitor")
+        (field
+          (name "Footprint"))
+        (field
+          (name "Datasheet"))
+        (field
+          (name "SKiDL Tag") "qIA5rBvyNl")
+        (field
+          (name "SKiDL Line") "circuit.py:46"))
+      (libsource
+        (lib "Device")
+        (part "C"))
+      (sheetpath
+        (names "/epd_panel1/")
+        (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/"))
+      (component_classes)
+      (tstamps "c2cabe10-9fc8-5407-a04f-dad3da8be78b"))
+    (comp
+      (ref "C107")
+      (value "1uF")
+      (description "Unpolarized capacitor")
+      (footprint "")
+      (fields
+        (field
+          (name "Description") "Unpolarized capacitor")
+        (field
+          (name "Footprint"))
+        (field
+          (name "Datasheet"))
+        (field
+          (name "SKiDL Tag") "GoqRE10cxB")
+        (field
+          (name "SKiDL Line") "circuit.py:46"))
+      (libsource
+        (lib "Device")
+        (part "C"))
+      (sheetpath
+        (names "/epd_panel1/")
+        (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/"))
+      (component_classes)
+      (tstamps "935c8add-0aca-5038-976a-e9c48f9d5e9d"))
+    (comp
+      (ref "C108")
+      (value "1uF")
+      (description "Unpolarized capacitor")
+      (footprint "")
+      (fields
+        (field
+          (name "Description") "Unpolarized capacitor")
+        (field
+          (name "Footprint"))
+        (field
+          (name "Datasheet"))
+        (field
+          (name "SKiDL Tag") "zbRgE37NkD")
+        (field
+          (name "SKiDL Line") "circuit.py:46"))
+      (libsource
+        (lib "Device")
+        (part "C"))
+      (sheetpath
+        (names "/epd_panel1/")
+        (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/"))
+      (component_classes)
+      (tstamps "fffc7fee-821e-5352-b345-21d50aa684d5"))
+    (comp
+      (ref "C109")
+      (value "1uF")
+      (description "Unpolarized capacitor")
+      (footprint "")
+      (fields
+        (field
+          (name "Description") "Unpolarized capacitor")
+        (field
+          (name "Footprint"))
+        (field
+          (name "Datasheet"))
+        (field
+          (name "SKiDL Tag") "YEaOv7W8Ja")
+        (field
+          (name "SKiDL Line") "circuit.py:46"))
+      (libsource
+        (lib "Device")
+        (part "C"))
+      (sheetpath
+        (names "/epd_panel1/")
+        (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/"))
+      (component_classes)
+      (tstamps "292ba0d0-cea7-55cf-a525-a1f818461e29"))
+    (comp
+      (ref "C110")
+      (value "10uF")
+      (description "Unpolarized capacitor")
+      (footprint "")
+      (fields
+        (field
+          (name "Description") "Unpolarized capacitor")
+        (field
+          (name "Footprint"))
+        (field
+          (name "Datasheet"))
+        (field
+          (name "SKiDL Tag") "PrbIXudykH")
+        (field
+          (name "SKiDL Line") "circuit.py:46"))
+      (libsource
+        (lib "Device")
+        (part "C"))
+      (sheetpath
+        (names "/epd_panel1/")
+        (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/"))
+      (component_classes)
+      (tstamps "8183a0c2-9bde-541a-a600-2b06eaa03a0e"))
+    (comp
+      (ref "C111")
+      (value "100nF")
+      (description "Unpolarized capacitor")
+      (footprint "")
+      (fields
+        (field
+          (name "Description") "Unpolarized capacitor")
+        (field
+          (name "Footprint"))
+        (field
+          (name "Datasheet"))
+        (field
+          (name "SKiDL Tag") "xtT6TMexv3")
+        (field
+          (name "SKiDL Line") "circuit.py:46"))
+      (libsource
+        (lib "Device")
+        (part "C"))
+      (sheetpath
+        (names "/epd_panel1/")
+        (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/"))
+      (component_classes)
+      (tstamps "b69362da-fb96-527f-afe3-fa03dd3e4e9f"))
+    (comp
+      (ref "C112")
+      (value "4.7uF 50V")
+      (description "Unpolarized capacitor")
+      (footprint "")
+      (fields
+        (field
+          (name "Description") "Unpolarized capacitor")
+        (field
+          (name "Footprint"))
+        (field
+          (name "Datasheet"))
+        (field
+          (name "SKiDL Tag") "mHNl312h3M")
+        (field
+          (name "SKiDL Line") "circuit.py:48"))
+      (libsource
+        (lib "Device")
+        (part "C"))
+      (sheetpath
+        (names "/epd_panel1/")
+        (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/"))
+      (component_classes)
+      (tstamps "6d33c87b-461d-50e9-96eb-7baadb50eba8"))
+    (comp
+      (ref "D1")
+      (value "MBR0530")
+      (description "30V 0.5A Schottky Power Rectifier Diode, SOD-123")
+      (footprint "Diode_THT:D_DO-35_SOD27_P7.62mm_Horizontal")
+      (fields
+        (field
+          (name "Description") "30V 0.5A Schottky Power Rectifier Diode, SOD-123")
+        (field
+          (name "Footprint") "Diode_THT:D_DO-35_SOD27_P7.62mm_Horizontal")
+        (field
+          (name "Datasheet") "http://www.mccsemi.com/up_pdf/MBR0520~MBR0580(SOD123).pdf")
+        (field
+          (name "SKiDL Tag") "eBlK06u_eA")
+        (field
+          (name "SKiDL Line") "circuit.py:29"))
+      (libsource
+        (lib "Diode")
+        (part "MBR0530"))
+      (sheetpath
+        (names "/epd_panel1/")
+        (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/"))
+      (component_classes)
+      (tstamps "b9d2315a-c4a3-5e92-bd79-29935c9ce35c"))
+    (comp
+      (ref "D2")
+      (value "MBR0530")
+      (description "30V 0.5A Schottky Power Rectifier Diode, SOD-123")
+      (footprint "Diode_THT:D_DO-35_SOD27_P7.62mm_Horizontal")
+      (fields
+        (field
+          (name "Description") "30V 0.5A Schottky Power Rectifier Diode, SOD-123")
+        (field
+          (name "Footprint") "Diode_THT:D_DO-35_SOD27_P7.62mm_Horizontal")
+        (field
+          (name "Datasheet") "http://www.mccsemi.com/up_pdf/MBR0520~MBR0580(SOD123).pdf")
+        (field
+          (name "SKiDL Tag") "drE1hKor27")
+        (field
+          (name "SKiDL Line") "circuit.py:29"))
+      (libsource
+        (lib "Diode")
+        (part "MBR0530"))
+      (sheetpath
+        (names "/epd_panel1/")
+        (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/"))
+      (component_classes)
+      (tstamps "fe0aa7ec-0cb9-5d89-933b-7e908c2c81c5"))
+    (comp
+      (ref "D3")
+      (value "MBR0530")
+      (description "30V 0.5A Schottky Power Rectifier Diode, SOD-123")
+      (footprint "Diode_THT:D_DO-35_SOD27_P7.62mm_Horizontal")
+      (fields
+        (field
+          (name "Description") "30V 0.5A Schottky Power Rectifier Diode, SOD-123")
+        (field
+          (name "Footprint") "Diode_THT:D_DO-35_SOD27_P7.62mm_Horizontal")
+        (field
+          (name "Datasheet") "http://www.mccsemi.com/up_pdf/MBR0520~MBR0580(SOD123).pdf")
+        (field
+          (name "SKiDL Tag") "Jh8qnUQNI0")
+        (field
+          (name "SKiDL Line") "circuit.py:29"))
+      (libsource
+        (lib "Diode")
+        (part "MBR0530"))
+      (sheetpath
+        (names "/epd_panel1/")
+        (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/"))
+      (component_classes)
+      (tstamps "d5c75ff0-beff-52e5-bfe4-dc9123426a9e"))
+    (comp
+      (ref "FB1")
+      (value "220R@100MHz")
+      (description "Ferrite bead, small symbol")
+      (footprint "")
+      (fields
+        (field
+          (name "Description") "Ferrite bead, small symbol")
+        (field
+          (name "Footprint"))
+        (field
+          (name "Datasheet"))
+        (field
+          (name "SKiDL Tag") "C1o2OqaF3Q")
+        (field
+          (name "SKiDL Line") "circuit.py:59"))
+      (libsource
+        (lib "Device")
+        (part "FerriteBead_Small"))
+      (sheetpath
+        (names "/")
+        (tstamps "/"))
+      (component_classes)
+      (tstamps "412f7e1a-9f1c-5763-b5c8-8c6955cb30fb"))
+    (comp
+      (ref "J3")
+      (value "FH34SRJ-24S-0.5SH(50)")
+      (description "Generic connector, single row, 01x24, script generated (kicad-library-utils/schlib/autogen/connector/)")
+      (footprint "")
+      (fields
+        (field
+          (name "Description") "Generic connector, single row, 01x24, script generated (kicad-library-utils/schlib/autogen/connector/)")
+        (field
+          (name "Footprint"))
+        (field
+          (name "Datasheet"))
+        (field
+          (name "SKiDL Tag") "dnusXAL_6o")
+        (field
+          (name "SKiDL Line") "circuit.py:15"))
+      (libsource
+        (lib "Connector_Generic")
+        (part "Conn_01x24"))
+      (sheetpath
+        (names "/epd_panel1/")
+        (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/"))
+      (component_classes)
+      (tstamps "7dc763d0-97a1-583b-b22f-ead4e3080e59"))
+    (comp
+      (ref "L1")
+      (value "47uH")
+      (description "Inductor")
+      (footprint "")
+      (fields
+        (field
+          (name "Description") "Inductor")
+        (field
+          (name "Footprint"))
+        (field
+          (name "Datasheet"))
+        (field
+          (name "SKiDL Tag") "OMGrYAVuGN")
+        (field
+          (name "SKiDL Line") "circuit.py:27"))
+      (libsource
+        (lib "Device")
+        (part "L"))
+      (sheetpath
+        (names "/epd_panel1/")
+        (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/"))
+      (component_classes)
+      (tstamps "3bc829e7-d449-55f5-af52-693b493e5879"))
+    (comp
+      (ref "Q1")
+      (value "AO3400A")
+      (description "30V Vds, 5.7A Id, N-Channel MOSFET, SOT-23")
+      (footprint "")
+      (fields
+        (field
+          (name "Description") "30V Vds, 5.7A Id, N-Channel MOSFET, SOT-23")
+        (field
+          (name "Footprint"))
+        (field
+          (name "Datasheet") "http://www.aosmd.com/pdfs/datasheet/AO3400A.pdf")
+        (field
+          (name "SKiDL Tag") "1A4T1NAzqO")
+        (field
+          (name "SKiDL Line") "circuit.py:28"))
+      (libsource
+        (lib "Transistor_FET")
+        (part "AO3400A"))
+      (sheetpath
+        (names "/epd_panel1/")
+        (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/"))
+      (component_classes)
+      (tstamps "ec201367-d3a0-51bc-b507-6b55c7a06d5e"))
+    (comp
+      (ref "R10")
+      (value "2.2")
+      (description "Resistor")
+      (footprint "")
+      (fields
+        (field
+          (name "Description") "Resistor")
+        (field
+          (name "Footprint"))
+        (field
+          (name "Datasheet"))
+        (field
+          (name "SKiDL Tag") "9otBnbW1db")
+        (field
+          (name "SKiDL Line") "circuit.py:30"))
+      (libsource
+        (lib "Device")
+        (part "R"))
+      (sheetpath
+        (names "/epd_panel1/")
+        (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/"))
+      (component_classes)
+      (tstamps "01387319-5ffd-543f-8d56-2f4bf2d50a63"))
+    (comp
+      (ref "R26")
+      (value "0")
+      (description "Resistor")
+      (footprint "")
+      (fields
+        (field
+          (name "Description") "Resistor")
+        (field
+          (name "Footprint"))
+        (field
+          (name "Datasheet"))
+        (field
+          (name "SKiDL Tag") "tYADbQioTW")
+        (field
+          (name "SKiDL Line") "circuit.py:57"))
+      (libsource
+        (lib "Device")
+        (part "R"))
+      (sheetpath
+        (names "/")
+        (tstamps "/"))
+      (component_classes)
+      (tstamps "a979a963-2459-5291-8ad0-352d7f8df8b5"))
+    (comp
+      (ref "R27")
+      (value "0")
+      (description "Resistor")
+      (footprint "")
+      (fields
+        (field
+          (name "Description") "Resistor")
+        (field
+          (name "Footprint"))
+        (field
+          (name "Datasheet"))
+        (field
+          (name "SKiDL Tag") "AJvSV3Mzrn")
+        (field
+          (name "SKiDL Line") "circuit.py:58"))
+      (libsource
+        (lib "Device")
+        (part "R"))
+      (sheetpath
+        (names "/")
+        (tstamps "/"))
+      (component_classes)
+      (tstamps "3ba38d60-187e-5ed4-9145-f9906bb60907"))
+    (comp
+      (ref "R9")
+      (value "1M")
+      (description "Resistor")
+      (footprint "")
+      (fields
+        (field
+          (name "Description") "Resistor")
+        (field
+          (name "Footprint"))
+        (field
+          (name "Datasheet"))
+        (field
+          (name "SKiDL Tag") "re3bA47uLc")
+        (field
+          (name "SKiDL Line") "circuit.py:30"))
+      (libsource
+        (lib "Device")
+        (part "R"))
+      (sheetpath
+        (names "/epd_panel1/")
+        (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/"))
+      (component_classes)
+      (tstamps "bfb1ed94-35a4-52f7-9907-618b950d30b0"))
+    (comp
+      (ref "TP4")
+      (value "TestPoint")
+      (description "test point")
+      (footprint "")
+      (fields
+        (field
+          (name "Description") "test point")
+        (field
+          (name "Footprint"))
+        (field
+          (name "Datasheet"))
+        (field
+          (name "SKiDL Tag") "l4d4Oi2UDr")
+        (field
+          (name "SKiDL Line") "circuit.py:51"))
+      (libsource
+        (lib "Connector")
+        (part "TestPoint"))
+      (sheetpath
+        (names "/epd_panel1/")
+        (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/"))
+      (component_classes)
+      (tstamps "ee3f605b-8802-5a9c-ac91-c69cb807b8f3"))
+    (comp
+      (ref "TP5")
+      (value "TestPoint")
+      (description "test point")
+      (footprint "")
+      (fields
+        (field
+          (name "Description") "test point")
+        (field
+          (name "Footprint"))
+        (field
+          (name "Datasheet"))
+        (field
+          (name "SKiDL Tag") "L1yuG4O5PB")
+        (field
+          (name "SKiDL Line") "circuit.py:51"))
+      (libsource
+        (lib "Connector")
+        (part "TestPoint"))
+      (sheetpath
+        (names "/epd_panel1/")
+        (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/"))
+      (component_classes)
+      (tstamps "ff868735-8ddd-5d73-89f1-757a488007fe"))
+    (comp
+      (ref "TP6")
+      (value "TestPoint")
+      (description "test point")
+      (footprint "")
+      (fields
+        (field
+          (name "Description") "test point")
+        (field
+          (name "Footprint"))
+        (field
+          (name "Datasheet"))
+        (field
+          (name "SKiDL Tag") "NfIUpgFGpp")
+        (field
+          (name "SKiDL Line") "circuit.py:51"))
+      (libsource
+        (lib "Connector")
+        (part "TestPoint"))
+      (sheetpath
+        (names "/epd_panel1/")
+        (tstamps "/0861961d-b850-58cc-8e5d-b40956b18df0/"))
+      (component_classes)
+      (tstamps "cceae421-d7ab-5148-bad5-390df94631e6")))
+  (nets
+    (net
+      (code 1)
+      (name "3V3")
+      (class "Default")
+      (node
+        (ref "R26")
+        (pin "1")
+        (pintype "PASSIVE"))
+      (node
+        (ref "R27")
+        (pin "1")
+        (pintype "PASSIVE")))
+    (net
+      (code 2)
+      (name "3V3_BST_A")
+      (class "Default")
+      (node
+        (ref "C101")
+        (pin "1")
+        (pintype "PASSIVE"))
+      (node
+        (ref "L1")
+        (pin "1")
+        (pintype "PASSIVE"))
+      (node
+        (ref "R26")
+        (pin "2")
+        (pintype "PASSIVE")))
+    (net
+      (code 3)
+      (name "3V3_EPD_A")
+      (class "Default")
+      (node
+        (ref "C107")
+        (pin "1")
+        (pintype "PASSIVE"))
+      (node
+        (ref "C110")
+        (pin "1")
+        (pintype "PASSIVE"))
+      (node
+        (ref "C111")
+        (pin "1")
+        (pintype "PASSIVE"))
+      (node
+        (ref "FB1")
+        (pin "2")
+        (pintype "PASSIVE"))
+      (node
+        (ref "J3")
+        (pin "15")
+        (pintype "PASSIVE"))
+      (node
+        (ref "J3")
+        (pin "16")
+        (pintype "PASSIVE")))
+    (net
+      (code 4)
+      (name "3V3_EPD_A_SRC")
+      (class "Default")
+      (node
+        (ref "FB1")
+        (pin "1")
+        (pintype "PASSIVE"))
+      (node
+        (ref "R27")
+        (pin "2")
+        (pintype "PASSIVE")))
+    (net
+      (code 5)
+      (name "EPD_A_BUSY")
+      (class "Default")
+      (node
+        (ref "J3")
+        (pin "9")
+        (pintype "PASSIVE")))
+    (net
+      (code 6)
+      (name "EPD_A_CS")
+      (class "Default")
+      (node
+        (ref "J3")
+        (pin "12")
+        (pintype "PASSIVE")))
+    (net
+      (code 7)
+      (name "EPD_CP")
+      (class "Default")
+      (node
+        (ref "C112")
+        (pin "2")
+        (pintype "PASSIVE"))
+      (node
+        (ref "D1")
+        (pin "1")
+        (pintype "PASSIVE"))
+      (node
+        (ref "D2")
+        (pin "2")
+        (pintype "PASSIVE")))
+    (net
+      (code 8)
+      (name "EPD_DC")
+      (class "Default")
+      (node
+        (ref "J3")
+        (pin "11")
+        (pintype "PASSIVE")))
+    (net
+      (code 9)
+      (name "EPD_RST")
+      (class "Default")
+      (node
+        (ref "J3")
+        (pin "10")
+        (pintype "PASSIVE")))
+    (net
+      (code 10)
+      (name "EPD_SW")
+      (class "Default")
+      (node
+        (ref "C112")
+        (pin "1")
+        (pintype "PASSIVE"))
+      (node
+        (ref "D3")
+        (pin "2")
+        (pintype "PASSIVE"))
+      (node
+        (ref "L1")
+        (pin "2")
+        (pintype "PASSIVE"))
+      (node
+        (ref "Q1")
+        (pin "3")
+        (pintype "PASSIVE"))
+      (node
+        (ref "TP4")
+        (pin "1")
+        (pintype "PASSIVE")))
+    (net
+      (code 11)
+      (name "GDR")
+      (class "Default")
+      (node
+        (ref "J3")
+        (pin "2")
+        (pintype "PASSIVE"))
+      (node
+        (ref "Q1")
+        (pin "1")
+        (pintype "INPUT"))
+      (node
+        (ref "R9")
+        (pin "1")
+        (pintype "PASSIVE")))
+    (net
+      (code 12)
+      (name "GND")
+      (class "Default")
+      (node
+        (ref "C101")
+        (pin "2")
+        (pintype "PASSIVE"))
+      (node
+        (ref "C102")
+        (pin "2")
+        (pintype "PASSIVE"))
+      (node
+        (ref "C103")
+        (pin "2")
+        (pintype "PASSIVE"))
+      (node
+        (ref "C104")
+        (pin "2")
+        (pintype "PASSIVE"))
+      (node
+        (ref "C105")
+        (pin "2")
+        (pintype "PASSIVE"))
+      (node
+        (ref "C106")
+        (pin "2")
+        (pintype "PASSIVE"))
+      (node
+        (ref "C107")
+        (pin "2")
+        (pintype "PASSIVE"))
+      (node
+        (ref "C108")
+        (pin "2")
+        (pintype "PASSIVE"))
+      (node
+        (ref "C109")
+        (pin "2")
+        (pintype "PASSIVE"))
+      (node
+        (ref "C110")
+        (pin "2")
+        (pintype "PASSIVE"))
+      (node
+        (ref "C111")
+        (pin "2")
+        (pintype "PASSIVE"))
+      (node
+        (ref "D2")
+        (pin "1")
+        (pintype "PASSIVE"))
+      (node
+        (ref "J3")
+        (pin "17")
+        (pintype "PASSIVE"))
+      (node
+        (ref "J3")
+        (pin "8")
+        (pintype "PASSIVE"))
+      (node
+        (ref "R10")
+        (pin "2")
+        (pintype "PASSIVE"))
+      (node
+        (ref "R9")
+        (pin "2")
+        (pintype "PASSIVE")))
+    (net
+      (code 13)
+      (name "PREVGH")
+      (class "Default")
+      (node
+        (ref "C104")
+        (pin "1")
+        (pintype "PASSIVE"))
+      (node
+        (ref "D3")
+        (pin "1")
+        (pintype "PASSIVE"))
+      (node
+        (ref "J3")
+        (pin "21")
+        (pintype "PASSIVE"))
+      (node
+        (ref "TP5")
+        (pin "1")
+        (pintype "PASSIVE")))
+    (net
+      (code 14)
+      (name "PREVGL")
+      (class "Default")
+      (node
+        (ref "C106")
+        (pin "1")
+        (pintype "PASSIVE"))
+      (node
+        (ref "D1")
+        (pin "2")
+        (pintype "PASSIVE"))
+      (node
+        (ref "J3")
+        (pin "23")
+        (pintype "PASSIVE"))
+      (node
+        (ref "TP6")
+        (pin "1")
+        (pintype "PASSIVE")))
+    (net
+      (code 15)
+      (name "RESE")
+      (class "Default")
+      (node
+        (ref "J3")
+        (pin "3")
+        (pintype "PASSIVE"))
+      (node
+        (ref "Q1")
+        (pin "2")
+        (pintype "PASSIVE"))
+      (node
+        (ref "R10")
+        (pin "1")
+        (pintype "PASSIVE")))
+    (net
+      (code 16)
+      (name "SPI_MOSI")
+      (class "Default")
+      (node
+        (ref "J3")
+        (pin "14")
+        (pintype "PASSIVE")))
+    (net
+      (code 17)
+      (name "SPI_SCLK")
+      (class "Default")
+      (node
+        (ref "J3")
+        (pin "13")
+        (pintype "PASSIVE")))
+    (net
+      (code 18)
+      (name "VCOM")
+      (class "Default")
+      (node
+        (ref "C109")
+        (pin "1")
+        (pintype "PASSIVE"))
+      (node
+        (ref "J3")
+        (pin "24")
+        (pintype "PASSIVE")))
+    (net
+      (code 19)
+      (name "VDD")
+      (class "Default")
+      (node
+        (ref "C108")
+        (pin "1")
+        (pintype "PASSIVE"))
+      (node
+        (ref "J3")
+        (pin "18")
+        (pintype "PASSIVE")))
+    (net
+      (code 20)
+      (name "VSH1")
+      (class "Default")
+      (node
+        (ref "C103")
+        (pin "1")
+        (pintype "PASSIVE"))
+      (node
+        (ref "J3")
+        (pin "20")
+        (pintype "PASSIVE")))
+    (net
+      (code 21)
+      (name "VSH2")
+      (class "Default")
+      (node
+        (ref "C102")
+        (pin "1")
+        (pintype "PASSIVE"))
+      (node
+        (ref "J3")
+        (pin "5")
+        (pintype "PASSIVE")))
+    (net
+      (code 22)
+      (name "VSL")
+      (class "Default")
+      (node
+        (ref "C105")
+        (pin "1")
+        (pintype "PASSIVE"))
+      (node
+        (ref "J3")
+        (pin "22")
+        (pintype "PASSIVE")))))

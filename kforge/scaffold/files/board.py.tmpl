@@ -1,0 +1,60 @@
+"""__NAME__: the circuit, in SKiDL.
+
+This is the source of the design. The .kicad_sch files are drawn from it
+(`mise run capture`); change the circuit here, never in a drawn sheet.
+
+It starts as a power LED so the whole pipeline runs before you have
+written a line: replace the parts and nets below with your own.
+"""
+
+from skidl import KICAD10, Net, Part, generate_netlist, set_default_tool
+
+set_default_tool(KICAD10)
+
+
+def part(lib, name, *, ref, value, footprint, lcsc):
+    """A part with the fields the fab buys and places by. The LCSC number is
+    what `kforge source search` checks stock for and what a placement
+    rotation is recorded against."""
+    # A fixed tag keeps the drawn schematic identical from run to run.
+    p = Part(lib, name, ref=ref, value=value, footprint=footprint, tag=ref)
+    p.fields["LCSC"] = lcsc
+    return p
+
+
+# Create each net once and pass the object around: two Net("GND") calls
+# make GND and GND_1.
+vin, gnd, led_a = Net("VIN"), Net("GND"), Net("LED_A")
+
+j1 = part(
+    "Connector_Generic",
+    "Conn_01x02",
+    ref="J1",
+    value="VIN",
+    lcsc="C124375",
+    footprint="Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+)
+r1 = part(
+    "Device",
+    "R",
+    ref="R1",
+    value="1k",
+    lcsc="C21190",
+    footprint="Resistor_SMD:R_0603_1608Metric",
+)
+d1 = part(
+    "Device",
+    "LED",
+    ref="D1",
+    value="RED",
+    lcsc="C965799",
+    footprint="LED_SMD:LED_0603_1608Metric",
+)
+
+vin += j1[1], r1[1]
+led_a += r1[2], d1["A"]
+gnd += d1["K"], j1[2]
+
+# No file name: kforge runs this in an empty folder and takes the one
+# netlist it leaves there.
+generate_netlist()

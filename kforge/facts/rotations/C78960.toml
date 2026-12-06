@@ -1,0 +1,8 @@
+lcsc = "C78960"
+rotation = 0
+measured_by = "kforge facts verify-rotation"
+residual_mm = 0.027
+footprint = "BH1750FVI_WSOF-6"
+verified_on = "2026-11-08"
+origin_dx_mm = 0.0
+origin_dy_mm = -0.0
