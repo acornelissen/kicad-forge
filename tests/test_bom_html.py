@@ -100,3 +100,130 @@ def test_missing_outline_falls_back_to_part_bounding_box():
     d = _design([_r0402("R1", "10k", x=10, y=10)], outline=None)
     html = render_bom_html(d)
     assert 'data-ref="R1"' in html
+
+
+# --- usable without a mouse, and without telling colours apart (WCAG 2.2 AA)
+
+
+def _sample():
+    """R1 and R2 share a row on top; C1 is alone on the back."""
+    return _design(
+        [
+            _r0402("R1", "10k", x=5, y=5),
+            _r0402("R2", "10k", x=8, y=5),
+            _r0402("C1", "100n", side="B", x=12, y=9),
+        ]
+    )
+
+
+def _contrast(fg: str, bg: str) -> float:
+    def luminance(colour: str) -> float:
+        channels = [int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        linear = [
+            c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+            for c in channels
+        ]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+    hi, lo = sorted((luminance(fg), luminance(bg)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _rule(css: str, selector: str) -> str:
+    """The declarations of the one rule with exactly this selector."""
+    import re
+
+    found = re.findall(r"(?:^|\})\s*" + re.escape(selector) + r"\s*\{([^}]*)\}", css)
+    assert len(found) == 1, (selector, found)
+    return found[0]
+
+
+def _colour(declarations: str, prop: str = "color") -> str:
+    import re
+
+    return re.search(
+        rf"(?:^|;|\s){prop}\s*:[^;]*?(#[0-9a-fA-F]{{6}})", declarations
+    ).group(1)
+
+
+def _style(html: str) -> str:
+    return html.split("<style>", 1)[1].split("</style>", 1)[0]
+
+
+def test_a_row_ticked_as_placed_is_still_readable():
+    """Text on white needs 4.5:1. The placed rows were #999, about 2.8:1."""
+    placed = _rule(_style(render_bom_html(_sample())), "tr.placed td")
+    assert _contrast(_colour(placed), "#ffffff") >= 4.5
+    assert "line-through" in placed  # and not by colour alone
+
+
+def test_each_row_has_a_button_to_show_its_parts_on_the_board():
+    """Selecting a row was a mouse click on the row. A real button takes
+    the keyboard, says what it does, and says whether it is on."""
+    import re
+
+    html = render_bom_html(_sample())
+    buttons = re.findall(r"<button[^>]*>", html)
+    rows = html.count("<tr data-refs=")
+    assert rows and len(buttons) == rows
+    for tag in buttons:
+        assert 'type="button"' in tag and 'aria-pressed="false"' in tag
+    # The visible text is part of the name a speech user would say.
+    assert re.search(
+        r'aria-label="R1, R2: show on the board"[^>]*>R1, R2</button>', html
+    )
+    assert "tabindex" not in html  # nothing made focusable by hand
+
+
+def test_keyboard_focus_is_visible_and_not_hidden_under_the_sticky_header():
+    css = _style(render_bom_html(_sample()))
+    focus = _rule(css, ":focus-visible")
+    assert "outline:" in focus and "outline: none" not in css and "outline:0" not in css
+    assert _contrast(_colour(focus, "outline"), "#ffffff") >= 3
+    assert "scroll-margin-top" in css
+
+
+def test_selected_and_highlighted_parts_differ_by_more_than_colour():
+    css = _style(render_bom_html(_sample()))
+    selected = _rule(css, ".fp.selected rect, .fp.selected ellipse")
+    highlight = _rule(css, ".fp.highlight rect, .fp.highlight ellipse")
+    # Pointed at is dashed, chosen is solid; a part that is both reads as chosen.
+    assert "stroke-dasharray: 0.3 0.2" in highlight
+    assert "stroke-dasharray: none" in selected
+    assert css.index(".fp.highlight rect") < css.index(".fp.selected rect")
+    assert "stroke-width" in selected and "stroke-width" in highlight
+    # and the selected row is marked by more than its background
+    assert "box-shadow" in _rule(css, "tr.row-selected td:first-child")
+
+
+def test_each_board_drawing_has_a_name_and_the_filter_a_visible_label():
+    import re
+
+    html = render_bom_html(_sample())
+    svgs = re.findall(r"<svg[^>]*>", html)
+    assert len(svgs) == 2
+    assert all('role="img"' in s and "aria-label=" in s for s in svgs)
+    assert 'aria-label="Top side of the board: 2 parts"' in svgs[0]
+    assert 'aria-label="Bottom side of the board: 1 part"' in svgs[1]
+    assert re.search(r'<label for="search">[^<]+</label>', html)
+    assert 'aria-live="polite"' in html  # the count the filter leaves is announced
+
+
+def test_controls_have_a_boundary_you_can_see_and_a_target_you_can_hit():
+    css = _style(render_bom_html(_sample()))
+    assert _contrast(_colour(_rule(css, "#search"), "border"), "#ffffff") >= 3
+    assert "min-height: 24px" in _rule(css, "button.locate")
+    assert "width: 20px" in _rule(css, "input[type=checkbox]")
+
+
+def test_a_footprint_is_found_without_building_a_selector_from_its_name():
+    """A reference goes into no selector string unescaped."""
+    script = render_bom_html(_sample()).split("<script>", 1)[1]
+    assert "data-refs~=" not in script
+    assert script.count("CSS.escape(") == script.count("[data-ref=")
+
+
+def test_the_count_is_written_as_a_person_would():
+    html = render_bom_html(_sample())
+    assert "<p>3 parts in 2 rows.</p>" in html
+    assert "<p>1 part in 1 row.</p>" in render_bom_html(_design([_r0402("R1", "10k")]))

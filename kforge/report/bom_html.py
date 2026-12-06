@@ -116,8 +116,14 @@ def _side_svg(design: Design, side: str, min_x, min_y, w, h) -> str:
             f'<rect class="board-outline" x="{o.min_x_mm:.3f}" y="{o.min_y_mm:.3f}" '
             f'width="{o.max_x_mm - o.min_x_mm:.3f}" height="{o.max_y_mm - o.min_y_mm:.3f}"/>'
         )
+    # One image with a name: its footprints answer a mouse, and the table's
+    # buttons do the same job from the keyboard.
+    name = "Top" if side == "F" else "Bottom"
+    count = f"{len(parts)} part" + ("" if len(parts) == 1 else "s")
     return (
-        f'<svg class="board side-{side.lower()}" viewBox="{min_x:.3f} {min_y:.3f} {w:.3f} {h:.3f}" '
+        f'<svg class="board side-{side.lower()}" role="img" '
+        f'aria-label="{name} side of the board: {count}" '
+        f'viewBox="{min_x:.3f} {min_y:.3f} {w:.3f} {h:.3f}" '
         f'preserveAspectRatio="xMidYMid meet">{outline}{body}</svg>'
     )
 
@@ -133,7 +139,8 @@ def _bom_row(i: int, g: BomGroup) -> str:
         f"<td>{html.escape(g.value)}</td>"
         f"<td>{html.escape(g.footprint)}</td>"
         f"<td>{lcsc}</td>"
-        f"<td>{refs_text}</td>"
+        f'<td><button type="button" class="locate" aria-pressed="false" '
+        f'aria-label="{refs_text}: show on the board">{refs_text}</button></td>'
         f"</tr>"
     )
 
@@ -143,6 +150,7 @@ _STYLE = """
 body { font: 14px/1.4 -apple-system, Segoe UI, sans-serif; margin: 0; padding: 16px;
        color: #1a1a1a; background: #fff; }
 h1 { font-size: 18px; margin: 0 0 12px; }
+:focus-visible { outline: 3px solid #0b57d0; outline-offset: 2px; }
 .boards { display: flex; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
 .board-panel { flex: 1 1 320px; border: 1px solid #ddd; border-radius: 6px; padding: 8px; }
 .board-panel h2 { font-size: 13px; margin: 0 0 6px; color: #555; text-transform: uppercase; }
@@ -152,24 +160,40 @@ svg.board { width: 100%; height: 320px; background: #0b3d1f; border-radius: 4px;
 .fp.not-in-bom rect, .fp.not-in-bom ellipse { fill: #666; stroke: #444; }
 .fp .ref-label { fill: #fff; text-anchor: middle; dominant-baseline: middle;
                   pointer-events: none; font-family: sans-serif; }
-.fp.highlight rect, .fp.highlight ellipse { fill: #ff5252; stroke: #ff1744; }
-.fp.selected rect, .fp.selected ellipse { fill: #40c4ff; stroke: #0091ea; }
-#search { width: 100%; max-width: 320px; padding: 6px 8px; margin-bottom: 8px;
-          border: 1px solid #ccc; border-radius: 4px; font-size: 14px; }
+.fp.highlight rect, .fp.highlight ellipse { fill: #ff5252; stroke: #fff; stroke-width: 0.15; stroke-dasharray: 0.3 0.2; }
+.fp.selected rect, .fp.selected ellipse { fill: #40c4ff; stroke: #fff; stroke-width: 0.3; stroke-dasharray: none; }
+.filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.filter label { font-weight: 600; }
+#search { flex: 0 1 320px; padding: 6px 8px; border: 1px solid #767676; border-radius: 4px;
+          font-size: 14px; }
+#shown { color: #555; }
 table { border-collapse: collapse; width: 100%; }
+caption { text-align: left; font-weight: 600; padding: 0 0 6px; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #eee; font-size: 13px; }
 th { position: sticky; top: 0; background: #fafafa; }
-tr.placed td { color: #999; text-decoration: line-through; }
-tr:hover, tr.row-selected { background: #fff3cd; }
-.col-check { width: 28px; }
+tr.placed td { color: #595959; text-decoration: line-through; }
+tbody tr:hover, tr.row-selected { background: #fff3cd; }
+tr.row-selected td { font-weight: 600; }
+tr.row-selected td:first-child { box-shadow: inset 4px 0 0 #0b57d0; }
+.col-check { width: 40px; }
+.col-check label { display: inline-flex; align-items: center; justify-content: center;
+                   min-width: 24px; min-height: 24px; }
+input[type=checkbox] { width: 20px; height: 20px; margin: 0; }
+button.locate { font: inherit; color: inherit; text-align: left; white-space: normal; cursor: pointer;
+                min-height: 24px; padding: 2px 6px; background: #fff; border: 1px solid #767676;
+                border-radius: 4px; }
+button.locate[aria-pressed=true] { background: #0b57d0; border-color: #0b57d0; color: #fff; }
+button, input { scroll-margin-top: 48px; }
 """
 
 _SCRIPT = """
 document.addEventListener('DOMContentLoaded', function () {
-  var rows = document.querySelectorAll('tbody tr');
+  var rows = Array.prototype.slice.call(document.querySelectorAll('tbody tr'));
   var fps = document.querySelectorAll('.fp');
 
-  function setHighlight(refs, cls, on) {
+  function refsOf(row) { return row.dataset.refs.split(',').filter(Boolean); }
+
+  function mark(refs, cls, on) {
     refs.forEach(function (ref) {
       document.querySelectorAll('[data-ref="' + CSS.escape(ref) + '"]').forEach(function (el) {
         el.classList.toggle(cls, on);
@@ -177,15 +201,32 @@ document.addEventListener('DOMContentLoaded', function () {
     });
   }
 
+  // One row at a time is shown on the board; choosing it again lets it go.
+  function select(row) {
+    var on = !row.classList.contains('row-selected');
+    rows.forEach(function (r) {
+      r.classList.remove('row-selected');
+      r.querySelector('button.locate').setAttribute('aria-pressed', 'false');
+      mark(refsOf(r), 'selected', false);
+    });
+    if (on) {
+      row.classList.add('row-selected');
+      row.querySelector('button.locate').setAttribute('aria-pressed', 'true');
+      mark(refsOf(row), 'selected', true);
+    }
+  }
+
   rows.forEach(function (row) {
-    var refs = row.dataset.refs.split(',').filter(Boolean);
-    row.addEventListener('mouseenter', function () { setHighlight(refs, 'highlight', true); });
-    row.addEventListener('mouseleave', function () { setHighlight(refs, 'highlight', false); });
+    var refs = refsOf(row);
+    var button = row.querySelector('button.locate');
+    function hint(on) { return function () { mark(refs, 'highlight', on); }; }
+    row.addEventListener('mouseenter', hint(true));
+    row.addEventListener('mouseleave', hint(false));
+    button.addEventListener('focus', hint(true));
+    button.addEventListener('blur', hint(false));
     row.addEventListener('click', function (e) {
-      if (e.target.tagName === 'INPUT') return;
-      var on = !row.classList.contains('row-selected');
-      rows.forEach(function (r) { r.classList.remove('row-selected'); setHighlight(r.dataset.refs.split(',').filter(Boolean), 'selected', false); });
-      if (on) { row.classList.add('row-selected'); setHighlight(refs, 'selected', true); }
+      if (e.target.closest('input, label')) return;
+      select(row);
     });
     var checkbox = row.querySelector('input[type=checkbox]');
     checkbox.addEventListener('change', function () {
@@ -196,23 +237,29 @@ document.addEventListener('DOMContentLoaded', function () {
   fps.forEach(function (fp) {
     fp.addEventListener('click', function () {
       var ref = fp.dataset.ref;
-      var row = document.querySelector('tr[data-refs~="' + ref + '"]') ||
-                Array.prototype.find.call(rows, function (r) {
-                  return r.dataset.refs.split(',').indexOf(ref) !== -1;
-                });
-      if (row) { row.scrollIntoView({block: 'center'}); row.click(); }
+      var row = rows.find(function (r) { return refsOf(r).indexOf(ref) !== -1; });
+      if (row) { row.scrollIntoView({block: 'center'}); select(row); }
     });
   });
 
   var search = document.getElementById('search');
+  var shown = document.getElementById('shown');
   search.addEventListener('input', function () {
     var q = search.value.toLowerCase();
+    var left = 0;
     rows.forEach(function (row) {
-      row.style.display = row.dataset.search.indexOf(q) === -1 ? 'none' : '';
+      var hit = row.dataset.search.indexOf(q) !== -1;
+      row.hidden = !hit;
+      if (hit) left += 1;
     });
+    shown.textContent = q ? left + ' of ' + rows.length + ' rows shown' : '';
   });
 });
 """
+
+
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}" + ("" if n == 1 else "s")
 
 
 def render_bom_html(design: Design) -> str:
@@ -241,16 +288,20 @@ def render_bom_html(design: Design) -> str:
     {_side_svg(design, "B", min_x, min_y, w, h)}
   </div>
 </div>
-<input id="search" type="text" placeholder="Filter by ref, value, or footprint..."
-       aria-label="Filter parts by reference, value, or footprint">
+<div class="filter">
+  <label for="search">Filter parts</label>
+  <input id="search" type="search" placeholder="Reference, value or footprint">
+  <span id="shown" role="status" aria-live="polite"></span>
+</div>
 <table>
+  <caption>Parts to place. Choose a row's references to show them on the board.</caption>
   <thead><tr>
     <th scope="col">Placed</th><th scope="col">Qty</th><th scope="col">Value</th>
     <th scope="col">Footprint</th><th scope="col">LCSC</th><th scope="col">References</th>
   </tr></thead>
   <tbody>{rows}</tbody>
 </table>
-<p>{part_count} part(s) in {len(groups)} group(s).</p>
+<p>{_count(part_count, "part")} in {_count(len(groups), "row")}.</p>
 <script>{_SCRIPT}</script>
 </body>
 </html>
