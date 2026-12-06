@@ -161,3 +161,90 @@ def test_a_named_schematic_that_is_not_there_gets_no_verdict(tmp_path, capsys, s
     assert "could not check" not in captured.out and "SHIPPABLE" not in captured.out
     assert "schematic not found" in captured.err and "b.kicad_sch" in captured.err
     assert "kforge.toml" in captured.err and "kforge next" in captured.err
+
+
+# --- the same run, for a program to read (--json)
+
+
+def _fake_gates(monkeypatch):
+    from kforge import gates
+    from kforge.gates.base import Finding, finish, na
+
+    class Green:
+        id, stages, origin = "GREEN", frozenset({"sch"}), "why green exists"
+
+        def run(self, ctx):
+            return CheckResult(gate_id="GREEN", status="pass", origin="", evidence="ok")
+
+    class Red:
+        id, stages, origin = "RED", frozenset({"sch"}), "a board once shipped red"
+
+        def run(self, ctx):
+            found = [
+                Finding(key="R1", detail="R1 is wrong"),
+                Finding(key="R2", detail="so is R2"),
+            ]
+            return finish(self, ctx, found, "2 looked at")
+
+    class Skipped:
+        id, stages, origin = "OPT", frozenset({"sch"}), ""
+
+        def run(self, ctx):
+            return na(self, "not asked for")
+
+    monkeypatch.setattr(gates, "all_gates", lambda: [Green(), Red(), Skipped()])
+
+
+def test_gate_json_carries_everything_the_text_does(tmp_path, capsys, monkeypatch):
+    """An agent or a CI job used to scrape lines like 'FAIL PCB-SILK'. The
+    same run as one JSON document: every gate, its findings by key, what was
+    accepted, what did not apply, and the verdict."""
+    import json
+
+    _fake_gates(monkeypatch)
+    (tmp_path / "b.kicad_sch").write_text(SCH)
+    (tmp_path / "kforge.overrides.toml").write_text(
+        '[[override]]\ngate = "RED"\nkey = "R2"\nboard = "."\n'
+        'because = "R2 is meant to be"\ndate = "2026-12-06"\n\n'
+        '[[override]]\ngate = "RED"\nkey = "R9"\nboard = "."\n'
+        'because = "long gone"\ndate = "2026-12-06"\n'
+    )
+    code = main(["gate", "--stage", "sch", "--repo", str(tmp_path), "--json"])
+    out = json.loads(capsys.readouterr().out)  # nothing but the document
+
+    assert code == 1 and out["shippable"] is False
+    assert out["stage"] == "sch" and out["board"] == "."
+    assert out["sch"] == "b.kicad_sch" and out["pcb"] is None
+    by_id = {g["gate"]: g for g in out["gates"]}
+    assert list(by_id) == ["GREEN", "RED", "OPT"]
+    assert by_id["GREEN"] == {
+        "gate": "GREEN", "status": "pass", "evidence": "ok", "origin": "",
+        "findings": [], "accepted": [],
+    }  # fmt: skip
+    assert by_id["RED"]["status"] == "fail"
+    assert by_id["RED"]["origin"] == "a board once shipped red"
+    assert by_id["RED"]["findings"] == [{"key": "R1", "detail": "R1 is wrong"}]
+    assert by_id["RED"]["accepted"] == [{"key": "R2", "detail": "so is R2"}]
+    assert out["not_applied"] == ["OPT"]
+    assert out["warnings"] == ["override RED=R9 for . matched nothing"]
+
+
+def test_gate_json_exit_code_is_the_verdict(tmp_path, capsys, monkeypatch):
+    import json
+
+    from kforge import gates
+
+    _fake_gates(monkeypatch)
+    only_green = gates.all_gates()[:1]
+    monkeypatch.setattr(gates, "all_gates", lambda: only_green)
+    (tmp_path / "b.kicad_sch").write_text(SCH)
+    assert main(["gate", "--stage", "sch", "--repo", str(tmp_path), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["shippable"] is True
+
+
+def test_gate_json_keeps_a_refusal_off_stdout(tmp_path, capsys):
+    """Nothing to gate is an error, not a result: stdout stays empty so a
+    reader never parses half a document."""
+    assert main(["gate", "--stage", "sch", "--repo", str(tmp_path), "--json"]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == "" and "no schematic" in captured.err

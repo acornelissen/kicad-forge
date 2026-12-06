@@ -318,3 +318,37 @@ def test_doctor_passes_on_a_board_that_is_not_drawn_yet(tmp_path, monkeypatch, c
     assert main(["doctor", str(repo)]) == 0
     out = capsys.readouterr().out
     assert "MISS  board files" in out and "(needed for kforge gate)" in out
+
+
+# --- for a program to read (--json)
+
+
+def test_doctor_json_lists_every_check_and_the_verdict(tmp_path, monkeypatch, capsys):
+    import json
+
+    from kforge.cli import doctor, main
+
+    repo = _named(tmp_path / "r", sch=False, pcb=False)
+    sync_repo(repo)
+    monkeypatch.setattr(doctor, "kicad_cli", lambda: "/usr/bin/kicad-cli")
+    assert main(["doctor", str(repo), "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["ok"] is True
+    checks = {c["name"]: c for c in out["checks"]}
+    assert checks["kicad-cli"] == {
+        "name": "kicad-cli", "status": "ok", "detail": "/usr/bin/kicad-cli",
+        "needed_for": None,
+    }  # fmt: skip
+    assert checks["board files"]["status"] == "miss"
+    assert checks["board files"]["needed_for"] == "kforge gate"
+
+
+def test_doctor_json_says_fail_and_exits_non_zero(tmp_path, capsys):
+    import json
+
+    from kforge.cli import main
+
+    assert main(["doctor", str(tmp_path), "--json"]) == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["ok"] is False
+    assert {c["name"]: c["status"] for c in out["checks"]}["board files"] == "fail"

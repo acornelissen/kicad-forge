@@ -19,6 +19,7 @@ def _cmd_gate(args: argparse.Namespace) -> int:
     if args.accept and not args.because:
         args._parser.error("--accept requires --because")
     repo = Path(args.repo).resolve()
+    notes: list[str] = []  # said before the gates run; kept for either output
 
     def given(arg: str | None) -> Path | None:
         """A path from the command line: as typed, or under --repo when it
@@ -51,7 +52,7 @@ def _cmd_gate(args: argparse.Namespace) -> int:
         # NAs prints SHIPPABLE - a kforge.toml typo would pass the gate.
         if args.stage != "sch":
             raise ForgeError(f"pcb not found: {pcb}")
-        print(f"note: pcb not found, gating the schematic alone: {pcb}")
+        notes.append(f"pcb not found, gating the schematic alone: {pcb}")
         pcb = None
     # With nothing to look at, every gate would be n/a and there is no
     # verdict to give: an empty folder used to print SHIPPABLE.
@@ -72,8 +73,7 @@ def _cmd_gate(args: argparse.Namespace) -> int:
     accepts = [a.partition("=") for a in args.accept]
     bad = [g for g, _, key in accepts if not key]
     if bad:
-        print(f"--accept expects GATE=KEY, got: {', '.join(bad)}")
-        return 2
+        raise ForgeError(f"--accept expects GATE=KEY, got: {', '.join(bad)}")
     for g, _, key in accepts:
         record_override(repo, g, key, args.because, board=board)
     recorded = load_overrides(repo)
@@ -85,6 +85,30 @@ def _cmd_gate(args: argparse.Namespace) -> int:
         extras={EXPORT_CMD_KEY: args.export_cmd},
     )
     results = gates.run_stage(ctx, args.stage)
+    warnings = [
+        f"override {o.gate}={o.key} for {o.board} matched nothing"
+        for o in gates.dead_overrides(ctx.overrides, results)
+    ]
+    # An override written with a folder name several boards share applies to
+    # none of them. Say so, or it reads as an accept that stopped working.
+    shared = shared_board_names(repo)
+    warnings += [
+        f"override {o.gate}={o.key} names board '{o.board}', which "
+        f"{shared[o.board]} boards here share; write the board's path, "
+        f"such as '{board}'"
+        for o in recorded
+        if o.board in shared and o.board not in names
+    ]
+    skipped = [r.gate_id for r in results if r.status == "na"]
+    ok = gates.shippable(results)
+
+    if args.json:
+        print(_gate_json(args.stage, repo, board, sch, pcb, results, skipped,
+                         notes, warnings, ok))  # fmt: skip
+        return 0 if ok else 1
+
+    for note in notes:
+        print(f"note: {note}")
     for r in results:
         tag = {"pass": "PASS", "fail": "FAIL", "na": "  NA"}[r.status]
         print(f"{tag}  {r.gate_id:<13} {r.evidence}")
@@ -94,25 +118,55 @@ def _cmd_gate(args: argparse.Namespace) -> int:
             print(f"        accepted overrides: {', '.join(f.key for f in r.accepted)}")
         if r.status == "fail":
             print(f"        origin: {r.origin}")
-    for o in gates.dead_overrides(ctx.overrides, results):
-        print(f"WARN  override {o.gate}={o.key} for {o.board} matched nothing")
-    # An override written with a folder name several boards share applies to
-    # none of them. Say so, or it reads as an accept that stopped working.
-    shared = shared_board_names(repo)
-    for o in recorded:
-        if o.board in shared and o.board not in names:
-            print(
-                f"WARN  override {o.gate}={o.key} names board '{o.board}', which "
-                f"{shared[o.board]} boards here share; write the board's path, "
-                f"such as '{board}'"
-            )
+    for warning in warnings:
+        print(f"WARN  {warning}")
     # Each n/a has its own line above; this is for whoever reads only the end.
-    skipped = [r.gate_id for r in results if r.status == "na"]
     if skipped:
         print(f"not applied ({len(skipped)}): {', '.join(skipped)}")
-    ok = gates.shippable(results)
     print("SHIPPABLE" if ok else "NOT SHIPPABLE")
     return 0 if ok else 1
+
+
+def _gate_json(stage, repo, board, sch, pcb, results, skipped, notes, warnings, ok):
+    """One gate run as a JSON document: what the text output says, for a
+    program. Paths are given from the repo where they are inside it."""
+    import json
+
+    def rel(path):
+        if path is None:
+            return None
+        try:
+            return Path(path).resolve().relative_to(repo).as_posix()
+        except ValueError:
+            return str(path)
+
+    def listed(findings):
+        return [{"key": f.key, "detail": f.detail} for f in findings]
+
+    return json.dumps(
+        {
+            "stage": stage,
+            "board": board,
+            "sch": rel(sch),
+            "pcb": rel(pcb),
+            "shippable": ok,
+            "gates": [
+                {
+                    "gate": r.gate_id,
+                    "status": r.status,
+                    "evidence": r.evidence,
+                    "origin": r.origin,
+                    "findings": listed(r.findings),
+                    "accepted": listed(r.accepted),
+                }
+                for r in results
+            ],
+            "not_applied": skipped,
+            "notes": notes,
+            "warnings": warnings,
+        },
+        indent=2,
+    )
 
 
 def _add_gate_subcommand(subparsers) -> None:
@@ -130,6 +184,12 @@ def _add_gate_subcommand(subparsers) -> None:
         help="record an override; repeatable, one --because for all",
     )
     gate.add_argument("--because", metavar="TEXT")
+    gate.add_argument(
+        "--json",
+        action="store_true",
+        help="print the run as one JSON document: every gate, its findings "
+        "by key, what was accepted and the verdict",
+    )
     gate.set_defaults(func=_cmd_gate, _parser=gate)
 
 
@@ -691,11 +751,25 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     from kforge.cli.doctor import run_doctor
 
     checks = run_doctor(Path(args.repo).resolve())
+    passed = all(c.ok or c.needed_for for c in checks)
+    if args.json:
+        import json
+
+        def status(c):
+            return "ok" if c.ok else ("miss" if c.needed_for else "fail")
+
+        listed = [
+            {"name": c.name, "status": status(c), "detail": c.detail,
+             "needed_for": c.needed_for}
+            for c in checks
+        ]  # fmt: skip
+        print(json.dumps({"ok": passed, "checks": listed}, indent=2))
+        return 0 if passed else 1
     for c in checks:
         tag = "OK  " if c.ok else ("MISS" if c.needed_for else "FAIL")
         need = f" (needed for {c.needed_for})" if c.needed_for and not c.ok else ""
         print(f"{tag}  {c.name:<12} {c.detail}{need}")
-    return 0 if all(c.ok or c.needed_for for c in checks) else 1
+    return 0 if passed else 1
 
 
 def _add_doctor_subcommand(subparsers) -> None:
@@ -703,6 +777,12 @@ def _add_doctor_subcommand(subparsers) -> None:
         "doctor", help="check whether a board repo is ready for kforge"
     )
     doctor.add_argument("repo", nargs="?", default=".")
+    doctor.add_argument(
+        "--json",
+        action="store_true",
+        help="print the checks as one JSON document: ok, fail, or miss with "
+        "the commands a missing tool blocks",
+    )
     doctor.set_defaults(func=_cmd_doctor)
 
 

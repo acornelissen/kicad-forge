@@ -95,6 +95,12 @@ one blocks.
 
 Exit 0 = SHIPPABLE. Exit 1 = NOT SHIPPABLE, findings listed with keys.
 
+Add `--json` to read a run instead of scraping it: one document with
+`shippable`, and for each gate its `status`, `evidence`, `findings` and
+`accepted` (each a `key` and a `detail`), plus `not_applied` and
+`warnings`. The exit code is the same. `kforge doctor --json` lists each
+check as `ok`, `fail` or `miss`.
+
 ## Reading a failure
 
 NA means the check does not apply to this board (no zones, no flex

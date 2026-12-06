@@ -283,7 +283,9 @@ block falls behind the installed kforge.
 For another agent, point it at `skills/kicad-forge/SKILL.md`. The skill
 is plain Markdown and the CLI is the whole interface: `kforge next
 --json` tells the agent where a board is, and every gate answers with an
-exit code and findings it can act on. kforge never calls a model itself.
+exit code and findings it can act on. `kforge gate --json` and `kforge
+doctor --json` give the same answers as one JSON document, so nothing has
+to be scraped from text. kforge never calls a model itself.
 
 ## CI
 
