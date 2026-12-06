@@ -44,7 +44,7 @@ def test_fab_stage_completes_on_t45(t45, tmp_path):
     # Known truths about T45 v6:
     assert results["SCH-SUBUNIT"].status == "pass"  # it ships; libs are sane
     assert results["PCB-ARMED"].status == "pass"  # min_connection = 0.25
-    assert results["HARNESS-SYNC"].status == "fail"  # empty repo, no block
+    assert results["HARNESS-SYNC"].status == "na"  # no block, nothing to keep in step
     # SRC-LIVE ran against the injected fetch and failed loudly, not silently:
     assert results["SRC-LIVE"].status == "fail"
     # Every result carries evidence and origin:

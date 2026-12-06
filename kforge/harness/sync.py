@@ -25,7 +25,9 @@ MARK_BEGIN = "<!-- kforge:begin v{version} -->"
 MARK_END = "<!-- kforge:end -->"
 # k?forge: a block written while the command was `forge` is found and
 # replaced like any other out-of-date block.
-BEGIN_RE = re.compile(r"<!--\s*k?forge:begin\s+v([0-9.]+)\s*-->")
+# The version is whatever the release is called: 0.2.0rc1 and 0.2.0.dev3
+# are versions too, and digits and dots alone lost the block of each.
+BEGIN_RE = re.compile(r"<!--\s*k?forge:begin\s+v([0-9][0-9A-Za-z.+!]*)\s*-->")
 END_RE = re.compile(r"<!--\s*k?forge:end\s*-->")
 
 

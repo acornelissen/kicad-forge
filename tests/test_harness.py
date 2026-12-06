@@ -49,10 +49,32 @@ def test_sync_removes_old_hookify_rules_and_nothing_else(tmp_path):
     ]
 
 
-def test_gate_fails_on_missing_block(tmp_path):
-    r = HarnessSync().run(Context(repo=tmp_path))
-    assert r.status == "fail"
-    assert "kforge harness sync" in r.findings[0].detail
+def test_gate_does_not_apply_to_a_repo_with_no_block(tmp_path):
+    """The block is for repos that work with an agent. One that never ran
+    kforge harness sync has nothing to keep in step, and used to have every
+    fab run fail on 'no kforge block in CLAUDE.md'."""
+    for claude_md in (None, "# Our board\n\nNo generated block here.\n"):
+        if claude_md is not None:
+            (tmp_path / "CLAUDE.md").write_text(claude_md)
+        r = HarnessSync().run(Context(repo=tmp_path))
+        assert r.status == "na" and not r.findings
+        assert "kforge harness sync" in r.evidence
+
+
+@pytest.mark.parametrize("version", ["0.2.0rc1", "0.2.0.dev3", "1.0.0a1", "0.1.1"])
+def test_the_block_of_a_pre_release_is_found(tmp_path, monkeypatch, version):
+    """The marker's version was read as digits and dots only, so right
+    after a sync with a release candidate the gate saw no block at all."""
+    from kforge.harness import mise_stubs, sync
+
+    monkeypatch.setattr(sync, "__version__", version)
+    monkeypatch.setattr(mise_stubs, "__version__", version)
+    sync_repo(tmp_path)
+    assert sync.installed_block_version(tmp_path) == version
+    assert mise_stubs.installed_block_version(tmp_path) == version
+    # and a second sync replaces the block where it stands
+    sync_repo(tmp_path)
+    assert (tmp_path / "CLAUDE.md").read_text().count("kforge:begin") == 1
 
 
 def test_gate_fails_on_stale_block(tmp_path):

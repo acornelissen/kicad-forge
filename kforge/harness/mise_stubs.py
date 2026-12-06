@@ -32,7 +32,7 @@ from kforge.toml_write import toml_escape
 
 MARK_BEGIN = "# kforge:begin v{version}"
 MARK_END = "# kforge:end"
-BEGIN_RE = re.compile(r"#\s*k?forge:begin\s+v([0-9.]+)")
+BEGIN_RE = re.compile(r"#\s*k?forge:begin\s+v([0-9][0-9A-Za-z.+!]*)")
 END_RE = re.compile(r"#\s*k?forge:end")
 
 _STAGES = (
