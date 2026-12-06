@@ -58,7 +58,7 @@ run = [
   "kforge gate --stage fab",
 ]
 
-# kforge:begin v0.1.0
+# kforge:begin v0.1.1
 [tasks."kforge:gate-sch"]
 description = "Run kforge's schematic-stage gates"
 alias = "forge:gate-sch"

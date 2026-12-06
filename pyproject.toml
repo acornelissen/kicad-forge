@@ -1,6 +1,6 @@
 [project]
 name = "kicad-forge"
-version = "0.1.0"
+version = "0.1.1"
 description = "KiCad boards from idea to fab, driven by a coding agent: headless schematic, layout, routing and fab output, with gates that refuse known mistakes"
 readme = "README.md"
 requires-python = ">=3.13"
