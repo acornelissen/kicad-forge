@@ -177,7 +177,10 @@ The first layout gate after this refused the board, as it should:
 
 ```text
 FAIL  PCB-SILK      silk_edge_clearance 2
-        [silk_edge_clearance:J1:8a23cd86] Silkscreen clipped by board edge at (20, 20)
+        [silk_edge_clearance:J1:8a23cd86] Silkscreen clipped by board edge at (20, 20) (x2)
+...
+1 gate(s) failed: PCB-SILK
+fix each finding, or record why it stands: kforge gate --stage layout --accept GATE=KEY --because "why"
 NOT SHIPPABLE
 ```
 

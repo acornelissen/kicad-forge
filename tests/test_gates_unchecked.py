@@ -248,3 +248,75 @@ def test_gate_json_keeps_a_refusal_off_stdout(tmp_path, capsys):
     assert main(["gate", "--stage", "sch", "--repo", str(tmp_path), "--json"]) == 2
     captured = capsys.readouterr()
     assert captured.out == "" and "no schematic" in captured.err
+
+
+# --- a failing run a person can read to the end
+
+
+def _noisy(monkeypatch, count):
+    from kforge import gates
+    from kforge.gates.base import Finding, finish
+
+    class Noisy:
+        id, stages, origin = "NOISY", frozenset({"sch"}), "a ring too thin"
+
+        def run(self, ctx):
+            same = [Finding(key="annular", detail="ring is thin")] * 22
+            each = [Finding(key=f"R{i}", detail=f"R{i} is wrong") for i in range(count)]
+            return finish(self, ctx, same + each, "looked")
+
+    monkeypatch.setattr(gates, "all_gates", lambda: [Noisy()])
+
+
+def _gate_lines(tmp_path, capsys, *extra):
+    (tmp_path / "b.kicad_sch").write_text(SCH)
+    code = main(["gate", "--stage", "sch", "--repo", str(tmp_path), *extra])
+    return code, capsys.readouterr().out.splitlines()
+
+
+def test_the_same_finding_many_times_is_one_line_with_its_count(
+    tmp_path, capsys, monkeypatch
+):
+    """One layout run printed 669 lines; a single finding was 22 of them,
+    word for word."""
+    _noisy(monkeypatch, 3)
+    _, lines = _gate_lines(tmp_path, capsys)
+    assert lines.count("        [annular] ring is thin (x22)") == 1
+    assert not any(line.endswith("ring is thin") for line in lines)
+    assert "        [R2] R2 is wrong" in lines
+
+
+def test_a_long_list_is_cut_with_its_remainder_counted(tmp_path, capsys, monkeypatch):
+    _noisy(monkeypatch, 40)
+    _, lines = _gate_lines(tmp_path, capsys)
+    shown = [line for line in lines if line.startswith("        [")]
+    assert len(shown) == 20
+    assert "        ... and 21 more finding(s); --all prints every one" in lines
+
+    _, every = _gate_lines(tmp_path, capsys, "--all")
+    assert len([line for line in every if line.startswith("        [")]) == 41
+    assert not any("--all prints" in line for line in every)
+
+
+def test_a_failing_run_ends_by_saying_what_failed_and_what_can_be_done(
+    tmp_path, capsys, monkeypatch
+):
+    _noisy(monkeypatch, 1)
+    code, lines = _gate_lines(tmp_path, capsys)
+    assert code == 1
+    assert lines[-3] == "1 gate(s) failed: NOISY"
+    assert lines[-2] == (
+        "fix each finding, or record why it stands: kforge gate --stage sch "
+        '--accept GATE=KEY --because "why"'
+    )
+    assert lines[-1] == "NOT SHIPPABLE"
+
+
+def test_json_is_never_cut_or_grouped(tmp_path, capsys, monkeypatch):
+    import json
+
+    _noisy(monkeypatch, 40)
+    (tmp_path / "b.kicad_sch").write_text(SCH)
+    main(["gate", "--stage", "sch", "--repo", str(tmp_path), "--json"])
+    (gate,) = json.loads(capsys.readouterr().out)["gates"]
+    assert len(gate["findings"]) == 62

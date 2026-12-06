@@ -112,8 +112,8 @@ def _cmd_gate(args: argparse.Namespace) -> int:
     for r in results:
         tag = {"pass": "PASS", "fail": "FAIL", "na": "  NA"}[r.status]
         print(f"{tag}  {r.gate_id:<13} {r.evidence}")
-        for f in r.findings:
-            print(f"        [{f.key}] {f.detail}")
+        for line in _finding_lines(r.findings, args.all):
+            print(f"        {line}")
         if r.accepted:
             print(f"        accepted overrides: {', '.join(f.key for f in r.accepted)}")
         if r.status == "fail":
@@ -123,8 +123,39 @@ def _cmd_gate(args: argparse.Namespace) -> int:
     # Each n/a has its own line above; this is for whoever reads only the end.
     if skipped:
         print(f"not applied ({len(skipped)}): {', '.join(skipped)}")
+    failed = [r.gate_id for r in results if r.status == "fail"]
+    if failed:
+        print(f"{len(failed)} gate(s) failed: {', '.join(failed)}")
+        print(
+            "fix each finding, or record why it stands: kforge gate --stage "
+            f'{args.stage} --accept GATE=KEY --because "why"'
+        )
     print("SHIPPABLE" if ok else "NOT SHIPPABLE")
     return 0 if ok else 1
+
+
+# How many different findings one gate prints before the rest are counted.
+FINDINGS_SHOWN = 20
+
+
+def _finding_lines(findings, show_all: bool) -> list[str]:
+    """A gate's findings as lines to print: one that repeats word for word
+    is written once with its count, and a long list is cut, with what is
+    left counted, unless every one is asked for. --json has them all."""
+    counts: dict[tuple[str, str], int] = {}
+    for f in findings:
+        counts[(f.key, f.detail)] = counts.get((f.key, f.detail), 0) + 1
+    lines = [
+        f"[{key}] {detail}" + (f" (x{n})" if n > 1 else "")
+        for (key, detail), n in counts.items()
+    ]
+    if show_all or len(lines) <= FINDINGS_SHOWN:
+        return lines
+    more = len(lines) - FINDINGS_SHOWN
+    return [
+        *lines[:FINDINGS_SHOWN],
+        f"... and {more} more finding(s); --all prints every one",
+    ]
 
 
 def _gate_json(stage, repo, board, sch, pcb, results, skipped, notes, warnings, ok):
@@ -189,6 +220,12 @@ def _add_gate_subcommand(subparsers) -> None:
         action="store_true",
         help="print the run as one JSON document: every gate, its findings "
         "by key, what was accepted and the verdict",
+    )
+    gate.add_argument(
+        "--all",
+        action="store_true",
+        help="print every finding of a gate, where the first "
+        f"{FINDINGS_SHOWN} are shown and the rest counted",
     )
     gate.set_defaults(func=_cmd_gate, _parser=gate)
 

@@ -93,7 +93,10 @@ one blocks.
 2. **After placement or routing:** `kforge gate --stage layout`
 3. **Before ordering anything:** `kforge gate --stage fab`
 
-Exit 0 = SHIPPABLE. Exit 1 = NOT SHIPPABLE, findings listed with keys.
+Exit 0 = SHIPPABLE. Exit 1 = NOT SHIPPABLE, findings listed with keys. A
+finding that repeats word for word is one line with its count, and a gate
+shows its first 20 different findings and counts the rest: `--all` prints
+every one.
 
 Add `--json` to read a run instead of scraping it: one document with
 `shippable`, and for each gate its `status`, `evidence`, `findings` and
