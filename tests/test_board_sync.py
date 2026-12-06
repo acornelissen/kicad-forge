@@ -529,6 +529,54 @@ def test_labels_clear_the_silkscreen_or_go_to_fab(tmp_path):
     assert "(size 1 1)" in text and "(thickness 0.15)" in text
 
 
+def _labels_and_pads(pcb):
+    """Each footprint's pad centre and reference label: {ref: (pad, label,
+    layer)}, for parts with one pad at the footprint's own position."""
+    import re
+
+    out = {}
+    for m in re.finditer(
+        r'\(footprint "TestPoint.*?\n\t\)', pcb.read_text(), re.DOTALL
+    ):
+        block = m.group(0)
+        at = re.search(r"\n\t\t\(at ([-\d.]+) ([-\d.]+)", block)
+        ref = re.search(
+            r'\(property "Reference" "([^"]+)"\s*\(at ([-\d.]+) ([-\d.]+)[^)]*\)\s*'
+            r'\(layer "([^"]+)"',
+            block,
+        )
+        fx, fy = float(at.group(1)), float(at.group(2))
+        label = (fx + float(ref.group(2)), fy + float(ref.group(3)))
+        out[ref.group(1)] = ((fx, fy), label, ref.group(4))
+    return out
+
+
+@pytest.mark.kicad
+def test_a_label_is_never_nearer_a_neighbours_pad_than_its_own(tmp_path):
+    """A row of test points 2.54 mm apart under the board's top edge: with
+    no room above, each label slid along the row until it was clear, and
+    TP3's came to rest beside TP4. The silkscreen then named the wrong
+    pads, on the row someone probes by its labels."""
+    import math
+
+    from kforge.board import labels
+
+    pcb = tmp_path / "tp.kicad_pcb"
+    row = {f"TP{i + 1}": (10.0 + i * 2.54, 28.2, 0.0, "F") for i in range(4)}
+    sync(FIX / "board" / "testpoints.net", pcb, outline=OUTLINE, placements=row)
+    report = labels(pcb)
+
+    found = _labels_and_pads(pcb)
+    assert sorted(found) == ["TP1", "TP2", "TP3", "TP4"]
+    on_silk = {r: v for r, v in found.items() if v[2] == "F.SilkS"}
+    assert sorted(set(found) - set(on_silk)) == report.fab
+    for ref, (_, label, _) in on_silk.items():
+        nearest = min(found, key=lambda other: math.dist(label, found[other][0]))
+        assert nearest == ref, f"{ref}'s label sits nearest {nearest}'s pad"
+    # Turned on end there is room under each pad, so none needs the Fab layer.
+    assert report.fab == []
+
+
 @pytest.mark.kicad
 def test_unroute_can_take_out_only_the_named_nets(tmp_path):
     """Moving one connector should not cost a whole board's routing: unroute

@@ -1513,7 +1513,32 @@ def labels(plan_path, report_path):
         ] + [
             d.GetEffectiveShape() for d in board.GetDrawings() if d.GetLayer() == silk
         ]  # fmt: skip
-        sides[back] = {"silk": silk, "pads": pads, "art": art, "labels": []}
+        # Every pad on this side with the part it belongs to: a label must
+        # end up nearer its own part's pads than anyone else's.
+        owned = [
+            (fp.GetReference(), p.GetBoundingBox())
+            for fp in footprints for p in fp.Pads() if p.IsOnLayer(cu)
+        ]  # fmt: skip
+        sides[back] = {
+            "silk": silk, "pads": pads, "art": art, "labels": [], "owned": owned,
+        }  # fmt: skip
+
+    def away(box, x, y):
+        """How far a point is from a box; 0 inside it."""
+        dx = max(box.GetLeft() - x, 0, x - box.GetRight())
+        dy = max(box.GetTop() - y, 0, y - box.GetBottom())
+        return math.hypot(dx, dy)
+
+    def its_own(box, ref, side):
+        """Is this label nearer its own part's pads than any other part's?
+        One that is not names the wrong pad to whoever reads the board. A
+        part with no pad on this side has nothing to be nearer to."""
+        x, y = box.Centre().x, box.Centre().y
+        own = [away(b, x, y) for r, b in side["owned"] if r == ref]
+        if not own:
+            return True
+        nearest = min(own)
+        return all(away(b, x, y) >= nearest for r, b in side["owned"] if r != ref)
 
     def inside(box):
         x0, y0, x1, y1 = box.GetLeft(), box.GetTop(), box.GetRight(), box.GetBottom()
@@ -1564,7 +1589,7 @@ def labels(plan_path, report_path):
             for x, y in _label_spots(body, lw, lh, gap):
                 ref.SetPosition(pcbnew.VECTOR2I(int(x), int(y)))
                 box = ref.GetBoundingBox()
-                if clear(box, side):
+                if clear(box, side) and its_own(box, fp.GetReference(), side):
                     side["labels"].append(box)
                     placed += 1
                     done = True

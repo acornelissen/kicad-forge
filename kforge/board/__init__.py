@@ -904,8 +904,9 @@ def labels(
     """Put every reference label where it clears each pad's mask opening,
     all other silkscreen, the labels already placed and the board edge by
     gap_mm (edge_mm to the edge), trying spots around its part, larger parts
-    first. A label that fits nowhere goes to the Fab layer, so it stays on
-    the assembly drawing. The defaults are JLCPCB's minimum legible text:
+    first. A spot nearer another part's pad than the label's own is passed
+    over: there the label would name the wrong part. A label that fits
+    nowhere goes to the Fab layer, so it stays on the assembly drawing. The defaults are JLCPCB's minimum legible text:
     1.0 mm high, 0.15 mm stroke.
     """
     pcb = Path(pcb).resolve()
