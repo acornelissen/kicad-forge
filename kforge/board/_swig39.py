@@ -1199,12 +1199,30 @@ def unroute(plan_path, report_path):
         )
 
 
+def _open_count(board):
+    """How many connections the board still lacks, with its pours filled
+    as they would be now."""
+    _refill(board)
+    board.BuildConnectivity()
+    connectivity = board.GetConnectivity()
+    connectivity.RecalculateRatsnest()
+    return connectivity.GetUnconnectedCount(False)
+
+
 def remove(plan_path, report_path):
     """Take out groups a DRC check flagged: each is a via and/or track,
-    identified by its exact coordinates, or any item by its uuid."""
+    identified by its exact coordinates, or any item by its uuid.
+
+    With keep_ties, a via is taken out only if the board is no less
+    connected without it. One that some pour hangs from is put back and
+    reported: DRC can call such a via dangling, and removing it leaves a
+    pad open on a board every command then reports as fine."""
     with open(plan_path) as f:
         plan = json.load(f)
     board = pcbnew.LoadBoard(plan["pcb"])
+    keep_ties = bool(plan.get("keep_ties"))
+    before = _open_count(board) if keep_ties else 0
+    taken = []
     # A via from a DRC report comes through JSON in millimetres, so match
     # within 1 um rather than exactly.
     vias = [tuple(g["via"]) for g in plan["groups"] if g["via"]]
@@ -1218,12 +1236,32 @@ def remove(plan_path, report_path):
         track_hit = t.GetClass() == "PCB_TRACK" and (
             (t.GetStart().x, t.GetStart().y, t.GetEnd().x, t.GetEnd().y) in tracks
         )
-        if via_hit or track_hit or t.m_Uuid.AsString() in uuids:
+        if via_hit and keep_ties:
+            board.Remove(t)  # kept alive, in case it has to go back
+            taken.append(t)
+        elif via_hit or track_hit or t.m_Uuid.AsString() in uuids:
             board.Delete(t)
+    kept = []
+    if taken and _open_count(board) > before:
+        # Some of them held a pour to its net. Put all back and take them
+        # one at a time, in a fixed order, keeping each the board needs.
+        for t in taken:
+            board.Add(t)
+        taken.sort(key=lambda t: (t.GetPosition().x, t.GetPosition().y))
+        for t in taken:
+            board.Remove(t)
+            if _open_count(board) > before:
+                board.Add(t)
+                kept.append(
+                    [
+                        round(pcbnew.ToMM(t.GetPosition().x), 4),
+                        round(pcbnew.ToMM(t.GetPosition().y), 4),
+                    ]
+                )
     _refill(board)
     pcbnew.SaveBoard(plan["pcb"], board)
     with open(report_path, "w") as f:
-        json.dump({}, f)
+        json.dump({"kept": kept}, f)
 
 
 def _label_spots(box, lw, lh, gap):

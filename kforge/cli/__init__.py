@@ -1516,6 +1516,11 @@ def _cmd_board_clean(args: argparse.Namespace) -> int:
     print(
         f"removed {report.vias} dangling via(s), {report.tracks} track(s) -> {args.pcb}"
     )
+    if report.kept:
+        print(
+            f"  kept {len(report.kept)} via(s) DRC calls dangling, each the only "
+            f"tie of a pour to its net: {'; '.join(report.kept)}"
+        )
     return 0
 
 

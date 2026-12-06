@@ -206,16 +206,21 @@ def export_svgs(
 PARITY_NOT_RUN = "Failed to fetch schematic netlist for parity tests"
 
 
-def drc_json(pcb: Path) -> dict:
+def drc_json(pcb: Path, *, refill: bool = False) -> dict:
     """KiCad's DRC report for a board, every severity, as parsed JSON. When
     the schematic-parity test could not run, the report gains a
-    "parity_not_run" entry holding the line kicad-cli printed."""
+    "parity_not_run" entry holding the line kicad-cli printed.
+
+    DRC reads the pour fills saved in the file. With refill, KiCad fills
+    them afresh for this check, without saving: for a caller about to act
+    on what is and is not connected."""
     with tempfile.TemporaryDirectory() as td:
         out = Path(td) / "drc.json"
         r = _run(
             [
                 "pcb",
                 "drc",
+                *(["--refill-zones"] if refill else []),
                 "--schematic-parity",
                 "--severity-all",
                 "--format",

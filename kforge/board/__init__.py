@@ -57,6 +57,9 @@ class StitchReport:
     vias: int
     tracks: int
     unplaced: list[str]  # targets no clear spot was found for
+    # clean only: vias DRC called dangling that were left in, as "x, y" in
+    # mm, because taking each out left more of the board unconnected.
+    kept: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -865,12 +868,19 @@ def clean(pcb: Path) -> StitchReport:
     KiCad's own "Cleanup Tracks & Vias" skips locked items, so a fanout via
     the router never used would survive it. The stub it sat on stays unless
     DRC calls it dangling too, as it does the stubs a moved part leaves.
+
+    Two things keep it from taking a via the board needs. The pours are
+    filled before DRC is asked, since a pour changed after the last fill is
+    not there for it and a via into that pour looks tied on one layer only.
+    And a via whose removal leaves more of the board unconnected is put
+    back and reported in `kept`: it was some pour's only tie to its net,
+    whatever DRC called it.
     """
     from kforge.kicad import drc_json
 
     pcb = Path(pcb).resolve()
     groups, tracks = [], 0
-    for v in drc_json(pcb).get("violations", []):
+    for v in drc_json(pcb, refill=True).get("violations", []):
         for item in v["items"]:
             desc = item.get("description", "")
             if v["type"] == "via_dangling" and desc.startswith("Via"):
@@ -882,9 +892,13 @@ def clean(pcb: Path) -> StitchReport:
                      "label": "dangling track"}
                 )  # fmt: skip
                 tracks += 1
+    kept: list[str] = []
     if groups:
-        _run({"pcb": str(pcb), "groups": groups}, "remove")
-    return StitchReport(vias=len(groups) - tracks, tracks=tracks, unplaced=[])
+        done = _run({"pcb": str(pcb), "groups": groups, "keep_ties": True}, "remove")
+        kept = [f"{x:g}, {y:g}" for x, y in done.get("kept", [])]
+    return StitchReport(
+        vias=len(groups) - tracks - len(kept), tracks=tracks, unplaced=[], kept=kept
+    )
 
 
 @dataclass

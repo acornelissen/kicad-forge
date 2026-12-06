@@ -1058,6 +1058,99 @@ def test_clean_removes_dangling_vias_even_locked_ones(tmp_path):
     assert pcb.read_text().count("(segment") == added.tracks  # the stubs stay
 
 
+def _stitched_plane_board(tmp_path):
+    """Four layers, GND poured on In1, every GND pad stitched to it."""
+    from kforge.board import stitch
+
+    pcb = _small_4layer(tmp_path)
+    assert stitch(pcb, ["GND"]).vias > 0
+    return pcb
+
+
+def _open_gnd(pcb):
+    from kforge.kicad import drc_json
+
+    return [
+        v for v in drc_json(pcb, refill=True).get("unconnected_items", [])
+        if any("[GND]" in i["description"] for i in v["items"])
+    ]  # fmt: skip
+
+
+def _gnd_vias(pcb):
+    """(x, y) in nm of every GND via, in file order."""
+    import re
+
+    return [
+        (round(float(x) * 1e6), round(float(y) * 1e6))
+        for x, y in re.findall(
+            r'\(via\s+\(at ([-\d.]+) ([-\d.]+)\)(?:(?!\n\t\)).)*?\(net "GND"\)',
+            pcb.read_text(),
+            re.DOTALL,
+        )
+    ]
+
+
+@pytest.mark.kicad
+def test_clean_keeps_a_via_that_is_a_pads_only_way_to_its_plane(tmp_path):
+    """A stitch via was reported as dangling, clean took it out, and the pad
+    it tied to the ground plane was left open while every command exited 0.
+    Whatever DRC calls a via, clean does not remove one whose removal leaves
+    more of the board unconnected than before, and it says which it kept."""
+    from kforge.board import _run
+
+    pcb = _stitched_plane_board(tmp_path)
+    assert _open_gnd(pcb) == []
+    needed = _gnd_vias(pcb)
+    assert needed
+
+    # Hand clean's own remover every stitch via, as if DRC had named them.
+    groups = [{"via": list(v), "track": None, "label": "dangling via"} for v in needed]
+    report = _run({"pcb": str(pcb), "groups": groups, "keep_ties": True}, "remove")
+
+    assert _open_gnd(pcb) == []
+    assert sorted(_gnd_vias(pcb)) == sorted(needed)
+    assert len(report["kept"]) == len(needed)
+
+
+@pytest.mark.kicad
+def test_clean_judges_vias_on_freshly_filled_pours(tmp_path):
+    """DRC reads the fills saved in the file. A pour drawn or changed since
+    the last fill is not there for it, so a via into that pour looks tied on
+    one layer only. clean has the pours filled before it asks."""
+    import subprocess
+
+    from kforge.board import clean, kicad_python
+
+    pcb = _stitched_plane_board(tmp_path)
+    x, y = _gnd_vias(pcb)[0]
+    # Take the via's stub away and pour GND on the front over where it was:
+    # the via is now the front pour's tie to the plane. Saved unfilled.
+    script = tmp_path / "pour.py"
+    script.write_text(
+        "import pcbnew, os\n"
+        f"b = pcbnew.LoadBoard({str(pcb)!r})\n"
+        f"at = pcbnew.VECTOR2I({x}, {y})\n"
+        "for t in list(b.GetTracks()):\n"
+        "    if t.GetClass() == 'PCB_TRACK' and (t.GetStart() == at or t.GetEnd() == at):\n"
+        "        b.Delete(t)\n"
+        "z = pcbnew.ZONE(b); z.SetLayer(pcbnew.F_Cu); z.SetNet(b.FindNet('GND'))\n"
+        "o = z.Outline(); o.NewOutline(); M = pcbnew.FromMM\n"
+        "for px, py in ((-3, -3), (3, -3), (3, 3), (-3, 3)):\n"
+        "    o.Append(at.x + M(px), at.y + M(py))\n"
+        "z.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL); z.SetIsFilled(False)\n"
+        "b.Add(z)\n"
+        f"pcbnew.SaveBoard({str(pcb)!r}, b)\n"
+        "os._exit(0)\n"
+    )
+    subprocess.run([kicad_python(), str(script)], check=True, capture_output=True)
+    before = _gnd_vias(pcb)
+
+    report = clean(pcb)
+
+    assert (x, y) in _gnd_vias(pcb), "the pour's tie to the plane was removed"
+    assert sorted(_gnd_vias(pcb)) == sorted(before) and report.vias == 0
+
+
 def test_dsn_forbids_vias_in_smd_pads():
     """KiCad's Specctra export leaves via_at_smd unset, and Freerouting then
     drops vias inside SMD pads: eight on Diptynch's main board, which PCB-
