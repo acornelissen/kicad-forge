@@ -8,7 +8,9 @@ name: Release
 # release.yml and environment pypi. On GitHub: create the "pypi"
 # environment, ideally with a required reviewer.
 #
-# Once tags exist, board repos should pin gate.yml to a tag, not @main.
+# Board repos pin gate.yml to a release tag. When the version changes, the
+# tag named in README.md, gate.yml's header and examples/ changes with it;
+# tests/test_workflows.py holds them to the version in kforge/__init__.py.
 
 on:
   push:

@@ -2,22 +2,26 @@ name: kforge gates
 
 # Runs kicad-forge's gates on every pull request.
 #
-# Pin both refs below to a kicad-forge release tag once you depend on this:
-# a gate that changes under the repo is a check you cannot reproduce.
+# Both refs in each job are pinned to one kicad-forge release: a gate that
+# changes under the repo is a check you cannot reproduce. To take a newer
+# kicad-forge, change every one of them to its tag.
 on: [pull_request]
 
 jobs:
   sch:
-    uses: acornelissen/kicad-forge/.github/workflows/gate.yml@main
+    uses: acornelissen/kicad-forge/.github/workflows/gate.yml@__KFORGE_TAG__
     with:
       stage: sch
+      kforge-ref: __KFORGE_TAG__
   # Turn these on once __NAME__.kicad_pcb is committed. Before that they
   # refuse, correctly: there is no board to check.
   # layout:
-  #   uses: acornelissen/kicad-forge/.github/workflows/gate.yml@main
+  #   uses: acornelissen/kicad-forge/.github/workflows/gate.yml@__KFORGE_TAG__
   #   with:
   #     stage: layout
+  #     kforge-ref: __KFORGE_TAG__
   # fab:
-  #   uses: acornelissen/kicad-forge/.github/workflows/gate.yml@main
+  #   uses: acornelissen/kicad-forge/.github/workflows/gate.yml@__KFORGE_TAG__
   #   with:
   #     stage: fab
+  #     kforge-ref: __KFORGE_TAG__

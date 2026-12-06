@@ -6,22 +6,25 @@ name: kforge gate
 #   on: [pull_request]
 #   jobs:
 #     sch:
-#       uses: acornelissen/kicad-forge/.github/workflows/gate.yml@main
+#       uses: acornelissen/kicad-forge/.github/workflows/gate.yml@v0.1.0
 #       with:
 #         stage: sch
+#         kforge-ref: v0.1.0
 #     layout:
-#       uses: acornelissen/kicad-forge/.github/workflows/gate.yml@main
+#       uses: acornelissen/kicad-forge/.github/workflows/gate.yml@v0.1.0
 #       with:
 #         stage: layout
+#         kforge-ref: v0.1.0
 #     fab:
-#       uses: acornelissen/kicad-forge/.github/workflows/gate.yml@main
+#       uses: acornelissen/kicad-forge/.github/workflows/gate.yml@v0.1.0
 #       with:
 #         stage: fab
+#         kforge-ref: v0.1.0
 #
-# Once kicad-forge has tagged releases, pin both the `uses:` ref above and
-# `kforge-ref` below to the same tag, not `main` - a moving target on a
-# reusable workflow other repos depend on is how their CI breaks
-# unexpectedly.
+# Pin both the `uses:` ref and `kforge-ref` to the same release tag, as
+# above, not to `main`: a moving target on a reusable workflow other repos
+# depend on is how their CI breaks unexpectedly. Left out, `kforge-ref`
+# installs kforge from `main`.
 #
 # Call it from `pull_request`, as above, never from `pull_request_target`:
 # that event runs with the base repo's secrets, and the gates run tools over

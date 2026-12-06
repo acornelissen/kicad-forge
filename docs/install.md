@@ -28,7 +28,7 @@ runs board commands in that Python and not in its own.
 ## kforge
 
 ```sh
-uv tool install "kicad-forge[skidl] @ git+https://github.com/acornelissen/kicad-forge"
+uv tool install "kicad-forge[skidl]"
 kforge --version
 ```
 

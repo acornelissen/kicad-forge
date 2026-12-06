@@ -18,7 +18,7 @@ import json
 import re
 from pathlib import Path
 
-from kforge import ForgeError
+from kforge import ForgeError, __version__
 from kforge.board import FREEROUTING_SHA256, FREEROUTING_VERSION
 from kforge.facts import FabProfile, load_fab_profile
 from kforge.harness.sync import sync_repo
@@ -172,6 +172,8 @@ def new_board(dest: Path, name: str | None = None, fab: str = "jlcpcb") -> list[
         "__FAB__": fab,
         "__FAB_NAME__": profile.name,
         "__FREEROUTING_VERSION__": FREEROUTING_VERSION,
+        # The release this kforge is, which its workflow pins the repo to.
+        "__KFORGE_TAG__": f"v{__version__}",
         "__FREEROUTING_SHA256__": FREEROUTING_SHA256,
     }
     starters = importlib.resources.files("kforge.scaffold").joinpath("files")

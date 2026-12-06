@@ -87,7 +87,7 @@ installed and what each missing one blocks.
 A new board, from nothing to a fab package you could order:
 
 ```sh
-uv tool install "kicad-forge[skidl] @ git+https://github.com/acornelissen/kicad-forge"
+uv tool install "kicad-forge[skidl]"
 kforge new blinky && cd blinky
 mise install && mise run setup    # Java, a pinned Freerouting, then kforge doctor
 mise run capture                  # SKiDL circuit -> drawn schematic
@@ -107,7 +107,7 @@ to finish.
 On a board you already have:
 
 ```sh
-uv tool install git+https://github.com/acornelissen/kicad-forge
+uv tool install kicad-forge
 cd my-board
 kforge doctor                 # is this repo ready, and which tools are installed?
 kforge next                   # where is each board, and what comes next?
@@ -216,7 +216,7 @@ time:
 ## Install
 
 ```sh
-uv tool install "kicad-forge[skidl] @ git+https://github.com/acornelissen/kicad-forge"
+uv tool install "kicad-forge[skidl]"
 kforge doctor
 ```
 
@@ -294,12 +294,15 @@ stage on every pull request in a board repo:
 on: [pull_request]
 jobs:
   fab:
-    uses: acornelissen/kicad-forge/.github/workflows/gate.yml@main
+    uses: acornelissen/kicad-forge/.github/workflows/gate.yml@v0.1.0
     with:
       stage: fab
+      kforge-ref: v0.1.0
 ```
 
-See the header of `gate.yml` for its inputs.
+Pin both to the same release tag, so the gates a pull request runs are
+the ones you chose and not whatever `main` holds that day. See the header
+of `gate.yml` for its inputs.
 
 ## Develop
 
