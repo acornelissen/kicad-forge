@@ -13,9 +13,9 @@ source, which is the whole of its authority.
     verified_on = "2026-12-06"
 
     [[require]]
-    pins = ["IN"]
+    pins = ["OUT"]
     cap = { min_uf = 1.0, to = "GND" }
-    why = "input capacitor, section 7.3, p5"
+    why = "C_OUT is 1 uF minimum: section 6.3 p5"
 
 A rule names pins of the part, by number or by the name its symbol gives
 them (a name several pins share covers each), and one of four checks:

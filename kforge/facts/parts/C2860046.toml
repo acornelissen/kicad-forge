@@ -4,11 +4,9 @@ source = "TI TPS7A02 datasheet SBVS277C (July 2019, revised September 2022)"
 verified_on = "2026-12-06"
 
 # DQN package, Table 5-1 on p3: 1 OUT, 2 GND, 3 EN, 4 IN, 5 the thermal pad.
-
-[[require]]
-pins = ["4"]
-cap = { min_uf = 1.0, to = "2" }
-why = "1 uF or larger ceramic capacitor from IN to ground: Table 5-1 p3, and C_IN in section 6.3 p5"
+# No rule for an input capacitor: section 8.1.2 on p23 says one "is not
+# required for stability", and C_IN in section 6.3 p5 has a nominal value
+# and no minimum. It is recommended, which is not a requirement.
 
 [[require]]
 pins = ["1"]

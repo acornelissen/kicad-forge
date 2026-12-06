@@ -76,8 +76,12 @@ check.
 - for each `[[require]]` rule, a `why` that says what the datasheet asks
   and where: the section, table or figure, and the page
 
-A rule states only what the datasheet states. "Use a 1 uF or larger
-capacitor" is a rule; "decoupling is good practice" is not. Name pins by
+A rule states only what the datasheet requires. "A capacitor of 1 uF or
+larger is required" is a rule; "decoupling is good practice" is not, and
+neither is a value the datasheet only recommends or shows in its typical
+circuit. The TPS7A02's datasheet recommends an input capacitor and says in
+as many words that one is not required, so its fact has no rule for it.
+Name pins by
 the package's own numbers where the part comes in several packages, since
 the fact is for one LCSC number and so one package.
 
