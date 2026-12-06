@@ -369,3 +369,171 @@ def test_a_locked_part_is_an_anchor_whether_or_not_it_is_named():
     result = pack(layout, anchors={"U1"}, side="F")
     assert set(result.placements) == {"C1"}
     assert result.locked == ("C2",)
+
+
+# --- a routed board: tracks already there are in the way of a new pad
+
+
+def _routed(tracks):
+    """U1 with a VDD pin on its right, a cap to pack beside it, and tracks
+    as [x1, y1, x2, y2, width, side, net]. The cap's pads are 0.5 x 0.6."""
+    cap = _two_pad("VDD", "GND")
+    for pad in cap["pads"]:
+        x, y = pad["pos"]
+        pad["box"] = [x - 0.25, y - 0.3, x + 0.25, y + 0.3]
+    layout = _layout({"U1": _ic(10, 10, [("1", "VDD", 1.2, 0)]), "C1": cap})
+    layout.tracks = tracks
+    return layout
+
+
+def _track_gap(layout, placement, track):
+    """Copper to copper: from the nearest pad of C1 to the track's edge. The
+    pads are 0.5 x 0.6 as drawn, and the other way round on a quarter turn."""
+    from kforge.board.place import _box_seg_dist
+
+    x, y, rot, _ = placement
+    w, h = (0.6, 0.5) if int(rot) % 180 == 90 else (0.5, 0.6)
+    x1, y1, x2, y2, width = track[:5]
+    return (
+        min(
+            _box_seg_dist(
+                (px - w / 2, py - h / 2, px + w / 2, py + h / 2), (x1, y1), (x2, y2)
+            )
+            for px, py in _pads_at(layout, "C1", x, y, rot).values()
+        )
+        - width / 2
+    )
+
+
+def test_a_new_part_is_not_packed_onto_another_nets_track():
+    """Adding one part to a routed board put its pad on a 0.5 mm VBUS track:
+    the packer looked at courtyards, pads, vias and the edge, never tracks."""
+    from kforge.board.place import pack
+
+    clear = pack(_routed([]), anchors={"U1"}, side="F").placements["C1"]
+    # A VBUS track right through the spot the cap takes on a clear board.
+    x, y = clear[0], clear[1]
+    track = [x - 3, y, x + 3, y, 0.5, "F", "VBUS"]
+    layout = _routed([track])
+    packed = pack(layout, anchors={"U1"}, side="F").placements["C1"]
+    assert packed != clear
+    assert _track_gap(layout, packed, track) >= 0.15
+
+
+def test_a_track_of_the_pads_own_net_is_not_in_its_way():
+    """A part packed again on a routed board must land where it was: its
+    own tracks end on its pads."""
+    from kforge.board.place import pack
+
+    clear = pack(_routed([]), anchors={"U1"}, side="F").placements["C1"]
+    x, y, rot, _ = clear
+    pads = _pads_at(_routed([]), "C1", x, y, rot)
+    own = [[*pads["1"], 11.2, 10, 0.3, "F", "VDD"],
+           [*pads["2"], pads["2"][0], pads["2"][1] + 4, 0.3, "F", "GND"]]  # fmt: skip
+    assert pack(_routed(own), anchors={"U1"}, side="F").placements["C1"] == clear
+
+
+def test_the_spot_a_part_already_stands_on_is_never_refused_for_its_tracks():
+    """Packing a routed board again: a part whose pad corner reads as too
+    near a neighbour's track must stay put, or the routing drawn to it is
+    left behind. What stands there is the router's and DRC's business."""
+    from kforge.board.place import pack
+
+    clear = pack(_routed([]), anchors={"U1"}, side="F").placements["C1"]
+    x, y, rot, _ = clear
+    track = [x - 3, y, x + 3, y, 0.5, "F", "VBUS"]
+    layout = _routed([track])
+    cap = layout.parts["C1"]
+    cap["pos"], cap["rot"] = [x, y], rot
+    assert pack(layout, anchors={"U1"}, side="F").placements["C1"] == clear
+
+
+def test_the_clearance_kept_is_the_boards_own():
+    from kforge.board.place import pack
+
+    clear = pack(_routed([]), anchors={"U1"}, side="F").placements["C1"]
+    x, y = clear[0], clear[1]
+    track = [x - 3, y, x + 3, y, 0.5, "F", "VBUS"]
+    for rule in (0.1, 0.4):
+        layout = _routed([track])
+        layout.clearance = rule
+        packed = pack(layout, anchors={"U1"}, side="F").placements["C1"]
+        assert _track_gap(layout, packed, track) >= rule - 1e-9
+
+
+def test_a_track_on_the_other_side_is_not_in_the_way():
+    from kforge.board.place import pack
+
+    clear = pack(_routed([]), anchors={"U1"}, side="F").placements["C1"]
+    x, y = clear[0], clear[1]
+    back = [[x - 3, y, x + 3, y, 0.5, "B", "VBUS"]]
+    assert pack(_routed(back), anchors={"U1"}, side="F").placements["C1"] == clear
+
+
+def test_a_board_read_without_tracks_packs_as_before():
+    """Layouts built before tracks were read have none."""
+    from kforge.board.place import Layout
+
+    assert Layout(outline=[], holes=[], keepouts={}, vias=[], parts={}).tracks == []
+
+
+# --- the same, on a real routed board
+
+
+def _tutorial_board(tmp_path):
+    import shutil
+    from pathlib import Path
+
+    example = Path(__file__).resolve().parents[1] / "examples" / "qwiic-power"
+    shutil.copytree(example, tmp_path / "board")
+    return tmp_path / "board"
+
+
+@pytest.mark.kicad
+def test_packing_a_routed_board_again_moves_nothing(tmp_path, monkeypatch):
+    """The tutorial board is routed. Its passives packed again must land
+    where its committed pack.toml has them, or `mise run board` on a
+    finished board would walk parts away from their tracks."""
+    from kforge.cli import main
+
+    board = _tutorial_board(tmp_path)
+    monkeypatch.chdir(board)
+    argv = ["board", "place", "--pcb", "qwiic-power.kicad_pcb"]
+    assert main([*argv, "--anchors", "place.toml", "--out", "again.toml"]) == 0
+    assert (board / "again.toml").read_text() == (board / "pack.toml").read_text()
+
+
+@pytest.mark.kicad
+def test_a_part_added_to_a_routed_board_lands_clear_of_its_tracks(tmp_path):
+    """The case that shipped a short: every part an anchor but one new 0603,
+    which the packer put with a pad on a routed track."""
+    import copy
+
+    from kforge.board.place import _box_seg_dist, board_layout, pack
+
+    layout = board_layout(_tutorial_board(tmp_path) / "qwiic-power.kicad_pcb")
+    assert layout.clearance and layout.clearance > 0
+    assert {t[5] for t in layout.tracks} <= {"F", "B"}
+    assert {"GND", "VBUS", "3V3"} <= {t[6] for t in layout.tracks}
+
+    # A new capacitor from VBUS to ground, still where sync dropped it.
+    new = copy.deepcopy(layout.parts["C1"])
+    new["pos"] = [-20.0, -20.0]
+    nets = {"1": "VBUS", "2": "GND"}
+    for pad in new["pads"]:
+        pad["net"] = nets[pad["num"]]
+    layout.parts["C9"] = new
+    result = pack(layout, anchors=set(layout.parts) - {"C9"}, side="F")
+    x, y, turn, _ = result.placements["C9"]
+
+    shape = new["shapes"]["F"][str(int(turn))]
+    quarter = round(turn - new["rot"]) % 180 == 90
+    for pad in new["pads"]:
+        x0, y0, x1, y1 = pad["box"]
+        w, h = (y1 - y0, x1 - x0) if quarter else (x1 - x0, y1 - y0)
+        dx, dy = shape["pads"][pad["num"]]
+        box = (x + dx - w / 2, y + dy - h / 2, x + dx + w / 2, y + dy + h / 2)
+        for x1_, y1_, x2_, y2_, width, side, net in layout.tracks:
+            if side == "F" and net != pad["net"]:
+                gap = _box_seg_dist(box, (x1_, y1_), (x2_, y2_)) - width / 2
+                assert gap >= layout.clearance - 1e-6, (pad["num"], net, gap)

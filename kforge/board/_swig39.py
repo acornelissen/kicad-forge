@@ -1389,7 +1389,7 @@ def copper(plan_path, report_path):
 
 def layout(plan_path, report_path):
     """The geometry kforge board place packs against, in the outline frame:
-    outline and holes, footprint rule areas per side, vias, and every
+    outline and holes, footprint rule areas per side, vias, outer tracks, and every
     footprint's pads and courtyard (two-pad parts also at every turn)."""
     with open(plan_path) as f:
         plan = json.load(f)
@@ -1418,6 +1418,21 @@ def layout(plan_path, report_path):
             ]
             d = round(pcbnew.ToMM(t.GetWidth(t.TopLayer())), 4)
             vias.append(pt(t.GetPosition()) + [d, sides])
+    # Tracks on the outer layers, each as its straight run; an arc as the
+    # two chords through its middle, which is close enough to keep a pad off.
+    tracks = []
+    for t in board.GetTracks():
+        if t.GetClass() not in ("PCB_TRACK", "PCB_ARC"):
+            continue
+        side = {pcbnew.F_Cu: "F", pcbnew.B_Cu: "B"}.get(t.GetLayer())
+        if side is None:
+            continue
+        ends = [t.GetStart(), t.GetEnd()]
+        if t.GetClass() == "PCB_ARC":
+            ends.insert(1, t.GetMid())
+        width = round(pcbnew.ToMM(t.GetWidth()), 4)
+        for i in range(len(ends) - 1):  # no itertools.pairwise on Python 3.9
+            tracks.append(pt(ends[i]) + pt(ends[i + 1]) + [width, side, t.GetNetname()])
     parts = {}
     for fp in board.GetFootprints():
         back = fp.IsFlipped()
@@ -1454,6 +1469,10 @@ def layout(plan_path, report_path):
                 "holes": holes,
                 "keepouts": keepouts,
                 "vias": vias,
+                "tracks": tracks,
+                "clearance": round(
+                    pcbnew.ToMM(board.GetDesignSettings().m_MinClearance), 4
+                ),
                 "parts": parts,
             },
             f,

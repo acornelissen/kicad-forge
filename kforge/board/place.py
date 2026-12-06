@@ -10,6 +10,12 @@ anchor pins on the same nets. This is that packer.
     already there by `gap`, and clear of pads: imported courtyards do not
     always cover their own pads, and a cap packed against one landed on a
     pin.
+  * On a routed board, a pad also stays clear of every track on its side
+    that belongs to another net, by the board's own minimum clearance: a
+    part added later was packed with its pad on a supply track. A track of
+    the pad's own net is not in its way, and the spot a part already
+    stands on is never refused for its tracks, so packing a routed board
+    again moves nothing the routing was drawn to.
   * A pad aims at the nearest anchor pad on its own net, ground aside (it
     is everywhere). A pin target (`pins`) aims a part at one pad instead:
     on a rail with many pins, nearest is whichever part happens to be
@@ -36,6 +42,8 @@ from kforge import ForgeError
 
 GROUND = "GND"
 TURNS = (0, 90, 180, 270)
+# Copper a packed pad keeps away from: an anchor's pad, another net's track.
+PAD_CLEAR = 0.15
 
 Box = tuple[float, float, float, float]
 Point = tuple[float, float]
@@ -53,6 +61,10 @@ class Layout:
     keepouts: dict[str, list[list[list[float]]]]
     vias: list[list]  # x, y, diameter, and the outer sides it reaches
     parts: dict[str, dict]
+    # Tracks on the outer layers: x1, y1, x2, y2, width, side, net.
+    tracks: list[list] = field(default_factory=list)
+    # The board's minimum copper clearance, mm; None when it was not read.
+    clearance: float | None = None
 
 
 @dataclass
@@ -164,10 +176,34 @@ class _Grid:
         )
 
 
+class _Tracks:
+    """The tracks on one side, bucketed like _Grid: a routed board has
+    thousands, and a candidate is near a handful."""
+
+    def __init__(self, tracks, side: str):
+        self.grid = _Grid()
+        self.cells: dict[tuple[int, int], list[tuple]] = {}
+        for x1, y1, x2, y2, width, on, net in tracks:
+            if on != side:
+                continue
+            a, b, half = (x1, y1), (x2, y2), width / 2
+            for k in self.grid._keys(_grow(_bbox((a, b)), half), 0.0):
+                self.cells.setdefault(k, []).append((a, b, half, net))
+
+    def near(self, box: Box, clear: float, net: str) -> bool:
+        """Is copper of another net within `clear` of this pad?"""
+        return any(
+            (other != net or not net) and _box_seg_dist(box, a, b) < half + clear
+            for k in self.grid._keys(box, clear)
+            for a, b, half, other in self.cells.get(k, ())
+        )
+
+
 class _Packer:
     def __init__(self, layout: Layout, side: str, gap: float, edge: float):
         self.layout, self.side, self.gap, self.edge = layout, side, gap, edge
         self.occupied = _Grid()
+        self.tracks = _Tracks(layout.tracks, side)
         # A via is an obstacle only on a side it reaches, as the box it
         # covers; a laser via between F.Cu and In1.Cu never reaches the back.
         for v in layout.vias:
@@ -201,6 +237,33 @@ class _Packer:
         return not any(
             _overlap(box, kb, 0.0) and _box_hits_poly(box, k) for kb, k in self.keepouts
         )
+
+    def pads_clear(self, part, shape, x: float, y: float, turn: int) -> bool:
+        """No pad of `part`, placed at (x, y) in this turn, is on or within
+        the board's clearance of a track of another net.
+
+        Where the part already stands is always clear: the tracks there
+        were routed to it, and refusing the spot over a rounded pad corner
+        or a clearance read differently would move a part off its routing."""
+        if not self.tracks.cells:
+            return True
+        quarter = round(turn - part["rot"]) % 180 == 90
+        if (
+            part["side"] == self.side
+            and round(turn - part["rot"]) % 360 == 0
+            and math.dist((x, y), part["pos"]) < 0.006
+        ):
+            return True
+        clear = self.layout.clearance
+        clear = PAD_CLEAR if clear is None else clear
+        for p in part["pads"]:
+            x0, y0, x1, y1 = p["box"]
+            w, h = (y1 - y0, x1 - x0) if quarter else (x1 - x0, y1 - y0)
+            dx, dy = shape["pads"][p["num"]]
+            box = (x + dx - w / 2, y + dy - h / 2, x + dx + w / 2, y + dy + h / 2)
+            if self.tracks.near(box, clear, p["net"]):
+                return False
+        return True
 
 
 def pack(
@@ -250,7 +313,7 @@ def pack(
         for p in part["pads"]:
             pin_at[(ref, p["num"])] = (tuple(p["pos"]), p["net"])
             if side in p["sides"]:
-                packer.occupied.add(_grow(tuple(p["box"]), 0.15))
+                packer.occupied.add(_grow(tuple(p["box"]), PAD_CLEAR))
             if p["net"]:
                 targets.setdefault(p["net"], []).append(tuple(p["pos"]))
 
@@ -306,7 +369,7 @@ def pack(
         if not aim:
             result.unplaced.append(ref)
             continue
-        best = _search(packer, part["shapes"][side], aim, part["pads"], reach)
+        best = _search(packer, part, aim, reach)
         if best is None:
             result.unplaced.append(ref)
             continue
@@ -331,7 +394,7 @@ def _grow(box: Box, by: float) -> Box:
     return (box[0] - by, box[1] - by, box[2] + by, box[3] + by)
 
 
-def _search(packer, shapes, aim, pads, reach, step=0.1):
+def _search(packer, part, aim, reach, step=0.1):
     """The lowest-cost legal spot and turn, searched in rings out from each
     pin the part aims at, nearest pins first; each search stops once its
     ring is farther out than the best cost found so far.
@@ -342,11 +405,12 @@ def _search(packer, shapes, aim, pads, reach, step=0.1):
     centres = sorted({(round(x, 1), round(y, 1)) for ts in aim.values() for x, y in ts})
     best = None
     for cx, cy in centres:
-        best = _rings(packer, shapes, aim, pads, cx, cy, reach, step, best)
+        best = _rings(packer, part, aim, cx, cy, reach, step, best)
     return best
 
 
-def _rings(packer, shapes, aim, pads, cx, cy, reach, step, best):
+def _rings(packer, part, aim, cx, cy, reach, step, best):
+    shapes, pads = part["shapes"][packer.side], part["pads"]
     for ring in range(int(reach / step) + 1):
         r = ring * step
         n = max(8, int(2 * math.pi * r / step)) if ring else 1
@@ -357,6 +421,8 @@ def _rings(packer, shapes, aim, pads, cx, cy, reach, step, best):
                 shape = shapes[str(turn)]
                 b = shape["box"]
                 if not packer.legal((x + b[0], y + b[1], x + b[2], y + b[3])):
+                    continue
+                if not packer.pads_clear(part, shape, x, y, turn):
                     continue
                 cost = 0.0
                 for p in pads:
@@ -393,7 +459,8 @@ def board_layout(pcb: Path) -> Layout:
     d = _run({"pcb": str(Path(pcb).resolve())}, "layout")
     return Layout(
         outline=d["outline"], holes=d["holes"], keepouts=d["keepouts"],
-        vias=d["vias"], parts=d["parts"],
+        vias=d["vias"], parts=d["parts"], tracks=d.get("tracks", []),
+        clearance=d.get("clearance"),
     )  # fmt: skip
 
 
