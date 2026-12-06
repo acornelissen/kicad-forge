@@ -1,0 +1,96 @@
+"""Every fact file kforge ships, held to its own schema.
+
+The readers check a file when a gate loads it. This walks the whole store,
+so a file nobody's board happens to use is still read, and holds each to
+what a reviewer would ask of it: named for what it is about, dated, and
+saying where its numbers came from.
+"""
+
+import datetime
+import tomllib
+from pathlib import Path
+
+import pytest
+
+from kforge.facts import load_fab_profile, load_lands, load_rotations
+from kforge.facts.parts import load_part_facts, read_part_fact
+
+STORE = Path(__file__).resolve().parents[1] / "kforge" / "facts"
+
+
+# rotations/nonpolar.toml is not a part's fact: it lists the footprint
+# prefixes of two-pad parts that have no rotation to get wrong.
+NOT_A_FACT = {"nonpolar.toml"}
+
+
+def _files(kind: str) -> list[Path]:
+    return sorted(p for p in (STORE / kind).glob("*.toml") if p.name not in NOT_A_FACT)
+
+
+def _is_a_date(text: str) -> bool:
+    try:
+        today = datetime.datetime.now(datetime.UTC).date()
+        return datetime.date.fromisoformat(text) <= today + datetime.timedelta(days=1)
+    except ValueError:
+        return False
+
+
+def test_the_store_has_only_the_kinds_of_fact_there_are_readers_for():
+    kinds = sorted(
+        p.name for p in STORE.iterdir() if p.is_dir() and p.name != "__pycache__"
+    )
+    assert kinds == ["fab", "lands", "parts", "rotations"]
+    for kind in kinds:
+        assert _files(kind), kind
+        strays = [p.name for p in (STORE / kind).iterdir() if p.suffix != ".toml"]
+        assert strays in ([], [".gitkeep"]), strays
+
+
+def test_every_rotation_file_is_read_and_none_is_left_out():
+    rotations = load_rotations(None)
+    assert sorted(rotations) == sorted(p.stem for p in _files("rotations"))
+
+
+@pytest.mark.parametrize("path", _files("rotations"), ids=lambda p: p.stem)
+def test_a_rotation_fact_says_what_it_measured_and_when(path):
+    fact = load_rotations(None)[path.stem]
+    assert fact.lcsc == path.stem
+    assert fact.rotation in (0, 90, 180, 270)
+    assert fact.measured_by.strip()
+    assert 0 <= fact.residual_mm < 1, "a residual of a millimetre is not a fit"
+    assert _is_a_date(fact.verified_on), fact.verified_on
+    # An origin is measured on one footprint, and means nothing without it.
+    if fact.origin_dx_mm is not None or fact.origin_dy_mm is not None:
+        assert fact.origin_dx_mm is not None and fact.origin_dy_mm is not None
+        assert fact.footprint.strip()
+
+
+@pytest.mark.parametrize("path", _files("parts"), ids=lambda p: p.stem)
+def test_a_part_fact_cites_its_datasheet_rule_by_rule(path):
+    fact = read_part_fact(path)
+    assert fact.lcsc == path.stem and fact.mpn.strip()
+    assert _is_a_date(fact.verified_on), fact.verified_on
+    # A revision or a date, not just a maker's name.
+    assert any(ch.isdigit() for ch in fact.source), fact.source
+    for rule in fact.rules:
+        assert any(ch.isdigit() for ch in rule.why), (
+            f"no page or section in: {rule.why}"
+        )
+    assert load_part_facts()[fact.lcsc].rules == fact.rules
+
+
+def test_every_land_file_is_read():
+    lands = load_lands(None)
+    assert len(lands) == len(_files("lands"))
+    for (mpn, footprint), fact in lands.items():
+        assert mpn and footprint and fact is not None
+
+
+@pytest.mark.parametrize("path", _files("fab"), ids=lambda p: p.stem)
+def test_a_fab_profile_loads_and_names_its_source(path):
+    profile = load_fab_profile(path.stem)
+    assert profile.name.strip()
+    raw = tomllib.loads(path.read_text())
+    text = path.read_text()
+    assert "http" in text, "a fab house's limits come from a page someone can open"
+    assert raw, path.name
