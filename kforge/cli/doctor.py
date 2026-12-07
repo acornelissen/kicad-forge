@@ -215,6 +215,7 @@ def run_doctor(repo: Path) -> tuple[DoctorCheck, ...]:
         _skidl(),
         _library("symbols", "KICAD10_SYMBOL_DIR", "kforge sch render"),
         _library("footprints", "KICAD10_FOOTPRINT_DIR", "board commands"),
+        _library("3dmodels", "KICAD10_3DMODEL_DIR", "kforge board step"),
         _pcbnew(),
         _java(),
         _freerouting(),

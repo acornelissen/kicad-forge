@@ -1512,7 +1512,32 @@ def _cmd_board_sync(args: argparse.Namespace) -> int:
         if refs:
             print(f"{label:9} {len(refs):3}  {' '.join(refs)}")
     print(f"wrote {args.pcb}")
+    for line in _model_notes(Path(args.pcb)):
+        print(line)
     return 0
+
+
+def _model_notes(pcb: Path) -> list[str]:
+    """What kforge board step would stop on, said while the part is new on
+    the board. A note, not a failure: which models a machine has says
+    nothing about the board, and a fab package holds none."""
+    from kforge.board.models import check_model_files
+    from kforge.model.from_pcb import load_pcb
+
+    found = check_model_files(load_pcb(pcb), pcb.resolve().parent)
+    notes = []
+    if found.no_library:
+        notes.append(
+            "note: KiCad's 3D model library is not installed here, so kforge "
+            "board step cannot run on this machine"
+        )
+    if found.missing:
+        notes.append(
+            f"note: {len(found.missing)} 3D model(s) are not on this machine; "
+            "kforge board step will stop on them:"
+        )
+        notes += [f"  {m.line()}" for m in found.missing]
+    return notes
 
 
 def _cmd_board_stitch(args: argparse.Namespace) -> int:

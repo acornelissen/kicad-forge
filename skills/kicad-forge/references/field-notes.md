@@ -526,9 +526,13 @@ extra holds to 2.x.
   a `${KICAD10_3DMODEL_DIR}` .step that is not in the 3.1 GB bundle:
   QFN-60-1EP_7x7mm_P0.4mm_EP3.4x3.4mm, VQFN-16-1EP_3x3mm_P0.5mm_EP1.6x1.6mm,
   TDFN-8-1EP_2x2mm_P0.5mm_EP0.8x1.2mm, Texas_X2SON-4_1x1mm_P0.65mm,
-  USB_C_Receptacle_HRO_TYPE-C-31-M-12 and JST_PH_S2B-PH-SM4-TB. Check model
-  presence at placement time, not at STEP export, and fetch missing ones
-  (kicad-packages3D, or the maker's model) into the board's own library.
+  USB_C_Receptacle_HRO_TYPE-C-31-M-12 and JST_PH_S2B-PH-SM4-TB.
+  `kforge board sync` now prints a note naming each fitted part's model
+  that is not on the machine, and `kforge board step` checks them all
+  before it exports. Fetch missing ones (kicad-packages3D, or the maker's
+  model) into the board's own library. It is a note and not a gate: KiCad's
+  Docker image has no 3D library at all, and `kforge doctor` says whether
+  this machine has one.
 - **kicad-packages3D no longer holds generic QFN/DFN models** (checked
   2026-10-15 on master, dev, v5, v6 and tags 5.1.12-10.0.7): fetching the
   missing ones from KiCad does not work. EasyEDA (easyeda2kicad --3d) has

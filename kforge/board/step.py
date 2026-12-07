@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from kforge import ForgeError
+from kforge.board.models import check_model_files, fitted_with_models
 from kforge.kicad import _run
 from kforge.model import Design
 from kforge.model.from_pcb import load_pcb
@@ -39,15 +40,11 @@ class StepReport:
     bodies: int
 
 
-def _fitted_with_models(design: Design):
-    return [p for p in design.parts.values() if p.models and not p.dnp]
-
-
 def check_models(design: Design) -> None:
     """Refuse a model scale other than 1 on any axis."""
     scaled = sorted(
         f"{p.ref} ({' x '.join(f'{v:g}' for v in m.scale)})"
-        for p in _fitted_with_models(design)
+        for p in fitted_with_models(design)
         for m in p.models
         if m.scale != (1.0, 1.0, 1.0)
     )
@@ -58,10 +55,28 @@ def check_models(design: Design) -> None:
         )
 
 
+def check_files(design: Design, project: Path) -> None:
+    """Refuse before exporting when a fitted part's model is not on this
+    machine, naming every one: the export used to run to the end first."""
+    found = check_model_files(design, project)
+    if found.no_library:
+        raise ForgeError(
+            "KiCad's 3D model library is not installed on this machine, and "
+            "this board's parts name models from it: kforge doctor says where "
+            "it is looked for"
+        )
+    if found.missing:
+        lines = "\n".join(f"  {m.line()}: looked for {m.looked}" for m in found.missing)
+        raise ForgeError(
+            f"{len(found.missing)} 3D model(s) are not on this machine:\n{lines}\n"
+            "install each model, or point its footprint at one that exists"
+        )
+
+
 def missing_bodies(design: Design, step_text: str) -> list[str]:
     """Fitted parts with a model that have no body in the STEP."""
     names = set(_OCCURRENCE.findall(step_text))
-    return sorted(p.ref for p in _fitted_with_models(design) if p.ref not in names)
+    return sorted(p.ref for p in fitted_with_models(design) if p.ref not in names)
 
 
 def export_step(pcb: Path, out: Path) -> StepReport:
@@ -70,6 +85,7 @@ def export_step(pcb: Path, out: Path) -> StepReport:
     pcb = Path(pcb).resolve()
     design = load_pcb(pcb)
     check_models(design)
+    check_files(design, pcb.parent)
     with tempfile.TemporaryDirectory() as td:
         step = Path(td) / "board.step"
         _run(
@@ -88,5 +104,5 @@ def export_step(pcb: Path, out: Path) -> StepReport:
         out = Path(out)
         out.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(step, out)
-    modelled = len(_fitted_with_models(design))
+    modelled = len(fitted_with_models(design))
     return StepReport(out=out, modelled=modelled, bodies=modelled)
