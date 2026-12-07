@@ -431,9 +431,10 @@ def _cmd_facts_generate_land(args: argparse.Namespace) -> int:
 
 def _cmd_facts_verify_rotation(args: argparse.Namespace) -> int:
     from kforge.cli.rotation_verify import run_verify_rotation
-    from kforge.facts import load_rotations
+    from kforge.facts import load_rotations, same_pads
     from kforge.model import same_land
     from kforge.model.from_pcb import load_pcb
+    from kforge.model.rotation_match import board_pads_for_matching
 
     repo = Path(args.repo).resolve()
     pcb = Path(args.pcb) if args.pcb else discover(repo)[1]
@@ -451,7 +452,13 @@ def _cmd_facts_verify_rotation(args: argparse.Namespace) -> int:
         # footprint is not this part's fact, and a different angle here
         # does not contradict it.
         if fact and fact.footprint and not same_land(fact.footprint, part.footprint):
-            elsewhere = fact.footprint
+            elsewhere = f"{fact.footprint}, another footprint"
+        elif (
+            fact
+            and fact.pads
+            and not same_pads(fact.pads, board_pads_for_matching(part))
+        ):
+            elsewhere = f"a footprint called {fact.footprint} that is drawn differently"
         elif fact:
             existing = fact.rotation
 
@@ -486,61 +493,50 @@ def _cmd_facts_verify_rotation(args: argparse.Namespace) -> int:
     if m.note != "ok":
         print(f"  {m.note}")
 
-    def command(**extra) -> str:
-        return _add_rotation_command(
-            result.lcsc,
-            m.correction_deg,
-            m.residual_mm,
-            result.footprint,
-            **extra,
-        )
-
+    hint = _record_command(result.ref)
     if elsewhere:
         print(
-            f"  the recorded fact was measured on {elsewhere}, another "
-            "footprint, and does not hold here - to record this one:"
+            f"  the recorded fact was measured on {elsewhere}, and does not hold here"
         )
-        print(f"    {command(origin=(ox, oy))}")
-        return 0
-    if result.existing_rotation is None:
-        print("  no recorded fact yet - to record it:")
-        print(f"    {command(origin=(ox, oy))}")
-        return 0
-    if result.agrees:
+    elif result.existing_rotation is None:
+        print("  no recorded fact yet")
+    elif result.agrees:
         print(f"  OK - agrees with recorded fact ({result.existing_rotation})")
-        print(f"  to record the origin: {command(origin=(ox, oy))}")
-        return 0
-    print(
-        f"  DISAGREES with recorded fact ({result.existing_rotation}) - to correct it:"
+    else:
+        print(f"  DISAGREES with recorded fact ({result.existing_rotation})")
+    disagrees = not elsewhere and result.agrees is False
+
+    if not args.record:
+        print(f"  to record what was measured here: {hint}")
+        return 1 if disagrees else 0
+
+    from kforge.facts import rotation_fact_filename, write_rotation_fact
+
+    written = write_rotation_fact(
+        repo=repo,
+        lcsc=result.lcsc,
+        rotation=m.correction_deg,
+        measured_by="kforge facts verify-rotation",
+        residual_mm=round(m.residual_mm, 3),
+        footprint=result.footprint or "",
+        note=args.note or "",
+        contradicts=(f"previous fact: {result.existing_rotation}" if disagrees else ""),
+        origin=(ox, oy),
+        pads=result.pads,
     )
-    previous = f"previous fact: {result.existing_rotation}"
-    print(f"    {command(contradicts=previous)}")
-    return 1
+    _report_fact_written(
+        args.repo, "rotations", rotation_fact_filename(written.lcsc, written.footprint)
+    )
+    return 0
 
 
-def _add_rotation_command(
-    lcsc: str,
-    rotation: int,
-    residual_mm: float,
-    footprint: str | None,
-    origin: tuple[float, float] | None = None,
-    contradicts: str | None = None,
-) -> str:
-    """The `kforge facts add-rotation` line that records a measurement, for
-    someone to paste. A footprint's name comes from the board file, so every
-    value is quoted as one shell word whatever it holds."""
+def _record_command(ref: str) -> str:
+    """The command that records what verify-rotation measured, for someone
+    to run. A reference comes from the board file, so it is quoted as one
+    shell word whatever it holds."""
     import shlex
 
-    words = ["kforge", "facts", "add-rotation", lcsc, "--rotation", str(rotation)]
-    words += ["--measured-by", "kforge facts verify-rotation"]
-    words += ["--residual", f"{residual_mm:.3f}"]
-    if footprint:
-        words += ["--footprint", footprint]
-    if origin is not None:
-        words.append(f"--origin={origin[0]:.4f},{origin[1]:.4f}")
-    if contradicts:
-        words += ["--contradicts", contradicts]
-    return shlex.join(words)
+    return shlex.join(["kforge", "facts", "verify-rotation", ref, "--record"])
 
 
 def _add_facts_subcommand(subparsers) -> None:
@@ -564,7 +560,9 @@ def _add_facts_subcommand(subparsers) -> None:
     coverage.set_defaults(func=_cmd_facts_coverage)
 
     add_rotation = facts_sub.add_parser(
-        "add-rotation", help="record a measured rotation fact"
+        "add-rotation",
+        help="record a rotation measured some other way; "
+        "verify-rotation --record writes the one it measures",
     )
     add_rotation.add_argument("lcsc")
     add_rotation.add_argument(
@@ -664,6 +662,15 @@ def _add_facts_subcommand(subparsers) -> None:
     verify_rotation.add_argument("ref", help="reference designator, e.g. U2")
     verify_rotation.add_argument("--repo", default=".")
     verify_rotation.add_argument("--pcb")
+    verify_rotation.add_argument(
+        "--record",
+        action="store_true",
+        help="write what was measured as this part's rotation fact: angle, "
+        "origin, footprint and where its pads sit",
+    )
+    verify_rotation.add_argument(
+        "--note", default="", help="with --record: a note kept in the fact"
+    )
     verify_rotation.set_defaults(func=_cmd_facts_verify_rotation)
 
 

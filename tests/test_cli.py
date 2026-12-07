@@ -640,7 +640,93 @@ def test_verify_rotation_does_not_call_another_land_s_fact_a_disagreement(
     assert rc == 0
     assert "DISAGREES" not in out and "--contradicts" not in out
     assert "measured on Package_LGA:Stock_LGA-12" in out
-    assert "add-rotation C205990 --rotation 0" in out
+    assert "kforge facts verify-rotation U2 --record" in out
+
+
+def test_verify_rotation_record_writes_the_fact_it_measured(
+    tmp_path, capsys, monkeypatch
+):
+    """The measurement used to be printed as a line to paste into
+    add-rotation. A fact now also holds where every pad sits, which no one
+    should paste: --record writes what was measured, in one step."""
+    from kforge import facts
+    from kforge.facts import load_rotations
+    from kforge.source import easyeda
+
+    (tmp_path / "kforge.toml").write_text("")
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(_rotation_pcb_text())
+    monkeypatch.setattr(easyeda, "_curl_fetch", _rotation_fetch())
+    shipped = tmp_path / "shipped"
+    (shipped / "rotations").mkdir(parents=True)
+    monkeypatch.setattr(facts, "_root", lambda: shipped)
+
+    args = [
+        "facts",
+        "verify-rotation",
+        "U2",
+        "--pcb",
+        str(pcb),
+        "--repo",
+        str(tmp_path),
+    ]
+    assert main(args) == 0
+    out = capsys.readouterr().out
+    assert "kforge facts verify-rotation U2 --record" in out
+    assert not (tmp_path / "kforge.facts").exists()  # measuring writes nothing
+
+    assert main([*args, "--record", "--note", "pin 1 is top left"]) == 0
+    out = capsys.readouterr().out
+    assert "wrote" in out and "C205990__X.toml" in out and "(this repo)" in out
+    fact = load_rotations(tmp_path).on("C205990", "X")
+    assert (fact.rotation, fact.footprint, fact.note) == (0, "X", "pin 1 is top left")
+    assert fact.measured_by == "kforge facts verify-rotation"
+    assert (fact.origin_dx_mm, fact.origin_dy_mm) == (0.0, 0.0)
+    # Every pad, by number, where it sits in the footprint with y up.
+    assert sorted(fact.pads) == sorted((n, x, -y) for n, x, y in _ROTATION_PADS)
+
+    # Run again, it agrees with what it wrote.
+    assert main(args) == 0
+    assert "OK - agrees with recorded fact (0)" in capsys.readouterr().out
+
+
+def test_verify_rotation_record_says_what_it_replaces(tmp_path, capsys, monkeypatch):
+    from kforge import facts
+    from kforge.facts import load_rotations
+    from kforge.source import easyeda
+
+    (tmp_path / "rotations").mkdir()
+    monkeypatch.setattr(facts, "_root", lambda: tmp_path)
+    facts.write_rotation_fact(
+        "C205990", 180, "test", 0.01, "X", verified_on="2026-01-01"
+    )
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(_rotation_pcb_text())
+    monkeypatch.setattr(easyeda, "_curl_fetch", _rotation_fetch())
+
+    rc = main(["facts", "verify-rotation", "U2", "--pcb", str(pcb), "--record"])
+    assert rc == 0
+    assert "DISAGREES with recorded fact (180)" in capsys.readouterr().out
+    fact = load_rotations().on("C205990", "X")
+    assert fact.rotation == 0 and fact.contradicts == "previous fact: 180"
+
+
+def test_verify_rotation_records_nothing_it_could_not_measure(
+    tmp_path, capsys, monkeypatch
+):
+    from kforge import facts
+    from kforge.source import easyeda
+
+    (tmp_path / "rotations").mkdir()
+    monkeypatch.setattr(facts, "_root", lambda: tmp_path)
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(_rotation_pcb_text())
+    other = [(n, x * 3, y * 3) for n, x, y in _ROTATION_PADS]  # not this part
+    monkeypatch.setattr(easyeda, "_curl_fetch", _rotation_fetch(other))
+
+    rc = main(["facts", "verify-rotation", "U2", "--pcb", str(pcb), "--record"])
+    assert rc == 2 and "INCONCLUSIVE" in capsys.readouterr().out
+    assert list((tmp_path / "rotations").iterdir()) == []
 
 
 def test_add_rotation_refuses_a_fact_that_names_no_footprint(tmp_path, capsys):

@@ -126,22 +126,12 @@ def test_the_jlcpcb_fetch_is_locked_down(monkeypatch):
     _check_locked_down(argv)
 
 
-def test_the_printed_add_rotation_command_survives_a_hostile_footprint_name():
-    from kforge.cli import _add_rotation_command
+def test_the_printed_record_command_survives_a_hostile_reference():
+    """verify-rotation prints the command that records what it measured. A
+    reference comes from the board file, so it is quoted as one shell word
+    whatever it holds."""
+    from kforge.cli import _record_command
 
-    footprint = "lib:R_0603'; touch pwned; echo '"
-    line = _add_rotation_command(
-        "C25804",
-        90,
-        0.012,
-        footprint,
-        origin=(0.5, -1.27),
-        contradicts="previous fact: 0",
-    )
-    argv = shlex.split(line)
-    assert argv[:4] == ["kforge", "facts", "add-rotation", "C25804"]
-    assert argv[argv.index("--footprint") + 1] == footprint
-    assert argv[argv.index("--measured-by") + 1] == "kforge facts verify-rotation"
-    assert argv[argv.index("--contradicts") + 1] == "previous fact: 0"
-    assert "--origin=0.5000,-1.2700" in argv
-    assert "touch" not in [a for a in argv if a != footprint]
+    ref = "R1'; touch pwned; echo '"
+    argv = shlex.split(_record_command(ref))
+    assert argv == ["kforge", "facts", "verify-rotation", ref, "--record"]

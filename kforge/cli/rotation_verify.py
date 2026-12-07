@@ -14,7 +14,12 @@ from dataclasses import dataclass
 
 from kforge import ForgeError
 from kforge.model import Design, Part
-from kforge.model.rotation_match import RotationMatch, best_fit_rotation, origin_offset
+from kforge.model.rotation_match import (
+    RotationMatch,
+    best_fit_rotation,
+    board_pads_for_matching,
+    origin_offset,
+)
 from kforge.source.easyeda import Fetch, component_pads
 
 
@@ -28,27 +33,9 @@ class RotationVerification:
     agrees: bool | None
     other_footprints: tuple[tuple[str, int], ...] = ()
     origin: tuple[float, float] = (0.0, 0.0)  # EasyEDA's origin in the footprint
-
-
-def board_pads_for_matching(part: Part) -> tuple[tuple[str, float, float], ...]:
-    """A placed part's pads in the canonical Y-up frame the matcher and
-    EasyEDA both use.
-
-    Two corrections, not one. KiCad's file frame is Y-down, so a front-side
-    part flips once. A part on B.Cu is stored mirrored in Y against the
-    library's own footprint as well - KiCad's
-    PinHeader_1x07_P1.27mm_Vertical_SMD_Pin1Left puts pad 1 at (-1.5, -3.81)
-    and the ICARUS coupon's back-side J1 stores (-1.5, +3.81) - so that second
-    reflection cancels the first.
-
-    Getting this wrong is not a small error, and it does not look like one: no
-    rotation undoes a reflection, so every candidate angle fits badly and the
-    part reads as "not the same part". ICARUS saw a flat ~4.97mm residual at
-    all four angles on a 61-pad QFN that was in fact correct to 4.9um.
-    """
-    if part.side == "B":
-        return tuple((land.number, land.x_mm, land.y_mm) for land in part.lands)
-    return tuple((land.number, land.x_mm, -land.y_mm) for land in part.lands)
+    # The part's pads, (number, x, y) in its footprint's frame with y up:
+    # what a recorded fact keeps so it is not trusted on another drawing.
+    pads: tuple[tuple[str, float, float], ...] = ()
 
 
 def pad_half_sizes(part: Part) -> dict[str, tuple[float, float]]:
@@ -125,6 +112,7 @@ def run_verify_rotation(
         existing_rotation=existing_rotation,
         agrees=agrees,
         other_footprints=other_footprints_sharing_lcsc(design, part),
+        pads=kicad_pads,
         origin=(
             origin_offset(_local(part), easyeda_pads, match.correction_deg)
             if match.correction_deg is not None

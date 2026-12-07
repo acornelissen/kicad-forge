@@ -37,7 +37,7 @@ def test_rot_measured_and_nonpolar_pass_unmeasured_fails(tmp_path):
     assert "U2" not in keys  # C58756: measured fact exists
     assert "R1" not in keys  # R_0603: non-polar prefix
     q9 = next(f for f in r.findings if f.key == "Q9")
-    assert "kforge facts add-rotation C55555" in q9.detail
+    assert "kforge facts verify-rotation Q9 --record" in q9.detail
 
 
 def _fact_on(repo, lcsc, footprint):
@@ -175,6 +175,31 @@ def test_rot_passes_one_part_on_two_footprints_with_a_fact_for_each(tmp_path):
     r = FabRot().run(Context(repo=tmp_path, pcb=pcb))
     keys = [f.key for f in r.findings]
     assert "Q9" not in keys and "Q10" not in keys
+
+
+def _fact_with_pads(repo, pads):
+    from kforge.facts import write_rotation_fact
+
+    (repo / "kforge.facts").mkdir(exist_ok=True)
+    write_rotation_fact(
+        "C55555", 90, "test", 0.01, "Package_TO_SOT_SMD:SOT-23",
+        origin=(0.0, 0.0), pads=pads, repo=repo,
+    )  # fmt: skip
+
+
+def test_rot_fails_a_fact_measured_on_a_footprint_drawn_differently(tmp_path):
+    """Q9's one pad is at (-1, -0.95) in the board file, so (-1, 0.95) with
+    y up. A fact whose footprint had it elsewhere was measured on another
+    drawing that happens to share the name."""
+    _fact_with_pads(tmp_path, (("1", -1.0, 0.95),))
+    r = FabRot().run(Context(repo=tmp_path, pcb=_pcb(tmp_path)))
+    assert "Q9" not in [f.key for f in r.findings]
+
+    _fact_with_pads(tmp_path, (("1", 0.95, 1.0),))
+    r = FabRot().run(Context(repo=tmp_path, pcb=_pcb(tmp_path)))
+    q9 = next(f for f in r.findings if f.key == "Q9")
+    assert "drawn differently" in q9.detail
+    assert "kforge facts verify-rotation Q9 --record" in q9.detail
 
 
 def test_rot_is_na_for_a_house_that_places_kicad_s_own_footprints(tmp_path):

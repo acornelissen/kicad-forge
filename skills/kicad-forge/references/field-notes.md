@@ -483,8 +483,8 @@ extra holds to 2.x.
   thermal-via drills, see above) makes `kforge board sync` replace it.
   `kforge board fab` then refused the CPL ("rotation facts for another
   footprint") because a rotation fact holds only on the footprint it was
-  measured on: re-measure with `kforge facts verify-rotation REF` and
-  record what it prints. The replaced footprint also came back with its
+  measured on: re-measure and record with `kforge facts verify-rotation
+  REF --record`. The replaced footprint also came back with its
   stock reference label on silk, 7 PCB-SILK overlaps that `labels` had long
   since cleared; sync now keeps a replaced part's label where it was, so
   `kforge board labels` is only needed again when the new footprint is a

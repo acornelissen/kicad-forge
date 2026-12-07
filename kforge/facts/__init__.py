@@ -71,6 +71,40 @@ class RotationFact:
     # mm (kforge.model.rotation_match.origin_offset): the CPL names it.
     origin_dx_mm: float | None = None
     origin_dy_mm: float | None = None
+    # Every pad of that footprint as (number, x, y) in its own frame, y up
+    # (kforge.model.rotation_match.board_pads_for_matching). A footprint's
+    # name does not say how it is drawn: a project copy can keep a stock
+    # name with its pads a quarter turn round. Empty in a fact recorded
+    # before this, which is then matched by name alone.
+    pads: tuple[tuple[str, float, float], ...] = ()
+
+
+# How far a pad may sit from where a fact has it and still be the same
+# land: well under any pad's size, well over what a library rounds to.
+PAD_MATCH_MM = 0.02
+
+
+def same_pads(
+    a: tuple[tuple[str, float, float], ...], b: tuple[tuple[str, float, float], ...]
+) -> bool:
+    """Do two footprints have the same pads in the same places? Each pad of
+    one is paired with a pad of the other that has its number and sits
+    within PAD_MATCH_MM of it; several pads may share a number."""
+    if len(a) != len(b):
+        return False
+    left = list(b)
+    for number, x, y in a:
+        for i, (n, bx, by) in enumerate(left):
+            if (
+                n == number
+                and abs(bx - x) <= PAD_MATCH_MM
+                and abs(by - y) <= PAD_MATCH_MM
+            ):
+                del left[i]
+                break
+        else:
+            return False
+    return True
 
 
 @dataclass(frozen=True)
@@ -238,6 +272,9 @@ def _rotations_from(rotations_dir) -> dict[tuple[str, str], RotationFact]:
             imported_from=data.get("imported_from", ""),
             origin_dx_mm=data.get("origin_dx_mm"),
             origin_dy_mm=data.get("origin_dy_mm"),
+            pads=tuple(
+                (str(n), float(x), float(y)) for n, x, y in data.get("pads", [])
+            ),
         )
     return facts
 
@@ -276,7 +313,8 @@ class Placement:
 
     status is "ok", or the reason there is nothing to place by:
     "missing" (no fact), "elsewhere" (the fact was measured on another
-    footprint), "no_origin" (the fact does not say where EasyEDA's origin
+    footprint), "redrawn" (on a footprint of the same name whose pads sit
+    elsewhere), "no_origin" (the fact does not say where EasyEDA's origin
     sits) or "unknown_land" (the fact does not say which footprint it
     measured).
     """
@@ -288,7 +326,10 @@ class Placement:
 
 
 def resolve_placement(
-    footprint: str | None, fact: RotationFact | None, nonpolar: Nonpolar
+    footprint: str | None,
+    fact: RotationFact | None,
+    nonpolar: Nonpolar,
+    pads: tuple[tuple[str, float, float], ...] | None = None,
 ) -> Placement:
     """The rotation correction and EasyEDA origin for a part on `footprint`
     whose LCSC number has `fact`, or none.
@@ -297,12 +338,18 @@ def resolve_placement(
     footprint, it is refused for the angle as much as for the origin: which
     way round a footprint is drawn is its author's choice. A listed chip
     needs no fact, and none for its origin.
+
+    `pads` is the part's own pads (board_pads_for_matching). A fact that
+    recorded its footprint's pads holds only where they match: the same
+    name on another drawing is another land.
     """
     chip = nonpolar.covers(footprint)
     if fact is None:
         return Placement("ok") if chip else Placement("missing")
     if fact.footprint and not same_land(fact.footprint, footprint):
         return Placement("elsewhere", fact)
+    if fact.pads and pads is not None and not same_pads(fact.pads, pads):
+        return Placement("redrawn", fact)
     measured = fact.origin_dx_mm is not None and fact.origin_dy_mm is not None
     origin = (fact.origin_dx_mm, fact.origin_dy_mm) if measured else (0.0, 0.0)
     if chip:
@@ -495,6 +542,13 @@ def render_rotation_toml(fact: RotationFact) -> str:
     if fact.origin_dx_mm is not None and fact.origin_dy_mm is not None:
         lines.append(f"origin_dx_mm = {round(fact.origin_dx_mm, 4)}")
         lines.append(f"origin_dy_mm = {round(fact.origin_dy_mm, 4)}")
+    if fact.pads:
+        lines.append("pads = [")
+        lines += [
+            f'    ["{toml_escape(n)}", {round(x, 4)}, {round(y, 4)}],'
+            for n, x, y in fact.pads
+        ]
+        lines.append("]")
     return "\n".join(lines) + "\n"
 
 
@@ -537,6 +591,7 @@ def write_rotation_fact(
     verified_on: str | None = None,
     repo: Path | None = None,
     origin: tuple[float, float] | None = None,
+    pads: tuple[tuple[str, float, float], ...] = (),
 ) -> RotationFact:
     """Write a rotation fact, dated today unless given.
 
@@ -567,6 +622,10 @@ def write_rotation_fact(
         contradicts=contradicts,
         origin_dx_mm=origin[0] if origin else None,
         origin_dy_mm=origin[1] if origin else None,
+        # + 0.0 turns a rounded -0.0 into 0.0, which reads better in a file.
+        pads=tuple(
+            sorted((str(n), round(x, 4) + 0.0, round(y, 4) + 0.0) for n, x, y in pads)
+        ),
     )
     dest_dir = _write_root(repo) / "rotations"
     dest_dir.mkdir(parents=True, exist_ok=True)

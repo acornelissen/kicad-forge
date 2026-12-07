@@ -53,6 +53,7 @@ from kforge.facts import (
 from kforge.kicad import _run
 from kforge.model import Design, library_basename
 from kforge.model.from_pcb import load_pcb
+from kforge.model.rotation_match import board_pads_for_matching
 from kforge.source.jlcpcb import Fetch, stock
 
 # Copper layers come from the board; these are the rest JLCPCB needs.
@@ -139,7 +140,9 @@ def cpl_rows(design: Design, repo: Path | None) -> list[dict[str, str]]:
         # records where that origin sits in our footprint (Y-up); a listed
         # non-polar chip has both origins at the body centre.
         fact = rotations.on(p.lcsc, p.footprint)
-        placed = resolve_placement(p.footprint, fact, nonpolar)
+        placed = resolve_placement(
+            p.footprint, fact, nonpolar, board_pads_for_matching(p)
+        )
         if placed.status != "ok":
             refused.setdefault(placed.status, []).append(
                 f"{p.ref} (measured on {fact.footprint})"
@@ -171,24 +174,31 @@ def cpl_rows(design: Design, repo: Path | None) -> list[dict[str, str]]:
     if "missing" in refused:
         raise ForgeError(
             f"no measured rotation for {refused['missing']}: "
-            "kforge facts verify-rotation REF"
+            "kforge facts verify-rotation REF --record"
         )
     if "no_origin" in refused:
         raise ForgeError(
             f"no measured origin for {refused['no_origin']}: kforge facts "
-            "verify-rotation REF, then add-rotation with the --origin it prints"
+            "verify-rotation REF --record"
+        )
+    if "redrawn" in refused:
+        raise ForgeError(
+            f"rotation facts for {refused['redrawn']} were measured on a "
+            "footprint of the same name drawn differently: its pads sit "
+            "elsewhere. Measure this one: kforge facts verify-rotation REF "
+            "--record"
         )
     if "elsewhere" in refused:
         raise ForgeError(
             f"rotation facts for another footprint: {', '.join(refused['elsewhere'])}; "
             "a fact holds only on the footprint it was measured on, so "
-            "re-measure on this one: kforge facts verify-rotation REF"
+            "re-measure on this one: kforge facts verify-rotation REF --record"
         )
     if "unknown_land" in refused:
         raise ForgeError(
             f"the rotation facts for {refused['unknown_land']} do not say which "
-            "footprint they were measured on: kforge facts verify-rotation REF, "
-            "then add-rotation with what it prints"
+            "footprint they were measured on: kforge facts verify-rotation REF "
+            "--record"
         )
     return rows
 

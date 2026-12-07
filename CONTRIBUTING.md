@@ -55,15 +55,20 @@ costs someone a board, and nothing downstream will catch it, because
 the gates trust the facts. Every fact needs provenance a reviewer can
 check.
 
-**Rotations** (`kforge/facts/rotations/<LCSC>__<footprint>.toml`, the
-name `kforge facts add-rotation` writes: one file per part and footprint)
-must give:
+**Rotations** (`kforge/facts/rotations/<LCSC>__<footprint>.toml`, one
+file per part and footprint) must give:
 
 - `measured_by`: the method, for example `kforge facts verify-rotation`
 - `residual_mm`: how far EasyEDA's pads sat from the footprint's at the
   recorded angle
 - `footprint`: the footprint it was measured on
+- `pads`: where each of that footprint's pads sits, so the fact is not
+  used on another drawing that shares the name
 - `verified_on`: the date
+
+`kforge facts verify-rotation REF --record` writes all of these from a
+board. Facts recorded before `pads` existed are matched by name alone;
+re-measure one when you have a board with the part on it.
 
 A rotation holds on the footprint it was measured on and no other: two
 footprints for one part can be drawn a quarter turn apart, and each then

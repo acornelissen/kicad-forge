@@ -363,3 +363,70 @@ def test_two_files_for_one_part_on_one_footprint_are_refused(tmp_path, monkeypat
     )
     with pytest.raises(ForgeError, match=r"C965789.toml.*C965789__LED-0201-ipc.toml"):
         facts_mod.load_rotations()
+
+
+# --- a fact knows where its footprint's pads sit
+
+_SOT = (("1", -1.1, 0.95), ("2", -1.1, 0.0), ("3", -1.1, -0.95), ("4", 1.1, 0.0))
+
+
+def _sot_fact(pads=_SOT):
+    from kforge.facts import RotationFact
+
+    return RotationFact(
+        lcsc="C55555",
+        rotation=90,
+        measured_by="test",
+        residual_mm=0.01,
+        verified_on="2026-01-01",
+        footprint="Package_TO_SOT_SMD:SOT-23",
+        origin_dx_mm=0.0,
+        origin_dy_mm=0.0,
+        pads=pads,
+    )
+
+
+def test_a_fact_keeps_where_its_footprint_s_pads_sit(tmp_path, monkeypatch):
+    import kforge.facts as facts_mod
+
+    (tmp_path / "rotations").mkdir()
+    monkeypatch.setattr(facts_mod, "_root", lambda: tmp_path)
+    write_rotation_fact(
+        "C55555", 90, "test", 0.01, "Package_TO_SOT_SMD:SOT-23",
+        origin=(0.0, 0.0), pads=_SOT, verified_on="2026-01-01",
+    )  # fmt: skip
+    assert load_rotations().on("C55555", "x:SOT-23").pads == _SOT
+
+
+def test_a_footprint_with_the_same_name_and_other_pads_is_not_the_same_land():
+    """A project footprint can keep a stock name and be drawn another way
+    round. The name alone gave it the stock footprint's fact."""
+    from kforge.facts import Nonpolar, resolve_placement
+
+    nobody = Nonpolar((), ())
+    mine = "myproject:SOT-23"
+    assert resolve_placement(mine, _sot_fact(), nobody, pads=_SOT).status == "ok"
+    nudged = tuple((n, x + 0.004, y - 0.004) for n, x, y in _SOT)
+    assert resolve_placement(mine, _sot_fact(), nobody, pads=nudged).status == "ok"
+    # The same land drawn a quarter turn round: (x, y) -> (-y, x).
+    turned = tuple((n, -y, x) for n, x, y in _SOT)
+    assert resolve_placement(mine, _sot_fact(), nobody, pads=turned).status == "redrawn"
+    # The same places with the pin numbers running the other way.
+    renumbered = tuple(zip(("4", "3", "2", "1"), *zip(*((x, y) for _, x, y in _SOT))))
+    assert (
+        resolve_placement(mine, _sot_fact(), nobody, pads=renumbered).status
+        == "redrawn"
+    )
+    assert (
+        resolve_placement(mine, _sot_fact(), nobody, pads=_SOT[:3]).status == "redrawn"
+    )
+
+
+def test_a_fact_with_no_pad_record_is_matched_by_name_as_before():
+    from kforge.facts import Nonpolar, resolve_placement
+
+    turned = tuple((n, -y, x) for n, x, y in _SOT)
+    old = _sot_fact(pads=())
+    assert (
+        resolve_placement("m:SOT-23", old, Nonpolar((), ()), pads=turned).status == "ok"
+    )

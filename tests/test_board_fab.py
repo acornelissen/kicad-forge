@@ -211,6 +211,26 @@ def test_cpl_refuses_a_rotation_measured_on_another_footprint(tmp_path):
         cpl_rows(_design(_part("U1")), repo)
 
 
+def test_cpl_refuses_a_fact_measured_on_a_footprint_drawn_differently(tmp_path):
+    """PAD is (-0.5, 0) and (0.5, 0). The fact's footprint, same name, had
+    its pads top and bottom."""
+    from kforge.facts import write_rotation_fact
+
+    (tmp_path / "kforge.facts").mkdir()
+    write_rotation_fact(
+        "C900001", 0, "test", 0.01, "lib:SOT-23-6", origin=(0.0, 0.0),
+        pads=(("1", 0.0, 0.5), ("2", 0.0, -0.5)), repo=tmp_path,
+    )  # fmt: skip
+    with pytest.raises(ForgeError, match="drawn differently"):
+        cpl_rows(_design(_part("U1")), tmp_path)
+    write_rotation_fact(
+        "C900001", 0, "test", 0.01, "lib:SOT-23-6", origin=(0.0, 0.0),
+        pads=(("1", -0.5, 0.0), ("2", 0.5, 0.0)), repo=tmp_path,
+    )  # fmt: skip
+    (row,) = cpl_rows(_design(_part("U1")), tmp_path)
+    assert row["Designator"] == "U1"
+
+
 def test_cpl_refuses_a_fact_that_does_not_say_which_footprint_it_measured(tmp_path):
     repo = _facts(tmp_path, "C900001", 90, footprint="")
     with pytest.raises(ForgeError, match="do not say which footprint"):

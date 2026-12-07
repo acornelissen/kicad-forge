@@ -13,6 +13,10 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from kforge.model import Part
 
 _CANDIDATES = (0, 90, 180, 270)
 
@@ -204,3 +208,24 @@ def origin_offset(
     ec = _centre([E[n] for n in common])
     rx, ry = _rotate(ec[0], ec[1], correction_deg)
     return (kc[0] - rx, kc[1] - ry)
+
+
+def board_pads_for_matching(part: Part) -> tuple[tuple[str, float, float], ...]:
+    """A placed part's pads in the canonical Y-up frame the matcher and
+    EasyEDA both use.
+
+    Two corrections, not one. KiCad's file frame is Y-down, so a front-side
+    part flips once. A part on B.Cu is stored mirrored in Y against the
+    library's own footprint as well - KiCad's
+    PinHeader_1x07_P1.27mm_Vertical_SMD_Pin1Left puts pad 1 at (-1.5, -3.81)
+    and the ICARUS coupon's back-side J1 stores (-1.5, +3.81) - so that second
+    reflection cancels the first.
+
+    Getting this wrong is not a small error, and it does not look like one: no
+    rotation undoes a reflection, so every candidate angle fits badly and the
+    part reads as "not the same part". ICARUS saw a flat ~4.97mm residual at
+    all four angles on a 61-pad QFN that was in fact correct to 4.9um.
+    """
+    if part.side == "B":
+        return tuple((land.number, land.x_mm, land.y_mm) for land in part.lands)
+    return tuple((land.number, land.x_mm, -land.y_mm) for land in part.lands)

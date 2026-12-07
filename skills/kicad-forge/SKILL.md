@@ -144,12 +144,13 @@ facts store with provenance. Volatile numbers (stock, price) are never
 stored - SRC-LIVE re-fetches at gate time.
 
 - Look up: `kforge facts show rotations`
-- Measure a rotation: `kforge facts verify-rotation U3`. It prints the
-  `kforge facts add-rotation` line that records it, footprint and origin
-  included.
+- Measure a rotation: `kforge facts verify-rotation U3`. Add `--record`
+  to write what it measured as the part's fact: angle, origin, footprint
+  and where each pad sits. Nothing is pasted.
 - A rotation holds on the footprint it was measured on and no other. A
   part moved to another footprint is measured again; a fact for the old
-  one fails FAB-ROT. KiCad's own chip footprints (`Resistor_SMD`,
+  one fails FAB-ROT, and so does one for a footprint of the same name
+  whose pads sit elsewhere. KiCad's own chip footprints (`Resistor_SMD`,
   `Capacitor_SMD`, `Inductor_SMD`) need no fact; a project footprint with
   the same name does.
 - Rotations key on LCSC number, never package name: two SOT-23-6 parts

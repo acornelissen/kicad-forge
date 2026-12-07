@@ -38,6 +38,7 @@ from kforge.facts import (
     rotation_coverage,
 )
 from kforge.gates.base import Context, Finding, finish, na
+from kforge.model.rotation_match import board_pads_for_matching
 
 
 def _overlay_findings(ctx, kind: str) -> list[Finding]:
@@ -62,6 +63,11 @@ _REFUSALS = {
         "{lcsc}'s rotation fact was measured on {measured_on}, but {ref} is on "
         "{on}. A fact holds only on the footprint it was measured on: another "
         "one may be drawn a quarter turn round."
+    ),
+    "redrawn": (
+        "{lcsc}'s rotation fact was measured on a footprint called "
+        "{measured_on} whose pads sit elsewhere than {ref}'s: the name is the "
+        "same and it is drawn differently."
     ),
     "no_origin": (
         "{lcsc}'s rotation fact has no measured origin: JLCPCB places "
@@ -117,9 +123,8 @@ class FabRot:
                 )
                 detail = (
                     f"{part.lcsc} ({part.footprint}) has no measured rotation. "
-                    f"Measure it: kforge facts verify-rotation {shlex.quote(ref)}, "
-                    f"then kforge facts add-rotation {part.lcsc} with what it "
-                    f"prints.{side_note}"
+                    "Measure and record it: kforge facts verify-rotation "
+                    f"{shlex.quote(ref)} --record.{side_note}"
                 )
             findings.append(Finding(key=ref, detail=detail))
 
@@ -128,9 +133,10 @@ class FabRot:
         for ref in covered:
             part = design.parts[ref]
             fact = rotations.on(part.lcsc, part.footprint)
-            why = _REFUSALS.get(
-                resolve_placement(part.footprint, fact, nonpolar).status
+            placed = resolve_placement(
+                part.footprint, fact, nonpolar, board_pads_for_matching(part)
             )
+            why = _REFUSALS.get(placed.status)
             if why is None:
                 continue
             findings.append(
@@ -142,9 +148,8 @@ class FabRot:
                         on=part.footprint,
                         measured_on=fact.footprint,
                     )
-                    + f" Measure: kforge facts verify-rotation {shlex.quote(ref)}, "
-                    f"then kforge facts add-rotation {part.lcsc} with what it "
-                    "prints.",
+                    + " Measure and record it: kforge facts verify-rotation "
+                    f"{shlex.quote(ref)} --record.",
                 )
             )
 
