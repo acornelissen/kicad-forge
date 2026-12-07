@@ -1,6 +1,7 @@
 from kforge import ForgeError
 from kforge.gates.base import (
     UNCHECKED,
+    UNCHECKED_KEY,
     CheckResult,
     Context,
     Finding,
@@ -12,6 +13,10 @@ STAGES = ("sch", "layout", "fab")
 
 # The evidence of a gate that raised instead of finishing its check.
 RAISED = "gate raised an error"
+RAISED_KEY = "error"
+# The keys of a refusal: the gate did not look, so there is no finding about
+# the board to accept.
+REFUSAL_KEYS = (UNCHECKED_KEY, RAISED_KEY)
 
 
 def all_gates() -> list:
@@ -103,10 +108,15 @@ def run_stage(ctx: Context, stage: str) -> list[CheckResult]:
                     status="fail",
                     origin=g.origin,
                     evidence=RAISED,
-                    findings=[Finding(key="error", detail=str(e))],
+                    findings=[Finding(key=RAISED_KEY, detail=str(e))],
                 )
             )
     return results
+
+
+def refused(result: CheckResult) -> bool:
+    """The gate did not look: it could not make its check, or it raised."""
+    return result.evidence in (RAISED, UNCHECKED)
 
 
 def shippable(results: list[CheckResult]) -> bool:
@@ -131,11 +141,7 @@ def dead_overrides(
     failed: it waits to accept an unrelated violation that happens to land
     on its key, and it hides how many real exceptions a board carries.
     """
-    ran = {
-        r.gate_id
-        for r in results
-        if r.status != "na" and r.evidence not in (RAISED, UNCHECKED)
-    }
+    ran = {r.gate_id for r in results if r.status != "na" and not refused(r)}
     matched = {(r.gate_id, f.key) for r in results for f in r.accepted}
     return [
         o

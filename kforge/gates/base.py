@@ -179,8 +179,10 @@ def finish(
     )
 
 
-# The evidence of a gate that could not make its check.
+# The evidence of a gate that could not make its check, and the key of the
+# one finding it carries.
 UNCHECKED = "could not check"
+UNCHECKED_KEY = "unchecked"
 
 
 def unchecked(gate: Gate, why: str) -> CheckResult:
@@ -198,7 +200,7 @@ def unchecked(gate: Gate, why: str) -> CheckResult:
         status="fail",
         origin=gate.origin,
         evidence=UNCHECKED,
-        findings=[Finding(key="unchecked", detail=why)],
+        findings=[Finding(key=UNCHECKED_KEY, detail=why)],
     )
 
 

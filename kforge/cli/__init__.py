@@ -74,6 +74,14 @@ def _cmd_gate(args: argparse.Namespace) -> int:
     bad = [g for g, _, key in accepts if not key]
     if bad:
         raise ForgeError(f"--accept expects GATE=KEY, got: {', '.join(bad)}")
+    refusals = [f"{g}={key}" for g, _, key in accepts if key in gates.REFUSAL_KEYS]
+    if refusals:
+        raise ForgeError(
+            f"{', '.join(refusals)} cannot be accepted: that is a gate that "
+            "could not make its check, not a finding about the board, and an "
+            "accept would pass everything it never looked at. Its line in the "
+            "gate's output says what stopped it; fix that and run the gate again"
+        )
     for g, _, key in accepts:
         record_override(repo, g, key, args.because, board=board)
     recorded = load_overrides(repo)
@@ -123,12 +131,21 @@ def _cmd_gate(args: argparse.Namespace) -> int:
     # Each n/a has its own line above; this is for whoever reads only the end.
     if skipped:
         print(f"not applied ({len(skipped)}): {', '.join(skipped)}")
-    failed = [r.gate_id for r in results if r.status == "fail"]
+    failed = [r for r in results if r.status == "fail"]
+    # A gate that could not check has no finding to accept: say so, or the
+    # hint below sends its reader to record an override that never applies.
+    blind = [r.gate_id for r in failed if gates.refused(r)]
     if failed:
-        print(f"{len(failed)} gate(s) failed: {', '.join(failed)}")
+        print(f"{len(failed)} gate(s) failed: {', '.join(r.gate_id for r in failed)}")
+    if len(failed) > len(blind):
         print(
             "fix each finding, or record why it stands: kforge gate --stage "
             f'{args.stage} --accept GATE=KEY --because "why"'
+        )
+    if blind:
+        print(
+            f"could not check: {', '.join(blind)}. No accept settles that; "
+            "its line above says what stopped it"
         )
     print("SHIPPABLE" if ok else "NOT SHIPPABLE")
     return 0 if ok else 1

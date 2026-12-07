@@ -312,6 +312,62 @@ def test_a_failing_run_ends_by_saying_what_failed_and_what_can_be_done(
     assert lines[-1] == "NOT SHIPPABLE"
 
 
+def _blind(monkeypatch, *, with_finding):
+    """A gate that could not check, and optionally one with a finding."""
+    from kforge import gates
+    from kforge.gates.base import Finding, finish, unchecked
+
+    class Blind:
+        id, stages, origin = "BLIND", frozenset({"sch"}), "a tool that was not there"
+
+        def run(self, ctx):
+            return unchecked(self, "the tool would not run")
+
+    class Wrong:
+        id, stages, origin = "WRONG", frozenset({"sch"}), "a ring too thin"
+
+        def run(self, ctx):
+            return finish(
+                self, ctx, [Finding(key="R1", detail="R1 is wrong")], "looked"
+            )
+
+    found = [Blind(), Wrong()] if with_finding else [Blind()]
+    monkeypatch.setattr(gates, "all_gates", lambda: found)
+
+
+def test_a_run_that_only_could_not_check_is_not_told_to_accept(
+    tmp_path, capsys, monkeypatch
+):
+    """The closing line offered --accept GATE=KEY for a refusal, which no
+    accept can settle: following it recorded an override that never applied."""
+    _blind(monkeypatch, with_finding=False)
+    code, lines = _gate_lines(tmp_path, capsys)
+    assert code == 1
+    assert lines[-3] == "1 gate(s) failed: BLIND"
+    assert lines[-2] == (
+        "could not check: BLIND. No accept settles that; its line above says "
+        "what stopped it"
+    )
+    assert not any("--accept" in line for line in lines)
+    assert lines[-1] == "NOT SHIPPABLE"
+
+
+def test_a_run_with_a_finding_and_a_refusal_says_which_is_which(
+    tmp_path, capsys, monkeypatch
+):
+    _blind(monkeypatch, with_finding=True)
+    _, lines = _gate_lines(tmp_path, capsys)
+    assert lines[-4] == "2 gate(s) failed: BLIND, WRONG"
+    assert lines[-3] == (
+        "fix each finding, or record why it stands: kforge gate --stage sch "
+        '--accept GATE=KEY --because "why"'
+    )
+    assert lines[-2] == (
+        "could not check: BLIND. No accept settles that; its line above says "
+        "what stopped it"
+    )
+
+
 def test_json_is_never_cut_or_grouped(tmp_path, capsys, monkeypatch):
     import json
 

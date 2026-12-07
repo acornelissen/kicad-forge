@@ -899,6 +899,25 @@ def test_a_malformed_accept_records_nothing(tmp_path, monkeypatch):
     assert load_overrides(tmp_path) == []
 
 
+@pytest.mark.parametrize("key", ["unchecked", "error"])
+def test_a_refusal_cannot_be_accepted(tmp_path, capsys, monkeypatch, key):
+    """A gate that could not check takes no override, by design. --accept
+    still wrote one for it, said nothing, and the gate went on failing: an
+    entry that was dead the moment it was recorded."""
+    from kforge import gates
+    from kforge.gates.overrides import load_overrides
+
+    monkeypatch.setattr(gates, "all_gates", list)
+    (tmp_path / "b.kicad_pcb").write_text("(kicad_pcb)")
+    args = ["gate", "--stage", "layout", "--repo", str(tmp_path), "--because", "why",
+            "--accept", "PCB-DRC=a", "--accept", f"PCB-PARITY={key}"]  # fmt: skip
+    assert main(args) == 2
+    assert load_overrides(tmp_path) == []
+    err = capsys.readouterr().err
+    assert f"PCB-PARITY={key}" in err
+    assert "could not" in err and "cannot be accepted" in err
+
+
 def test_gate_warns_of_a_dead_override_without_failing(tmp_path, capsys, monkeypatch):
     from kforge import gates
     from kforge.gates.base import CheckResult
