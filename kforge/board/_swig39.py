@@ -85,10 +85,14 @@ def _describe(fp, comp, own):
     # them on left a part fitted again out of the position files for good.
     # A DNP part stays in the BOM, marked DNP, as KiCad's parity check
     # expects, but is not placed, so it is kept out of the position files.
+    # A part out of the BOM is not bought, so it is not placed either:
+    # KiCad's fiducial footprint excludes itself from the BOM alone, which
+    # left it in the position files for PCB-CPL to refuse.
     own_bom, own_pos = own
+    out_of_bom = bool(own_bom or comp["exclude_from_bom"])
     fp.SetDNP(bool(comp["dnp"]))
-    fp.SetExcludedFromBOM(bool(own_bom or comp["exclude_from_bom"]))
-    fp.SetExcludedFromPosFiles(bool(own_pos or comp["dnp"]))
+    fp.SetExcludedFromBOM(out_of_bom)
+    fp.SetExcludedFromPosFiles(bool(own_pos or comp["dnp"] or out_of_bom))
 
 
 def _keep_label(fp, old):
@@ -367,7 +371,38 @@ def dsn(plan_path, report_path):
     if not pcbnew.ExportSpecctraDSN(board, plan["dsn"]):
         raise SystemExit("Specctra DSN export failed")
     with open(report_path, "w") as f:
-        json.dump({}, f)
+        json.dump({"keep_clear": _keep_clear_pads(board)}, f)
+
+
+def _keep_clear_pads(board):
+    """Pads with no net and a clearance of their own (a fiducial, a bare
+    mounting pad), as circles in the DSN's frame: micrometres, y up. KiCad's
+    Specctra export drops a pad's own clearance, so the router ran tracks
+    through a fiducial's bare ring. Nothing is routed to a pad with no net,
+    so a keepout over it costs nothing; a pad on a net cannot have one, the
+    router must reach it."""
+    out = []
+    for fp in sorted(board.GetFootprints(), key=lambda f: f.GetReference()):
+        for pad in fp.Pads():
+            own = pad.GetLocalClearance()
+            if not own or pad.GetNetCode() > 0:
+                continue
+            box = pad.GetBoundingBox()
+            at = pad.GetPosition()
+            out.append(
+                {
+                    "layers": [
+                        board.GetLayerName(layer)
+                        for layer in pad.GetLayerSet().CuStack()
+                    ],
+                    "x_um": round(at.x / 1000.0),
+                    "y_um": round(-at.y / 1000.0),
+                    "diameter_um": round(
+                        (max(box.GetWidth(), box.GetHeight()) + 2 * own) / 1000.0
+                    ),
+                }
+            )
+    return out
 
 
 def ses(plan_path, report_path):
@@ -1560,8 +1595,11 @@ def labels(plan_path, report_path):
         b = fp.GetBoundingBox(False)
         return b.GetWidth() * b.GetHeight()
 
+    # Parts nobody fits (a fiducial, a test pad) take what room is left: the
+    # label of a part someone has to find on the board comes first.
     footprints = sorted(
-        board.GetFootprints(), key=lambda fp: (-area(fp), fp.GetReference())
+        board.GetFootprints(),
+        key=lambda fp: (fp.IsExcludedFromBOM(), -area(fp), fp.GetReference()),
     )
     sides = {}
     for back in (False, True):

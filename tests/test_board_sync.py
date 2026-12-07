@@ -820,6 +820,66 @@ def _java_major() -> int:
     return java_major(_java()) or 0
 
 
+_FID = (
+    '(comp (ref "FID1")\n\t\t\t(value "Fiducial")\n'
+    '\t\t\t(footprint "Fiducial:Fiducial_1mm_Mask2mm")\n'
+    '\t\t\t(libsource (lib "Mechanical") (part "Fiducial"))\n'
+    '\t\t\t(property (name "exclude_from_bom"))\n'
+    '\t\t\t(sheetpath (names "/") (tstamps "/")))\n\t\t'
+)
+
+
+@pytest.mark.kicad
+def test_a_part_out_of_the_bom_is_out_of_the_position_files_too(tmp_path):
+    """KiCad's fiducial footprint excludes itself from the BOM only. Sync
+    left it in the position files, a state PCB-CPL refuses: a part nobody
+    buys cannot be placed. The same goes for a part the netlist excludes."""
+    text = SMALL.read_text().replace('(comp (ref "J1")', _FID + '(comp (ref "J1")', 1)
+    text = text.replace(_R3, _R3 + '\n\t\t\t(property (name "exclude_from_bom"))')
+    net, pcb = tmp_path / "small.net", tmp_path / "small.kicad_pcb"
+    net.write_text(text)
+    sync(net, pcb)
+    parts = load_pcb(pcb).parts
+    assert (parts["FID1"].in_bom, parts["FID1"].exclude_from_pos) == (False, True)
+    assert (parts["R3"].in_bom, parts["R3"].exclude_from_pos) == (False, True)
+    assert (parts["R2"].in_bom, parts["R2"].exclude_from_pos) == (True, False)
+
+
+@pytest.mark.kicad
+def test_the_router_is_told_of_a_pad_with_a_clearance_of_its_own(tmp_path):
+    """KiCad's fiducial pad asks for 0.6 mm of bare board around it, and its
+    Specctra export says nothing of it: Freerouting ran two tracks 0.4 mm
+    from a fiducial. A pad with no net and a clearance of its own goes to
+    the router as a keepout of the pad grown by that clearance."""
+    from kforge.board import _run
+
+    net, pcb = tmp_path / "small.net", tmp_path / "small.kicad_pcb"
+    net.write_text(
+        SMALL.read_text().replace('(comp (ref "J1")', _FID + '(comp (ref "J1")', 1)
+    )
+    sync(net, pcb, outline=OUTLINE, placements={"FID1": (20.0, 10.0, 0.0, "F")})
+    plan = {"pcb": str(pcb), "dsn": str(tmp_path / "b.dsn"), "fresh": False}
+    (pad,) = _run(plan, "dsn")["keep_clear"]
+    assert pad["layers"] == ["F.Cu"]
+    assert pad["diameter_um"] == 1000 + 2 * 600  # the pad, and 0.6 mm round it
+    fid = load_pcb(pcb).parts["FID1"]
+    assert (pad["x_um"], pad["y_um"]) == (
+        round(fid.x_mm * 1000),
+        round(-fid.y_mm * 1000),
+    )
+
+
+def test_dsn_keeps_the_router_clear_of_such_pads():
+    from kforge.board import _keep_clear
+
+    dsn = "(pcb x\n  (structure\n    (layer F.Cu\n      (type signal))\n  )\n)\n"
+    pads = [{"layers": ["F.Cu"], "x_um": 38500, "y_um": -29000, "diameter_um": 2200}]
+    out = _keep_clear(dsn, pads)
+    assert '(keepout "" (circle F.Cu 2200 38500 -29000))' in out
+    assert out.index("(layer F.Cu") < out.index("(keepout") < out.rindex(")\n)")
+    assert _keep_clear(dsn, []) == dsn
+
+
 @pytest.mark.kicad
 @pytest.mark.skipif(
     not FREEROUTING.exists() or _java_major() < 25,

@@ -571,6 +571,30 @@ def _no_vias_in_pads(dsn: str) -> str:
     return dsn.replace("(structure", "(structure\n    (control (via_at_smd off))", 1)
 
 
+def _keep_clear(dsn: str, pads: list[dict]) -> str:
+    """Give the router a keepout over each pad that has no net and a
+    clearance of its own, which KiCad's export leaves out (see
+    _swig39._keep_clear_pads). Each is the pad grown by its clearance, so
+    copper stays at least that far away."""
+    if not pads:
+        return dsn
+    lines = "".join(
+        f'    (keepout "" (circle {layer} {p["diameter_um"]} '
+        f"{p['x_um']} {p['y_um']}))\n"
+        for p in pads
+        for layer in p["layers"]
+    )
+    # The last thing in (structure ...), which ends where (placement begins
+    # or, in a board with no parts, with the file.
+    end = dsn.find("\n  (placement")
+    if end == -1:
+        end = dsn.rstrip().rfind("\n")
+    head = dsn[:end].rstrip()
+    if not head.endswith(")"):
+        raise ForgeError("the router's input is not laid out as KiCad writes it")
+    return head[:-1].rstrip() + "\n" + lines + "  )" + dsn[end:]
+
+
 def route(
     pcb: Path,
     *,
@@ -596,8 +620,10 @@ def route(
     with tempfile.TemporaryDirectory() as td:
         dsn, ses = Path(td) / "board.dsn", Path(td) / "board.ses"
         plan = {"pcb": str(pcb), "dsn": str(dsn), "ses": str(ses), "fresh": fresh}
-        _run(plan, "dsn")
-        dsn.write_text(_no_vias_in_pads(dsn.read_text()))
+        exported = _run(plan, "dsn")
+        dsn.write_text(
+            _keep_clear(_no_vias_in_pads(dsn.read_text()), exported["keep_clear"])
+        )
         try:
             r = subprocess.run(
                 [java, "-jar", str(jar), "-de", str(dsn), "-do", str(ses),
@@ -930,7 +956,7 @@ def labels(
     """Put every reference label where it clears each pad's mask opening,
     all other silkscreen, the labels already placed and the board edge by
     gap_mm (edge_mm to the edge), trying spots around its part, larger parts
-    first. A spot nearer another part's pad than the label's own is passed
+    first and parts out of the BOM (a fiducial, a test pad) last. A spot nearer another part's pad than the label's own is passed
     over: there the label would name the wrong part. A label that fits
     nowhere goes to the Fab layer, so it stays on the assembly drawing. The defaults are JLCPCB's minimum legible text:
     1.0 mm high, 0.15 mm stroke.
