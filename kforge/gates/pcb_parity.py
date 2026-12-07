@@ -18,6 +18,13 @@ set, sourced from the project's own parity engine); SCH-PARITY checks
 what kforge thinks it means. Deliberately redundant on the fields they
 both cover - two independently-implemented checks agreeing is stronger
 evidence than either one alone.
+
+KiCad compares a board only with <board>.kicad_sch beside it. A run is
+told which schematic the board belongs to, and when that is another file
+the gate has KiCad compare the two on copies (kforge.kicad.parity_json).
+Diptynch's hinge flex is the case: one schematic, five boards of
+different lengths, and until this each of them could not be checked, a
+refusal nothing can accept.
 """
 
 from __future__ import annotations
@@ -28,7 +35,7 @@ from collections import Counter
 from kforge import ForgeError
 from kforge.gates.base import Context, Finding, finish, na, unchecked
 from kforge.gates.drc_types import finding_key, violation_digest
-from kforge.kicad import drc_violation_cap
+from kforge.kicad import drc_violation_cap, parity_json
 
 _OWNER_RE = re.compile(r"^Footprint\s+(\S+)")
 
@@ -39,6 +46,14 @@ def _owner(v) -> str | None:
         if m:
             return m.group(1)
     return None
+
+
+def _named_elsewhere(ctx: Context) -> bool:
+    """The run's schematic is not <board>.kicad_sch beside the board, the
+    only one KiCad looks for."""
+    if ctx.sch is None:
+        return False
+    return ctx.sch.resolve() != ctx.pcb.with_suffix(".kicad_sch").resolve()
 
 
 class PcbParity:
@@ -53,9 +68,16 @@ class PcbParity:
         if ctx.pcb is None:
             return na(self, "no pcb")
 
+        # The schematic this run names is not always the one KiCad finds by
+        # itself. Then the comparison is made on copies, with the named one.
+        named = ctx.sch if _named_elsewhere(ctx) else None
         try:
-            report = ctx.drc_report()
+            report = parity_json(ctx.pcb, named) if named else ctx.drc_report()
         except ForgeError as e:
+            if named:
+                return unchecked(
+                    self, f"could not compare the board with {named.name}: {e}"
+                )
             return unchecked(self, f"kicad-cli unavailable: {e}")
 
         not_run = report.get("parity_not_run")
@@ -64,6 +86,12 @@ class PcbParity:
             # "no mismatches".
             if ctx.sch is None:
                 return na(self, "no schematic to compare the board with")
+            if named:
+                return unchecked(
+                    self,
+                    f"KiCad did not compare the board with {named.name}: "
+                    f"{not_run} The schematic must be annotated",
+                )
             return unchecked(
                 self,
                 f"KiCad did not compare the board with its schematic: "
@@ -72,6 +100,7 @@ class PcbParity:
             )
 
         items = report.get("schematic_parity", [])
+        against = f" against {named.name}" if named else ""
 
         findings = []
 
@@ -115,5 +144,5 @@ class PcbParity:
             )
 
         return finish(
-            self, ctx, findings, f"{len(items)} schematic-parity mismatch(es)"
+            self, ctx, findings, f"{len(items)} schematic-parity mismatch(es){against}"
         )

@@ -190,6 +190,16 @@ shorten it to a pointer and say which check now covers it.
   re-poured on 10.0.8 differs by a few scattered single pixels on copper
   that has not moved; PCB-ZONEFILL sets those aside, and a re-pour on the
   current KiCad takes them to zero.
+- **KiCad compares a board only with a schematic of its own name** (KiCad
+  10.0.8, 2026-12-07, Diptynch's hinge flex: one schematic, five boards of
+  different lengths). `kicad-cli pcb drc --schematic-parity` looks for
+  `<board>.kicad_sch` beside the board. When it is not there it prints
+  "Failed to fetch schematic netlist for parity tests", exits 0 and writes
+  an empty `schematic_parity` list, which reads as a clean comparison.
+  Copying the board, the schematic under the board's name, its sheets and
+  the project into an empty folder is enough for the comparison to run: it
+  needs no library tables. PCB-PARITY does this when the run names a
+  schematic that is not the board's namesake.
 
 ## Routing
 

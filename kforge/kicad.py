@@ -215,28 +215,97 @@ def drc_json(pcb: Path, *, refill: bool = False) -> dict:
     them afresh for this check, without saving: for a caller about to act
     on what is and is not connected."""
     with tempfile.TemporaryDirectory() as td:
-        out = Path(td) / "drc.json"
-        r = _run(
-            [
-                "pcb",
-                "drc",
-                *(["--refill-zones"] if refill else []),
-                "--schematic-parity",
-                "--severity-all",
-                "--format",
-                "json",
-                "-o",
-                str(out),
-                str(pcb),
-            ]
-        )
-        report = json.loads(out.read_text())
+        return _drc(pcb, Path(td) / "drc.json", refill=refill)
+
+
+def _drc(pcb: Path, out: Path, *, refill: bool) -> dict:
+    r = _run(
+        [
+            "pcb",
+            "drc",
+            *(["--refill-zones"] if refill else []),
+            "--schematic-parity",
+            "--severity-all",
+            "--format",
+            "json",
+            "-o",
+            str(out),
+            str(pcb),
+        ]
+    )
+    report = json.loads(out.read_text())
     said = (r.stdout or "") + (r.stderr or "")
     for line in said.splitlines():
         if PARITY_NOT_RUN in line:
             report["parity_not_run"] = line.strip()
             break
     return report
+
+
+_SHEETFILE = re.compile(r'\(property\s+"Sheetfile"\s+"((?:[^"\\]|\\.)*)"')
+
+
+def _stage_sheets(sheet: Path, root: Path, stage: Path, seen: set[Path]) -> None:
+    """Copy the sheets `sheet` names, and theirs, to the same place under
+    `stage` that they hold under `root`, the schematic's own folder."""
+    for raw in _SHEETFILE.findall(sheet.read_text(encoding="utf-8")):
+        name = raw.replace('\\"', '"').replace("\\\\", "\\")
+        child = (sheet.parent / name).resolve()
+        if not child.is_relative_to(root):
+            # A schematic is a file someone else may have written. It names
+            # what gets copied, so it gets nothing from outside its folder.
+            raise ForgeError(
+                f"{sheet.name} names a sheet outside the schematic's folder "
+                f"({name}); the comparison is not staged across folders"
+            )
+        if child in seen:
+            continue
+        seen.add(child)
+        if not child.is_file():
+            raise ForgeError(f"{sheet.name} names a sheet that is not there: {name}")
+        target = stage / child.relative_to(root)
+        if target.exists():
+            raise ForgeError(
+                f"{name} would take the place of a file the comparison needs "
+                f"({target.name}); rename the sheet"
+            )
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(child, target)
+        _stage_sheets(child, root, stage, seen)
+
+
+def parity_json(pcb: Path, sch: Path) -> dict:
+    """KiCad's schematic-parity result for a board against a schematic that
+    does not sit beside it under its name, as {"schematic_parity": [...]},
+    with "parity_not_run" when KiCad still could not compare.
+
+    KiCad compares a board only with <board>.kicad_sch in the board's
+    folder. One circuit built into several boards has no such file, so the
+    comparison is made on copies in a temporary folder: the board, the
+    named schematic under the board's name, the sheets it names, and the
+    board's project (the schematic's when the board has none). Nothing is
+    written beside the board.
+
+    Only the parity result is returned. The copy has no rules file and no
+    library tables, so the rest of that DRC report describes a board that
+    does not exist; drc_json is the report for the board.
+    """
+    pcb, sch = Path(pcb), Path(sch)
+    root = sch.resolve().parent
+    with tempfile.TemporaryDirectory() as td:
+        stage = Path(td) / "parity"
+        stage.mkdir()
+        staged = stage / pcb.name
+        shutil.copyfile(pcb, staged)
+        shutil.copyfile(sch, staged.with_suffix(".kicad_sch"))
+        for owner in (pcb, sch):
+            project = owner.with_suffix(".kicad_pro")
+            if project.is_file():
+                shutil.copyfile(project, staged.with_suffix(".kicad_pro"))
+                break
+        _stage_sheets(sch.resolve(), root, stage, {sch.resolve()})
+        report = _drc(staged, Path(td) / "drc.json", refill=False)
+    return {k: report[k] for k in ("schematic_parity", "parity_not_run") if k in report}
 
 
 def erc_json(sch: Path) -> dict:
