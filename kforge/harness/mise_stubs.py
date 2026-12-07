@@ -184,6 +184,84 @@ def installed_block_version(repo: Path) -> str | None:
     return m.group(1) if m else None
 
 
+# What a task in the block may hold when kforge wrote it.
+_OWN_KEYS = {"description", "alias", "run"}
+
+
+def _generated(run: str) -> bool:
+    """A command some kforge has written into the block: `kforge` or its old
+    name `forge`, pinned through uv or not, running a gate stage on a board,
+    doctor, or the sync."""
+    try:
+        words = shlex.split(run)
+    except ValueError:
+        return False
+    if words[:2] == ["uv", "run"]:
+        words = words[2:]
+    if not words or words[0] not in ("kforge", "forge"):
+        return False
+    rest = words[1:]
+    if rest in (["doctor"], ["harness", "sync"]):
+        return True
+    if rest[:2] != ["gate", "--stage"] or rest[2:3] not in (
+        ["sch"],
+        ["layout"],
+        ["fab"],
+    ):
+        return False
+    paths = rest[3:]
+    for flag in ("--sch", "--pcb"):
+        if paths[:1] == [flag] and len(paths) >= 2:
+            paths = paths[2:]
+    return not paths
+
+
+def hand_written(block: str) -> list[str]:
+    """What the text between the markers holds that no kforge wrote, one
+    line each: a comment, a task setting kforge never writes, or a command
+    that is not a generated one. The block is regenerated whole, so each of
+    these is about to be lost."""
+    found = []
+    try:
+        tasks = tomllib.loads(block).get("tasks", {})
+    except tomllib.TOMLDecodeError:
+        return ["the block could not be read as TOML, so nothing in it was checked"]
+    for name, task in tasks.items():
+        if not isinstance(task, dict):
+            found.append(f"{name}: {task!r}")
+            continue
+        for key, value in task.items():
+            if key not in _OWN_KEYS:
+                found.append(f"{name}: {key} = {_as_toml(value)}")
+        run = task.get("run", "")
+        for command in run if isinstance(run, list) else [run]:
+            if not isinstance(command, str) or not _generated(command):
+                found.append(f"{name}: run = {command}")
+    comments = [
+        line.strip() for line in block.splitlines() if line.lstrip().startswith("#")
+    ]
+    if comments:
+        found.append(f"{len(comments)} comment line(s), the first: {comments[0]}")
+    return found
+
+
+def _as_toml(value) -> str:
+    if isinstance(value, str):
+        return f'"{toml_escape(value)}"'
+    if isinstance(value, list):
+        return "[" + ", ".join(_as_toml(v) for v in value) + "]"
+    return str(value)
+
+
+def _block_body(text: str) -> str | None:
+    """The text between the markers, or None when there is no marker pair."""
+    begin = BEGIN_RE.search(text)
+    end = END_RE.search(text, begin.end()) if begin else None
+    if end is None:
+        return None
+    return text[begin.end() : end.start()]
+
+
 def _new_block(repo: Path) -> str:
     return f"{MARK_BEGIN.format(version=__version__)}\n{block_text(repo)}{MARK_END}\n"
 
@@ -204,5 +282,24 @@ def sync_repo(repo: Path) -> str:
     new_content = splice(text, new_block, BEGIN_RE, END_RE)
     if new_content == text:
         return "unchanged"
+    # The block is replaced whole. Lines someone added between the markers
+    # go with it, and the board they served loses a check without a word:
+    # say which, so they can be kept outside the markers.
+    body = _block_body(text)
+    lost = hand_written(body) if body is not None else []
     mise_toml.write_text(new_content)
+    if lost:
+        print(
+            "harness: mise.toml's kforge block held lines kforge did not "
+            "write; the sync replaced them:"
+        )
+        for line in lost:
+            # The repo's own text, echoed to a terminal: nothing in it gets
+            # to move the cursor or clear the screen.
+            shown = "".join(c if c.isprintable() else repr(c)[1:-1] for c in line)
+            print(f"harness:   {shown}")
+        print(
+            "harness: a task of your own belongs outside the kforge:begin and "
+            "kforge:end markers, where a sync leaves it alone"
+        )
     return "updated"

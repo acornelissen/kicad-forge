@@ -185,3 +185,126 @@ def test_a_path_mise_would_read_as_a_template_is_refused(tmp_path):
     with pytest.raises(ForgeError, match="template"):
         sync_repo(tmp_path)
     assert not (tmp_path / "mise.toml").exists()
+
+
+# --- lines inside the block that kforge did not write -----------------------
+#
+# The block between the markers is regenerated whole. ICARUS's held one task
+# someone had edited by hand: forge:gate-fab, with a comment and an
+# --export-cmd that hands FAB-LAYERS the layer set. A sync replaced it and
+# said nothing, and that board's FAB-LAYERS would have gone back to n/a.
+
+HAND_EDITED = """\
+[tasks."kicad:doctor"]
+run = "true"
+
+# forge:begin v0.1.0
+
+[tasks."forge:gate-sch"]
+description = "Run forge's schematic-stage gates"
+run = "forge gate --stage sch"
+
+[tasks."forge:gate-fab"]
+description = "Run forge's fab-stage gates"
+# FAB-LAYERS scans task files for the export command, line by line.
+# Hand it the command explicitly.
+run = 'forge gate --stage fab --export-cmd "kicad-cli pcb export gerbers --layers $L" "$@"'
+
+[tasks."forge:doctor"]
+description = "Check this repo is ready for forge"
+run = "forge doctor"
+# forge:end
+"""
+
+
+def _sync_said(tmp_path, capsys, text):
+    (tmp_path / "mise.toml").write_text(text)
+    status = sync_repo(tmp_path)
+    return status, capsys.readouterr().out
+
+
+def test_sync_says_which_hand_written_lines_it_replaced(tmp_path, capsys):
+    status, said = _sync_said(tmp_path, capsys, HAND_EDITED)
+    assert status == "updated"
+    assert "export-cmd" not in (tmp_path / "mise.toml").read_text()  # still replaced
+    lines = said.splitlines()
+    assert lines[0] == (
+        "harness: mise.toml's kforge block held lines kforge did not write; "
+        "the sync replaced them:"
+    )
+    assert (
+        "harness:   forge:gate-fab: run = forge gate --stage fab --export-cmd "
+        '"kicad-cli pcb export gerbers --layers $L" "$@"'
+    ) in lines
+    assert (
+        "harness:   2 comment line(s), the first: # FAB-LAYERS scans task files "
+        "for the export command, line by line."
+    ) in lines
+    assert lines[-1] == (
+        "harness: a task of your own belongs outside the kforge:begin and "
+        "kforge:end markers, where a sync leaves it alone"
+    )
+    # The tasks kforge did write are not named.
+    assert not any("forge:gate-sch" in line or "forge:doctor" in line for line in lines)
+
+
+def test_sync_is_silent_about_a_block_an_older_kforge_wrote(tmp_path, capsys):
+    """Every shape a kforge has generated: bare and pinned, one board and
+    several, with and without an alias."""
+    old = (
+        "# kforge:begin v0.1.0\n"
+        '[tasks."kforge:gate-sch:main"]\n'
+        'description = "Run kforge\'s schematic-stage gates on main"\n'
+        'alias = "forge:gate-sch:main"\n'
+        'run = "uv run kforge gate --stage sch --sch hw/main.kicad_sch --pcb hw/main.kicad_pcb"\n\n'
+        '[tasks."kforge:gate-sch"]\n'
+        'run = ["uv run kforge gate --stage sch --sch hw/main.kicad_sch --pcb hw/main.kicad_pcb", '
+        "\"kforge gate --stage sch --pcb 'hw/my board.kicad_pcb'\"]\n\n"
+        '[tasks."forge:gate-layout"]\n'
+        'run = "forge gate --stage layout"\n\n'
+        '[tasks."kforge:harness-sync"]\n'
+        'run = "kforge harness sync"\n'
+        "# kforge:end\n"
+    )
+    status, said = _sync_said(tmp_path, capsys, old)
+    assert (status, said) == ("updated", "")
+
+
+def test_sync_names_a_task_with_a_setting_kforge_never_writes(tmp_path, capsys):
+    old = (
+        "# kforge:begin v0.1.0\n"
+        '[tasks."kforge:gate-fab"]\n'
+        'run = "kforge gate --stage fab"\n'
+        'depends = ["fab:plot"]\n'
+        "# kforge:end\n"
+    )
+    _, said = _sync_said(tmp_path, capsys, old)
+    assert 'harness:   kforge:gate-fab: depends = ["fab:plot"]' in said.splitlines()
+
+
+def test_sync_says_so_when_it_cannot_read_the_block_it_replaces(tmp_path, capsys):
+    old = "# kforge:begin v0.1.0\n[tasks.broken\n# kforge:end\n"
+    status, said = _sync_said(tmp_path, capsys, old)
+    assert status == "updated"
+    assert "could not be read as TOML" in said
+
+
+def test_a_sync_that_changes_nothing_says_nothing(tmp_path, capsys):
+    sync_repo(tmp_path)
+    capsys.readouterr()
+    assert sync_repo(tmp_path) == "unchanged"
+    assert capsys.readouterr().out == ""
+
+
+def test_what_sync_echoes_cannot_drive_the_terminal(tmp_path, capsys):
+    """The replaced lines are a board repo's text, printed for a person to
+    read. An escape sequence in one is shown, not sent."""
+    old = (
+        "# kforge:begin v0.1.0\n"
+        '[tasks."kforge:gate-fab"]\n'
+        'run = "kforge gate --stage fab; printf \\u001b[2Jgone"\n'
+        "# kforge:end\n"
+    )
+    _, said = _sync_said(tmp_path, capsys, old)
+    assert "\x1b" not in said
+    assert "\\x1b[2Jgone" in said
