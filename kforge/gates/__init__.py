@@ -19,6 +19,7 @@ def all_gates() -> list:
     lands, and so a syntax error in one gate names itself at run time."""
     from kforge.gates.erc import FabErc, SchErc
     from kforge.gates.fab_dfm import FabDfm
+    from kforge.gates.fab_fiducial import FabFiducial
     from kforge.gates.fab_flex import FabFlex
     from kforge.gates.fab_golden import FabGolden
     from kforge.gates.fab_land import FabLand
@@ -71,6 +72,7 @@ def all_gates() -> list:
         FabFlex(),
         FabLayers(),
         FabPanel(),
+        FabFiducial(),
         FabRot(),
         FabStackup(),
         FabLand(),

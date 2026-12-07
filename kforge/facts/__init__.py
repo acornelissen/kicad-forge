@@ -697,6 +697,9 @@ class FabProfile:
     # Where the house buys parts for assembly: "lcsc" (by LCSC code, from
     # LCSC's own stock) or "mpn" (by MPN, from global distributors).
     parts_by: str = "lcsc"
+    # The house adds fiducials on the panel rails for assembly, so a board
+    # needs none of its own (FAB-FIDUCIAL).
+    rail_fiducials: bool = False
 
     def copper_class(self, oz: float, layers: int) -> CopperClass | None:
         """The first class the board fits, or None. None means "this house's
@@ -776,6 +779,7 @@ def _fab_profile(
         flex=bool(data.get("flex", False)),
         hdi=hdi,
         parts_by=_parts_by(data, name),
+        rail_fiducials=bool(data.get("rail_fiducials", False)),
         cost_cliffs=tuple(
             CostCliff(
                 key=c["key"],

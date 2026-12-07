@@ -123,6 +123,14 @@ v3v3 += r3[1]
 led_a += r3[2], d1["A"]
 gnd += d1["K"]
 
+# Three fiducials for the placement machine (decision 12). A fiducial has
+# no pins and is not bought: nothing connects to it and it has no LCSC
+# number.
+for ref in ("FID1", "FID2", "FID3"):
+    fid = Part("Mechanical", "Fiducial", ref=ref, value="Fiducial", tag=ref,
+               footprint="Fiducial:Fiducial_1mm_Mask2mm")  # fmt: skip
+    fid.exclude_from_bom = True
+
 # Stop here, before a netlist exists, on any pin that is neither wired nor
 # marked NC: a forgotten pin should not get as far as a drawing.
 open_pins = [

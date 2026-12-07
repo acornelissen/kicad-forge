@@ -35,3 +35,23 @@ x = 19.0
 y = 14.5
 rot = 180
 side = "F"
+
+# Three fiducials (decision 12), each 3.85 mm or more from every edge, as
+# JLCPCB asks, and not in a line.
+[place.FID1]
+x = 10.0
+y = 3.9
+rot = 0
+side = "F"
+
+[place.FID2]
+x = 11.2
+y = 14.0
+rot = 0
+side = "F"
+
+[place.FID3]
+x = 18.5
+y = 9.0
+rot = 0
+side = "F"

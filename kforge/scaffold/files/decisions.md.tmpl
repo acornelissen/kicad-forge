@@ -19,6 +19,7 @@ may cost. A good brief lets someone else choose the parts.
 | --- | --- | --- |
 | 1 | Built and assembled by __FAB_NAME__: 2 layers, 1.6 mm, 1 oz copper, HASL | The house's standard process. `kforge.toml` and the board's stackup say the same |
 | 2 | The circuit starts as a power LED (J1, R1, D1) | A placeholder that takes the pipeline end to end. Replace it in `circuits/board.py` |
+| 3 | Three fiducials on the front, not in a line, away from the edge | A placement machine finds the board by them. FAB-FIDUCIAL checks any side with surface-mount parts has three; keep them when the placeholder goes |
 
 ## Open
 

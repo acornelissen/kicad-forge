@@ -55,6 +55,14 @@ vin += j1[1], r1[1]
 led_a += r1[2], d1["A"]
 gnd += d1["K"], j1[2]
 
+# Three fiducials for the placement machine: FAB-FIDUCIAL asks for them on
+# any side that carries surface-mount parts. A fiducial has no pins and is
+# not bought, so nothing connects to it and it is out of the BOM.
+for ref in ("FID1", "FID2", "FID3"):
+    fid = Part("Mechanical", "Fiducial", ref=ref, value="Fiducial", tag=ref,
+               footprint="Fiducial:Fiducial_1mm_Mask2mm")  # fmt: skip
+    fid.exclude_from_bom = True
+
 # No file name: kforge runs this in an empty folder and takes the one
 # netlist it leaves there.
 generate_netlist()

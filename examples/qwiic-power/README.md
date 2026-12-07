@@ -136,22 +136,22 @@ a reason to be somewhere go.
 
 - [`outline.dxf`](outline.dxf): a 24 x 18 mm rectangle, drawn in any CAD
   tool, with its lines on a layer called `OUTLINE`.
-- [`place.toml`](place.toml): the three connectors and the regulator.
-  The USB-C position comes from its drawing: the board edge is 5.79 mm
-  from the rear shell slots.
+- [`place.toml`](place.toml): the three connectors, the regulator and
+  three fiducials. The USB-C position comes from its drawing: the board
+  edge is 5.79 mm from the rear shell slots.
 
 ```console
 $ mise run board
-added      10  C1 C2 D1 J1 J2 J3 R1 R2 R3 U1
-placed      4  J1 J2 J3 U1
+added      13  C1 C2 D1 FID1 FID2 FID3 J1 J2 J3 R1 R2 R3 U1
+placed      7  FID1 FID2 FID3 J1 J2 J3 U1
 packed 6 part(s) beside their pins -> pack.toml
-placed     10  C1 C2 D1 J1 J2 J3 R1 R2 R3 U1
+placed     13  C1 C2 D1 FID1 FID2 FID3 J1 J2 J3 R1 R2 R3 U1
 wrote qwiic-power.kicad_pcb
 created a stackup -> qwiic-power.kicad_pcb: finish HASL, F.Cu 0.035 mm, B.Cu 0.035 mm, board 1.6 mm (read back by kicad-cli)
 ```
 
 That one task is four commands (see [`mise.toml`](mise.toml)): build the
-board from the schematic with the four placed parts, have
+board from the schematic with the seven placed parts, have
 `kforge board place` pack the six passives beside the pins they serve,
 build again with both placement files, and declare the stackup the order
 will name.
@@ -160,12 +160,12 @@ will name.
 
 ```console
 $ mise run route
-routed: 81 tracks, 2 vias -> qwiic-power.kicad_pcb
-widened 41 track(s) -> qwiic-power.kicad_pcb
+routed: 86 tracks, 2 vias -> qwiic-power.kicad_pcb
+widened 37 track(s) -> qwiic-power.kicad_pcb
 widened 10 track(s) -> qwiic-power.kicad_pcb
 widened 10 track(s) -> qwiic-power.kicad_pcb
-placed 9 label(s) -> qwiic-power.kicad_pcb
-  to Fab, no clear spot: R3
+placed 10 label(s) -> qwiic-power.kicad_pcb
+  to Fab, no clear spot: FID2 FID3 R3
 ```
 
 Freerouting routes the board. It necks tracks down to reach fine pads,
@@ -212,6 +212,7 @@ loops and anything tight are yours to judge.
 $ mise run fab
 wrote JLCPCB package fab: gerbers.zip (F.Cu, B.Cu, F.Paste, B.Paste, F.Silkscreen, B.Silkscreen, F.Mask, B.Mask, Edge.Cuts and drill qwiic-power-PTH.drl), bom.csv (7 lines), cpl.csv (10 parts)
 ...
+PASS  FAB-FIDUCIAL  front: 10 SMD part(s), 3 fiducial(s)
 PASS  FAB-ROT       10 placed in-BOM parts checked
 PASS  FAB-STACKUP   copper finish: 'HASL', 2 layer(s), 1.6mm thick
 PASS  FAB-GOLDEN    board qwiic-power: no issues

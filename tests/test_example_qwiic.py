@@ -69,7 +69,7 @@ def _failures(results) -> dict:
 
 def test_the_decisions_log_is_in_order():
     result = lint_decisions_file(EXAMPLE / "decisions.md")
-    assert result.ok and len(result.numbers) == 11
+    assert result.ok and len(result.numbers) == 12
 
 
 def test_every_ic_on_the_board_has_a_shipped_part_fact():

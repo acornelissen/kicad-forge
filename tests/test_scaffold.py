@@ -162,7 +162,7 @@ def test_the_tasks_cover_each_step_and_pin_freerouting(repo):
 
 def test_the_decisions_log_passes_its_own_lint(repo):
     result = lint_decisions_file(repo / "decisions.md")
-    assert result.ok and result.numbers == (1, 2)
+    assert result.ok and result.numbers == (1, 2, 3)
 
 
 def test_agents_are_told_where_to_start(repo):
@@ -212,9 +212,12 @@ def test_the_circuit_is_python_that_leaves_one_netlist(repo):
 
 
 def test_every_part_in_the_circuit_is_placed_inside_the_outline(repo):
-    refs = set(re.findall(r'ref="([A-Z]+\d+)"', _circuit(repo)))
+    circuit = _circuit(repo)
+    refs = set(re.findall(r'ref="([A-Z]+\d+)"', circuit))
+    # The three fiducials FAB-FIDUCIAL asks for are made in a loop.
+    refs |= set(re.findall(r'"(FID\d)"', circuit))
     placed = tomllib.loads((repo / "place.toml").read_text())["place"]
-    assert refs == set(placed) == {"J1", "R1", "D1"}
+    assert refs == set(placed) == {"J1", "R1", "D1", "FID1", "FID2", "FID3"}
     for ref, at in placed.items():
         assert 0 < at["x"] < 30 and 0 < at["y"] < 20, ref
 

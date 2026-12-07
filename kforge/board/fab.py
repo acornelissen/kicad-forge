@@ -93,7 +93,7 @@ def package_vendor(house: str | None) -> str:
     return vendor
 
 
-def _fitted(design: Design):
+def fitted(design: Design):
     """Parts JLCPCB buys and places: in the BOM, not DNP, with pads."""
     return [
         p for p in sorted(design.parts.values(), key=lambda p: p.ref)
@@ -104,7 +104,7 @@ def _fitted(design: Design):
 def bom_rows(design: Design) -> list[dict[str, str]]:
     """JLCPCB's BOM: one line per LCSC part, designators joined."""
     groups: dict[tuple[str, str, str], list[str]] = {}
-    for p in _fitted(design):
+    for p in fitted(design):
         key = (p.value or "", library_basename(p.footprint), p.lcsc or "")
         groups.setdefault(key, []).append(p.ref)
     return [
@@ -132,7 +132,7 @@ def cpl_rows(design: Design, repo: Path | None) -> list[dict[str, str]]:
     nonpolar = load_nonpolar()
     rows = []
     refused: dict[str, list[str]] = {}
-    for p in _fitted(design):
+    for p in fitted(design):
         if p.exclude_from_pos:
             continue
         # JLCPCB places its EasyEDA footprint's origin at Mid X/Y. A fact
@@ -198,12 +198,12 @@ def _by_mpn(design: Design, vendor: str) -> list[tuple[str, list]]:
     buys by it. A part without one is refused, and so is one MPN carrying
     two values or packages - that is a value and a part number drifting
     apart."""
-    fitted = _fitted(design)
-    no_mpn = [p.ref for p in fitted if not p.mpn]
+    placed = fitted(design)
+    no_mpn = [p.ref for p in placed if not p.mpn]
     if no_mpn:
         raise ForgeError(f"no MPN for {no_mpn}: {vendor} buys by part number")
     groups: dict[str, list] = {}
-    for p in fitted:
+    for p in placed:
         groups.setdefault(p.mpn, []).append(p)
     out = sorted(groups.items(), key=lambda kv: kv[1][0].ref)
     for mpn, parts in out:
@@ -267,7 +267,7 @@ def pcbway_cpl_rows(design: Design) -> list[dict[str, str]]:
     2026-10-04) writes the same angle, unchanged on both sides.
     """
     rows, nowhere = [], []
-    for p in _fitted(design):
+    for p in fitted(design):
         if p.exclude_from_pos:
             continue
         if p.side not in ("F", "B"):
@@ -371,7 +371,7 @@ def nextpcb_cpl_rows(design: Design) -> list[dict[str, str]]:
     NextPCB order (decided 2026-10-04).
     """
     rows, nowhere = [], []
-    for p in _fitted(design):
+    for p in fitted(design):
         if p.exclude_from_pos:
             continue
         if p.side not in ("F", "B"):

@@ -155,7 +155,7 @@ to check gives no verdict at all.
 | --- | --- |
 | Schematic | SCH-DATASHEET, SCH-ERC, SCH-GOLDEN, SCH-NETCHECK, SCH-PARITY, SCH-SUBUNIT, SYM-KLC |
 | Layout | PCB-ARMED, PCB-CPL, PCB-DRC, PCB-DRC-OTHER, PCB-LIB, PCB-OUTLINE, PCB-PARITY, PCB-PLANE, PCB-SILK, PCB-VIAPAD, PCB-ZONEFILL, FP-KLC |
-| Fab | FAB-DFM, FAB-ERC, FAB-FLEX, FAB-GOLDEN, FAB-LAND, FAB-LAYERS, FAB-PANEL, FAB-ROT, FAB-STACKUP |
+| Fab | FAB-DFM, FAB-ERC, FAB-FIDUCIAL, FAB-FLEX, FAB-GOLDEN, FAB-LAND, FAB-LAYERS, FAB-PANEL, FAB-ROT, FAB-STACKUP |
 | Any | SRC-LIVE (live stock and price at the fab house), HARNESS-SYNC |
 
 You can always ship, but never quietly. An override is per finding,

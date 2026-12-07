@@ -32,6 +32,7 @@ assembled by JLCPCB ten at a time.
 | 9 | No I2C pull-ups on this board | Every Qwiic sensor board carries its own; a second pair here would halve the bus pull-up for no gain |
 | 10 | Power light: red 0603 LED (C965799) through 1 k (C21190) from 3V3 | About 1 mA at the LED's 2.3 V: visible, and nothing against the budget in row 7 |
 | 11 | Board 24 x 18 mm, USB-C on the left edge, one Qwiic connector on the top edge and one on the bottom | The connectors set the size. Cables leave in three directions and do not fight each other |
+| 12 | Three 1 mm fiducials on the front, not in a line, each at least 3.85 mm from every edge | A placement machine finds the board by them and corrects for position, rotation and stretch. JLCPCB's Standard assembly needs them and its Economic assembly does not, so with them either can build the board. 3.85 mm from a fiducial's centre to the board edge is the larger of the two figures JLCPCB publishes. They are not bought or placed, so they are out of the BOM. FAB-FIDUCIAL checks there are three |
 
 ## Open
 
