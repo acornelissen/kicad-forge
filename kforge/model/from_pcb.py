@@ -158,6 +158,75 @@ def _graphics(root: Node) -> tuple[Graphic, ...]:
     return tuple(g for g in out if g)
 
 
+_COURTYARD_LAYERS = ("F.CrtYd", "B.CrtYd")
+# A flattened arc may sit this far inside the true curve (chord sagitta).
+_COURTYARD_SAGITTA_MM = 0.002
+
+
+def _arc_points(
+    cx: float, cy: float, r: float, start: float, sweep: float
+) -> list[tuple[float, float]]:
+    """Points on a circle from `start` through `sweep` radians (signed)."""
+    step = 2 * math.acos(max(0.0, 1 - _COURTYARD_SAGITTA_MM / r)) if r > 0 else 1.0
+    n = max(2, math.ceil(abs(sweep) / max(step, 1e-3)))
+    return [
+        (
+            cx + r * math.cos(start + sweep * i / n),
+            cy + r * math.sin(start + sweep * i / n),
+        )
+        for i in range(n + 1)
+    ]
+
+
+def _courtyard(fp: Node) -> tuple[tuple[tuple[float, float], ...], ...]:
+    """The footprint's courtyard as polylines, in its own frame."""
+    out: list[tuple[tuple[float, float], ...]] = []
+    for head in ("fp_line", "fp_rect", "fp_poly", "fp_circle", "fp_arc"):
+        for node in fp.all(head):
+            layer = node.first("layer")
+            if not layer or not layer.atoms() or layer.atom() not in _COURTYARD_LAYERS:
+                continue
+            pts: list[tuple[float, float]] = []
+            if head == "fp_line":
+                a, b = _xy(node, "start"), _xy(node, "end")
+                pts = [a, b] if a and b else []
+            elif head == "fp_rect":
+                a, b = _xy(node, "start"), _xy(node, "end")
+                if a and b:
+                    pts = [a, (b[0], a[1]), b, (a[0], b[1]), a]
+            elif head == "fp_poly":
+                p = node.first("pts")
+                pts = [
+                    (float(xy.atom(0)), float(xy.atom(1)))
+                    for xy in (p.all("xy") if p else [])
+                    if len(xy.atoms()) >= 2
+                ]
+                if len(pts) > 2:
+                    pts.append(pts[0])
+            elif head == "fp_circle":
+                c, e = _xy(node, "center"), _xy(node, "end")
+                if c and e:
+                    r = math.hypot(e[0] - c[0], e[1] - c[1])
+                    pts = _arc_points(c[0], c[1], r, 0.0, 2 * math.pi)
+            else:
+                s, m, e = _xy(node, "start"), _xy(node, "mid"), _xy(node, "end")
+                arc = _arc_from_three_points(s, m, e) if s and m and e else None
+                if arc is not None:
+                    two_pi = 2 * math.pi
+                    if arc.counter_clockwise:
+                        sweep = (arc.end_rad - arc.start_rad) % two_pi
+                    else:
+                        sweep = -((arc.start_rad - arc.end_rad) % two_pi)
+                    pts = _arc_points(
+                        arc.cx_mm, arc.cy_mm, arc.r_mm, arc.start_rad, sweep
+                    )
+                elif s and e:
+                    pts = [s, e]
+            if len(pts) >= 2:
+                out.append(tuple(pts))
+    return tuple(out)
+
+
 def _part(fp: Node, names: dict[str, str]) -> Part | None:
     props = fp.properties()
     ref = props.get("Reference")
@@ -184,6 +253,7 @@ def _part(fp: Node, names: dict[str, str]) -> Part | None:
         locked=(lock := fp.first("locked")) is not None and lock.atoms() == ["yes"],
         lands=_lands(fp, names),
         models=tuple(_model(m) for m in fp.all("model") if m.atoms()),
+        courtyard=_courtyard(fp),
     )
 
 

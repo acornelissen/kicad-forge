@@ -24,11 +24,20 @@ def absolute_pad_center(part: Part, land: Land) -> tuple[float, float]:
     way mirrors every pad of a rotated footprint across the footprint
     origin, which put a phantom J4 pad on top of an unrelated via and
     reported via-in-pad on a board that has none."""
+    return absolute_point(part, land.x_mm, land.y_mm)
+
+
+def absolute_point(part: Part, x_mm: float, y_mm: float) -> tuple[float, float]:
+    """A footprint-frame point in board coordinates: rotated by the part's
+    placement angle (negated, as above) and translated by its position. A
+    back-side footprint needs nothing more: the board file already stores
+    its pads and graphics flipped, in that same frame."""
     rad = math.radians(-(part.rotation_deg or 0.0))
     cos_r, sin_r = math.cos(rad), math.sin(rad)
-    x = part.x_mm + (land.x_mm * cos_r - land.y_mm * sin_r)
-    y = part.y_mm + (land.x_mm * sin_r + land.y_mm * cos_r)
-    return x, y
+    return (
+        part.x_mm + (x_mm * cos_r - y_mm * sin_r),
+        part.y_mm + (x_mm * sin_r + y_mm * cos_r),
+    )
 
 
 def box_half_extents(land: Land) -> tuple[float, float]:

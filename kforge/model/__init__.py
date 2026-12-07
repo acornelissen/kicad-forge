@@ -58,6 +58,11 @@ class Part:
     locked: bool = False  # KiCad's footprint lock: someone said it stays put
     lands: tuple[Land, ...] = ()
     models: tuple[Model3d, ...] = ()
+    # The courtyard drawn on F.CrtYd / B.CrtYd: polylines of footprint-frame
+    # points, in the frame the pads are held in (so the same placement turns
+    # both into board coordinates). Closed shapes repeat their first point;
+    # arcs and circles are already flattened. Empty when none is drawn.
+    courtyard: tuple[tuple[tuple[float, float], ...], ...] = ()
 
 
 @dataclass(frozen=True)

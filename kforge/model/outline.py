@@ -111,7 +111,7 @@ def _cross(ox: float, oy: float, ax: float, ay: float, bx: float, by: float) -> 
     return (ax - ox) * (by - oy) - (ay - oy) * (bx - ox)
 
 
-def _seg_seg_gap(
+def seg_seg_gap(
     ax: float,
     ay: float,
     bx: float,
@@ -160,7 +160,7 @@ def _segment_box_gap(
         (x1, y1, x0, y1),
         (x0, y1, x0, y0),
     )
-    return min(_seg_seg_gap(s.x1_mm, s.y1_mm, s.x2_mm, s.y2_mm, *e) for e in edges)
+    return min(seg_seg_gap(s.x1_mm, s.y1_mm, s.x2_mm, s.y2_mm, *e) for e in edges)
 
 
 def _straddling_arc_gap(

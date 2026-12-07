@@ -8,7 +8,7 @@ wheel needs room to run, a mousebite tab needs somewhere to break, and a part
 sitting 1mm off the edge is fully on the board, passes PCB-OUTLINE, passes
 DRC, and still fouls the cutter.
 
-Two things separate this from PCB-OUTLINE and make it worth its own gate:
+Three things separate this from PCB-OUTLINE and make it worth its own gate:
 
   * It measures PADS, not footprint origins. A connector placed at the
     boundary has its origin comfortably inside the outline and its pads
@@ -16,6 +16,19 @@ Two things separate this from PCB-OUTLINE and make it worth its own gate:
   * It measures a distance, not a boolean, so the evidence line says how close
     the closest part got even when the board passes - the number a person
     actually wants before committing to a panel.
+  * It measures the COURTYARD too, because pads cannot see a body. Diptynch
+    main, 2026-10-17: two side switches had knobs standing 0.10mm past the
+    right board edge (courtyard to x = 93.44mm, Edge.Cuts at 93.30) with
+    their pads 0.75mm inside, onto an edge the fab's panel V-cuts against a
+    5mm rail. A courtyard that goes past the edge is a finding (key
+    "overhang:REF") whether or not a panel keepout is declared, since a body
+    over the cutter path is wrong for any depaneling process. An overhang
+    that is meant - a connector's mouth over the edge - is recorded with
+    --accept. A footprint with no courtyard has nothing to measure here.
+    With a keepout declared, a part's gap is the smaller of its pad gap and
+    its courtyard gap, and the finding says which. Courtyard shapes are
+    taken from F.CrtYd and B.CrtYd (kforge.model.courtyard); arcs and
+    circles are flattened to 0.002mm, always inside the true curve.
 
 Copper-to-edge is deliberately NOT checked here: KiCad's own DRC has a
 min_copper_edge_clearance rule for exactly that, and PCB-DRC already reports
@@ -25,7 +38,8 @@ gate owning it.
 The keepout distance is opt-in (kforge.toml's [board.panel]), because the right
 number is a property of the depaneling process - V-score, mousebite, routed -
 and not of the board. Same stance as FAB-STACKUP and PCB-PLANE: an undeclared
-repo gets no finding either way rather than a guess.
+repo gets no keepout finding rather than a guess. The courtyard overhang check
+needs no such number, so it runs regardless.
 
 Real boards put things at the edge on purpose. T45's USB shield sits 0.5mm
 off it and its mounting holes 0.5-0.95mm; those are decisions, and the
@@ -48,7 +62,7 @@ mouse-bite holes measure ~0mm to the edge because they ARE the depaneling
 mechanism, and flagging them would have buried four real findings under 64
 false ones.
 
-Origin: scoped narrow on purpose. KiKit already owns
+Origin: the first version was scoped narrow on purpose. KiKit already owns
 panelization end to end and kforge should not compete with it; this is the
 pre-flight you run before handing a board to KiKit or to a fab's panel
 service.
@@ -58,6 +72,7 @@ from __future__ import annotations
 
 from kforge.gates.base import Context, Finding, finish, na
 from kforge.model import Design, Part
+from kforge.model.courtyard import EdgeIndex
 from kforge.model.outline import box_gap_to_edge
 from kforge.model.vias import absolute_pad_center, box_half_extents
 
@@ -85,20 +100,16 @@ class FabPanel:
     stages = frozenset({"layout", "fab"})
     origin = (
         "A part 1mm off the edge is on the board, passes "
-        "PCB-OUTLINE and DRC, and still fouls a V-scoring cutter"
+        "PCB-OUTLINE and DRC, and still fouls a V-scoring cutter. Diptynch "
+        "main: two switch knobs stood 0.10mm past an edge that was V-cut, "
+        "with their pads 0.75mm inside it"
     )
 
     def run(self, ctx: Context):
         if ctx.pcb is None:
             return na(self, "no pcb")
 
-        keepout = ctx.board_config().get("panel", {}).get("edge_keepout_mm")
-        if not keepout:
-            return na(
-                self,
-                "no edge keepout declared in kforge.toml "
-                "([board.panel] edge_keepout_mm = ...)",
-            )
+        keepout = ctx.board_config().get("panel", {}).get("edge_keepout_mm") or 0.0
 
         design = ctx.load_pcb()
         outline = design.outline
@@ -127,15 +138,39 @@ class FabPanel:
         findings = []
         closest = None
         checked = 0
+        courtyards = 0
+        index = EdgeIndex(design)
         for ref in sorted(design.parts):
-            gap = _edge_gap_mm(design, design.parts[ref])
-            if gap is None:
+            part = design.parts[ref]
+            pad_gap = _edge_gap_mm(design, part)
+            if pad_gap is None:
                 continue
             checked += 1
+            gap, what = pad_gap, "pad edge"
+
+            clearance = index.courtyard_clearance(part, keepout)
+            if clearance is not None:
+                courtyards += 1
+                if clearance.overhang_mm > 0.0:
+                    findings.append(
+                        Finding(
+                            key=f"overhang:{ref}",
+                            detail=(
+                                f"{ref}'s courtyard stands "
+                                f"{clearance.overhang_mm:.2f}mm past the board "
+                                "edge. An overhang that is meant (a connector's "
+                                "mouth over the edge) is recorded with --accept"
+                            ),
+                        )
+                    )
+                    continue
+                if clearance.gap_mm is not None and clearance.gap_mm < gap:
+                    gap, what = clearance.gap_mm, "courtyard edge"
+
             if closest is None or gap < closest:
                 closest = gap
-            if gap < keepout:
-                if gap == 0.0:
+            if keepout and gap < keepout:
+                if gap == 0.0 and what == "pad edge":
                     # Zero means the Edge.Cuts drawing passes through the pad
                     # itself, not merely that it is close: the part overhangs
                     # the board edge or sits on the rout line.
@@ -148,11 +183,20 @@ class FabPanel:
                     detail = (
                         f"{ref} sits {gap:.4f}mm from the nearest board edge, "
                         f"inside the {keepout:g}mm depaneling keepout "
-                        "(pad edge to Edge.Cuts)"
+                        f"({what} to Edge.Cuts)"
                     )
                 findings.append(Finding(key=ref, detail=detail))
 
         edges = len(design.edge_segments) + len(design.edge_arcs)
+        if not keepout:
+            return finish(
+                self,
+                ctx,
+                findings,
+                f"{courtyards} courtyard(s) checked against {edges} Edge.Cuts "
+                "primitive(s); no edge keepout is declared in kforge.toml "
+                "([board.panel] edge_keepout_mm = ...)",
+            )
         if closest is None:
             margin = "nothing measurable"
         else:
@@ -168,5 +212,6 @@ class FabPanel:
             ctx,
             findings,
             f"{checked} of {len(design.parts)} parts measured against "
-            f"{edges} Edge.Cuts primitive(s); {margin}",
+            f"{edges} Edge.Cuts primitive(s), {courtyards} courtyard(s) among "
+            f"them; {margin}",
         )

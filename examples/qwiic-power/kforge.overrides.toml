@@ -6,3 +6,10 @@ key = "silk_edge_clearance:J1:8a23cd86"
 board = "."
 because = "the USB-C receptacle overhangs the left edge by design, so its drawn outline is cut off there; nothing is printed off the board"
 date = "2026-12-06"
+
+[[override]]
+gate = "FAB-PANEL"
+key = "overhang:J1"
+board = "."
+because = "the USB-C receptacle's mouth stands over the left edge by design, as its drawing asks; the board is not V-cut on that edge"
+date = "2026-12-07"

@@ -92,23 +92,47 @@ def test_the_readme_names_only_tasks_the_board_has():
     assert named <= set(tasks)
 
 
+# The KiCad whose footprint library the committed board was built from.
+# 10.0.8's fiducial footprint marks its pad as a fiducial; 10.0.3's does not.
+_BUILT_WITH = (10, 0, 8)
+
+
+def _kicad_version() -> tuple[int, ...]:
+    from kforge.kicad import _run
+
+    return tuple(int(n) for n in _run(["version"]).stdout.strip().split(".")[:3])
+
+
 @pytest.mark.kicad
 @pytest.mark.parametrize("stage", ["sch", "layout", "fab"])
 def test_the_board_as_committed_passes_every_gate(board, stage):
     results = _stage(board, stage)
-    assert _failures(results) == {}
+    failures = _failures(results)
+    if set(failures) == {"PCB-LIB"} and _kicad_version() < _BUILT_WITH:
+        # PCB-LIB doing its job: this machine's library is older than the
+        # one the board was built from, so the two differ. Not the board's
+        # fault, and the rebuild test below still builds it from here.
+        pytest.skip(
+            "this KiCad's footprint library is older than the "
+            f"{'.'.join(map(str, _BUILT_WITH))} one the tutorial board was built "
+            "from: update KiCad"
+        )
+    assert failures == {}
     assert gates.shippable(results)
 
 
 @pytest.mark.kicad
-def test_the_one_accepted_finding_is_still_the_one_on_the_board(board):
-    """The tutorial accepts the USB-C connector's outline crossing the edge
-    it overhangs. If that accept ever stops matching, the story is wrong."""
+def test_the_accepted_findings_are_still_the_ones_on_the_board(board):
+    """The tutorial accepts the USB-C connector standing over the edge, and
+    its outline crossing that edge. If either accept ever stops matching,
+    the story is wrong."""
     from kforge.gates.overrides import load_overrides
 
-    silk = next(r for r in _stage(board, "layout") if r.gate_id == "PCB-SILK")
+    results = {r.gate_id: r for r in _stage(board, "layout")}
+    silk, panel = results["PCB-SILK"], results["FAB-PANEL"]
     assert {f.key for f in silk.accepted} == {"silk_edge_clearance:J1:8a23cd86"}
-    assert gates.dead_overrides(load_overrides(board), [silk]) == []
+    assert {f.key for f in panel.accepted} == {"overhang:J1"}
+    assert gates.dead_overrides(load_overrides(board), [silk, panel]) == []
 
 
 def _can_route() -> bool:

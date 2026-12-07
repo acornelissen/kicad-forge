@@ -160,10 +160,10 @@ will name.
 
 ```console
 $ mise run route
-routed: 86 tracks, 2 vias -> qwiic-power.kicad_pcb
+routed: 81 tracks, 2 vias -> qwiic-power.kicad_pcb
 widened 37 track(s) -> qwiic-power.kicad_pcb
 widened 10 track(s) -> qwiic-power.kicad_pcb
-widened 10 track(s) -> qwiic-power.kicad_pcb
+widened 9 track(s) -> qwiic-power.kicad_pcb
 placed 10 label(s) -> qwiic-power.kicad_pcb
   to Fab, no clear spot: FID2 FID3 R3
 ```
@@ -179,25 +179,33 @@ The first layout gate after this refused the board, as it should:
 FAIL  PCB-SILK      silk_edge_clearance 2
         [silk_edge_clearance:J1:8a23cd86] Silkscreen clipped by board edge at (20, 20) (x2)
 ...
-1 gate(s) failed: PCB-SILK
+FAIL  FAB-PANEL     13 courtyard(s) checked against 4 Edge.Cuts primitive(s); no edge keepout is declared in kforge.toml ([board.panel] edge_keepout_mm = ...)
+        [overhang:J1] J1's courtyard stands 1.49mm past the board edge. An overhang that is meant (a connector's mouth over the edge) is recorded with --accept
+...
+2 gate(s) failed: PCB-SILK, FAB-PANEL
 fix each finding, or record why it stands: kforge gate --stage layout --accept GATE=KEY --because "why"
 NOT SHIPPABLE
 ```
 
-The USB-C receptacle hangs over the edge, and its drawn outline goes
-with it. That is intended, so it is accepted, for that one finding, with
-the reason, in a file that is committed with the board:
+Both findings are the USB-C receptacle. Its mouth stands over the edge,
+which is what its drawing asks for, and its drawn outline goes with it.
+That is intended, so each finding is accepted, by its key, with the
+reason, in a file that is committed with the board:
 
 ```console
 $ kforge gate --stage layout --accept "PCB-SILK=silk_edge_clearance:J1:8a23cd86" \
     --because "the USB-C receptacle overhangs the left edge by design, so its drawn outline is cut off there; nothing is printed off the board"
+$ kforge gate --stage layout --accept "FAB-PANEL=overhang:J1" \
+    --because "the USB-C receptacle's mouth stands over the left edge by design, as its drawing asks; the board is not V-cut on that edge"
 ...
 PASS  PCB-SILK      silk_edge_clearance 2
         accepted overrides: silk_edge_clearance:J1:8a23cd86, silk_edge_clearance:J1:8a23cd86
 PASS  PCB-DRC       0 short/clearance/via/width violation(s), 0 unconnected item(s)
 PASS  PCB-PARITY    0 schematic-parity mismatch(es)
 PASS  FAB-DFM       JLCPCB standard: 12 limit(s) checked (3 measured from the board, the rest from its design rules), 3 open question(s) not checked (verified 2026-08-19)
-not applied (6): PCB-PLANE, PCB-VIAPAD, PCB-ZONEFILL, FP-KLC, FAB-FLEX, FAB-PANEL
+PASS  FAB-PANEL     13 courtyard(s) checked against 4 Edge.Cuts primitive(s); no edge keepout is declared in kforge.toml ([board.panel] edge_keepout_mm = ...)
+        accepted overrides: overhang:J1
+not applied (5): PCB-PLANE, PCB-VIAPAD, PCB-ZONEFILL, FP-KLC, FAB-FLEX
 SHIPPABLE
 ```
 
@@ -217,7 +225,7 @@ PASS  FAB-ROT       10 placed in-BOM parts checked
 PASS  FAB-STACKUP   copper finish: 'HASL', 2 layer(s), 1.6mm thick
 PASS  FAB-GOLDEN    board qwiic-power: no issues
 PASS  SRC-LIVE      7 parts checked live at 2026-12-06 19:38 UTC, 0 with no LCSC number
-not applied (8): PCB-PLANE, PCB-VIAPAD, PCB-ZONEFILL, FP-KLC, FAB-FLEX, FAB-LAYERS, FAB-PANEL, FAB-LAND
+not applied (7): PCB-PLANE, PCB-VIAPAD, PCB-ZONEFILL, FP-KLC, FAB-FLEX, FAB-LAYERS, FAB-LAND
 SHIPPABLE
 ```
 

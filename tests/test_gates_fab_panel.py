@@ -1,4 +1,5 @@
 import math
+from itertools import pairwise
 
 import pytest
 
@@ -64,12 +65,19 @@ def test_na_without_pcb(tmp_path):
     assert FabPanel().run(Context(repo=tmp_path)).status == "na"
 
 
-def test_na_when_no_keepout_is_declared(tmp_path):
+def test_no_keepout_declared_still_applies_the_courtyard_check(tmp_path):
     """The right margin depends on the depaneling process - V-score, mousebite
-    or routed - so kforge will not pick one for a repo that hasn't said."""
+    or routed - so kforge will not pick one for a repo that hasn't said. That
+    only stops the keepout finding: a body over the edge needs no number."""
     r = FabPanel().run(_ctx(tmp_path, [_part("R1", 50, 40)], keepout=None))
-    assert r.status == "na"
+    assert r.status == "pass"
+    assert "no edge keepout is declared" in r.evidence
     assert "kforge.toml" in r.evidence
+
+
+def test_pad_near_the_edge_is_not_a_finding_without_a_keepout(tmp_path):
+    r = FabPanel().run(_ctx(tmp_path, [_part("R1", 1.5, 40)], keepout=None))
+    assert r.status == "pass"
 
 
 def test_na_without_an_outline(tmp_path):
@@ -234,10 +242,16 @@ def test_corpus_coupon_panel_of_circular_boards(icarus, tmp_path):
 
     r = FabPanel().run(Context(repo=tmp_path, pcb=pcb))
     assert r.status == "fail"
-    assert [f.key for f in r.findings] == ["J1", "J2", "J3", "J4"]
-    assert "1.5705" in r.findings[0].detail
+    by_ref = {f.key: f.detail for f in r.findings}
+    # The four connectors' pads are 1.5705mm from their rim, as measured on
+    # the pcbnew side. Their courtyards, which the gate measures too since
+    # Diptynch's switch knobs, come nearer: 0.6696mm. Three fiducials whose
+    # pads clear the keepout have courtyards that do not.
+    assert sorted(by_ref) == ["FID1", "FID2", "FID3", "J1", "J2", "J3", "J4"]
+    assert "0.6696" in by_ref["J1"] and "courtyard edge" in by_ref["J1"]
+    assert "1.2500" in by_ref["FID1"]
     # 64 mouse-bite NPTH holes skipped: they are the depaneling mechanism, and
-    # flagging them would bury these four findings.
+    # flagging them would bury these findings.
     assert "1311 of 1375 parts measured" in r.evidence
 
 
@@ -278,3 +292,196 @@ def test_a_slanted_pad_that_crosses_the_edge_is_not_reported_clear(tmp_path):
     r = FabPanel().run(_ctx(tmp_path, [part], keepout=0.5))
     assert r.status == "fail"
     assert [f.key for f in r.findings] == ["R1"]
+
+
+# --- courtyard -------------------------------------------------------------
+
+EDGE_LINES = "".join(
+    f'(gr_line (start {a}) (end {b}) (layer "Edge.Cuts") (width 0.1))\n'
+    for a, b in (
+        ("0 0", "100 0"),
+        ("100 0", "100 80"),
+        ("100 80", "0 80"),
+        ("0 80", "0 0"),
+    )
+)
+
+
+def _rect(x0, y0, x1, y1, layer="F.CrtYd"):
+    return (
+        f'(fp_rect (start {x0} {y0}) (end {x1} {y1}) (layer "{layer}") '
+        "(stroke (width 0.05) (type solid)) (fill no))"
+    )
+
+
+def _lines(x0, y0, x1, y1, layer="F.CrtYd"):
+    corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+    return "".join(
+        f'(fp_line (start {a[0]} {a[1]}) (end {b[0]} {b[1]}) (layer "{layer}") '
+        "(stroke (width 0.05) (type solid)))"
+        for a, b in pairwise(corners)
+    )
+
+
+def _poly(x0, y0, x1, y1, layer="F.CrtYd"):
+    return (
+        f"(fp_poly (pts (xy {x0} {y0}) (xy {x1} {y0}) (xy {x1} {y1}) "
+        f'(xy {x0} {y1})) (layer "{layer}") (stroke (width 0.05) (type solid)) '
+        "(fill no))"
+    )
+
+
+def _fp(ref, x, y, graphics="", *, rot=0, side="F"):
+    return (
+        f'(footprint "Lib:X" (layer "{side}.Cu") (at {x} {y} {rot})\n'
+        f'  (property "Reference" "{ref}" (at 0 0))\n'
+        f"  {graphics}\n"
+        f'  (pad "1" smd rect (at 0 0) (size 1 1) (layers "{side}.Cu")))\n'
+    )
+
+
+def _board_ctx(tmp_path, *footprints, keepout=None):
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(
+        '(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal))\n'
+        + EDGE_LINES
+        + "".join(footprints)
+        + ")"
+    )
+    if keepout is not None:
+        (tmp_path / "kforge.toml").write_text(
+            f"[board.panel]\nedge_keepout_mm = {keepout}\n"
+        )
+    return Context(repo=tmp_path, pcb=pcb)
+
+
+def test_courtyard_inside_the_edge_passes_and_is_not_na(tmp_path):
+    ctx = _board_ctx(tmp_path, _fp("J1", 90, 40, _rect(-2, -2, 2, 2)))
+    r = FabPanel().run(ctx)
+    assert r.status == "pass", r.findings
+    assert "1 courtyard(s) checked" in r.evidence
+    assert "no edge keepout is declared" in r.evidence
+
+
+@pytest.mark.parametrize("draw", [_rect, _lines, _poly])
+def test_courtyard_past_the_edge_is_a_finding_whatever_shape_draws_it(tmp_path, draw):
+    """Diptynch: a switch knob 0.10mm past the edge, its pad 0.75mm inside."""
+    ctx = _board_ctx(tmp_path, _fp("SW1", 98, 40, draw(-2, -2, 2.1, 2)))
+    r = FabPanel().run(ctx)
+    assert r.status == "fail"
+    assert [f.key for f in r.findings] == ["overhang:SW1"]
+    assert "0.10mm" in r.findings[0].detail
+    assert "--accept" in r.findings[0].detail
+
+
+def test_overhang_on_a_footprint_rotated_90_degrees(tmp_path):
+    """KiCad's Y-down frame: at 90 degrees a local +y offset points to board
+    +x. Rotated the wrong way the courtyard would end 3.1mm to the left."""
+    ctx = _board_ctx(tmp_path, _fp("J1", 97, 40, _rect(-2, -2, 2, 3.1), rot=90))
+    r = FabPanel().run(ctx)
+    assert [f.key for f in r.findings] == ["overhang:J1"]
+    assert "0.10mm" in r.findings[0].detail
+
+    # The same body turned the other way round stays on the board.
+    ctx = _board_ctx(tmp_path, _fp("J1", 97, 40, _rect(-2, -3.1, 2, 2), rot=90))
+    assert FabPanel().run(ctx).status == "pass"
+
+
+@pytest.mark.parametrize("rot", [0, 90])
+def test_overhang_on_a_back_side_footprint(tmp_path, rot):
+    """A board file keeps a back-side footprint's graphics already flipped,
+    on B.CrtYd, in the frame its pads are in: the same placement applies."""
+    if rot == 0:
+        graphics, at = _rect(-2, -2, 2.1, 2, "B.CrtYd"), 98
+    else:
+        graphics, at = _rect(-2, -2, 2, 3.1, "B.CrtYd"), 97
+    ctx = _board_ctx(tmp_path, _fp("J1", at, 40, graphics, rot=rot, side="B"))
+    r = FabPanel().run(ctx)
+    assert [f.key for f in r.findings] == ["overhang:J1"]
+    assert "0.10mm" in r.findings[0].detail
+
+
+def test_part_with_no_courtyard_is_skipped(tmp_path):
+    """Its pads are 0.2mm from the edge, but with no keepout declared and no
+    courtyard there is nothing to measure."""
+    r = FabPanel().run(_board_ctx(tmp_path, _fp("TP1", 99.8, 40)))
+    assert r.status == "pass"
+    assert "0 courtyard(s) checked" in r.evidence
+
+
+def test_courtyard_nearer_than_the_keepout_fails_under_the_part_key(tmp_path):
+    """Pads 3.5mm in clear a 3mm keepout; the courtyard, 2mm from the edge, does
+    not, and the finding says so."""
+    # Pad at x = 96.5 (3.5 from the edge, 3.0 to its edge); courtyard to x = 98.
+    ctx = _board_ctx(tmp_path, _fp("J1", 96.5, 40, _rect(-2, -2, 1.5, 2)), keepout=3.0)
+    r = FabPanel().run(ctx)
+    assert r.status == "fail"
+    assert [f.key for f in r.findings] == ["J1"]
+    assert "courtyard" in r.findings[0].detail
+    assert "2.0000mm" in r.findings[0].detail
+
+
+def test_pad_nearer_than_the_courtyard_is_named_as_the_pad(tmp_path):
+    ctx = _board_ctx(tmp_path, _fp("J1", 98, 40, _rect(-1, -1, 1, 1)), keepout=3.0)
+    # pad edge 1.5mm out; courtyard (to x = 99) is 1.0 from the edge, nearer.
+    r = FabPanel().run(ctx)
+    assert "courtyard" in r.findings[0].detail
+    ctx = _board_ctx(tmp_path, _fp("J2", 98, 40), keepout=3.0)
+    r = FabPanel().run(ctx)
+    assert [f.key for f in r.findings] == ["J2"]
+    assert "pad edge" in r.findings[0].detail
+
+
+def test_courtyard_clear_of_the_keepout_passes(tmp_path):
+    ctx = _board_ctx(tmp_path, _fp("J1", 90, 40, _rect(-2, -2, 2, 2)), keepout=3.0)
+    assert FabPanel().run(ctx).status == "pass"
+
+
+def test_an_overhanging_part_is_reported_once_with_a_keepout_declared(tmp_path):
+    ctx = _board_ctx(tmp_path, _fp("SW1", 98, 40, _rect(-2, -2, 2.1, 2)), keepout=3.0)
+    r = FabPanel().run(ctx)
+    assert [f.key for f in r.findings] == ["overhang:SW1"]
+
+
+def test_an_intended_overhang_can_be_accepted(tmp_path):
+    from kforge.gates.overrides import Override
+
+    ctx = _board_ctx(tmp_path, _fp("J1", 98, 40, _rect(-2, -2, 2.1, 2)))
+    ctx.overrides = [
+        Override(
+            gate="FAB-PANEL",
+            key="overhang:J1",
+            because="connector mouth over the edge, by design",
+            date="2026-10-17",
+        )
+    ]
+    r = FabPanel().run(ctx)
+    assert r.status == "pass"
+    assert [f.key for f in r.accepted] == ["overhang:J1"]
+
+
+def test_courtyard_only_check_is_still_na_without_a_pcb_or_an_outline(tmp_path):
+    assert FabPanel().run(Context(repo=tmp_path)).status == "na"
+    r = FabPanel().run(_ctx(tmp_path, [_part("R1", 50, 40)], keepout=None, edges=()))
+    assert r.status == "na"
+
+
+def test_courtyard_past_a_round_board_rim_and_drawn_as_a_circle(tmp_path):
+    """A 17mm rim centred at (50, 40); a round courtyard of radius 2 centred
+    15.6mm out reaches 17.6mm, 0.60mm past it."""
+    (tmp_path / "b.kicad_pcb").write_text(
+        '(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal))\n'
+        '(gr_circle (center 50 40) (end 67 40) (layer "Edge.Cuts") '
+        "(stroke (width 0.1) (type solid)) (fill no))\n"
+        + _fp(
+            "J1",
+            65.6,
+            40,
+            '(fp_circle (center 0 0) (end 2 0) (layer "F.CrtYd") '
+            "(stroke (width 0.05) (type solid)) (fill no))",
+        )
+        + ")"
+    )
+    r = FabPanel().run(Context(repo=tmp_path, pcb=tmp_path / "b.kicad_pcb"))
+    assert [f.key for f in r.findings] == ["overhang:J1"]
+    assert "0.60mm" in r.findings[0].detail
