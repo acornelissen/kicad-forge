@@ -181,6 +181,15 @@ shorten it to a pointer and say which check now covers it.
   message; a 0.3 mm test rule changed nothing until written `0.3mm`. Always
   give units, and prove a new rule bites by tightening it once and watching
   DRC change.
+- **A pour depends on the files beside the board, and on the KiCad that
+  made it** (KiCad 10.0.8, 2026-12-07, MRBP v3 and T45 v6). A copy of a
+  board without its `.kicad_pro` and `.kicad_dru` pours differently: MRBP's
+  board alone in a scratch folder read 135 to 430 changed pixels a layer
+  against a fresh pour, and 0 with both files beside it. Copy all three, and
+  rename them together. Separately, a board poured by an earlier 10.0 and
+  re-poured on 10.0.8 differs by a few scattered single pixels on copper
+  that has not moved; PCB-ZONEFILL sets those aside, and a re-pour on the
+  current KiCad takes them to zero.
 
 ## Routing
 

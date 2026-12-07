@@ -359,3 +359,73 @@ def test_layer_plan_falls_back_when_a_board_declares_no_stackup():
     layers, note = _diff_layer_plan(_stub_design([]), _stub_design([]))
     assert layers == _DEFAULT_DIFF_LAYERS
     assert note is not None
+
+
+def _refill_of(monkeypatch, tmp_path, stored, fresh):
+    """diff_refill with the two plots replaced by the given ink pixels."""
+    from kforge.report import board_diff
+
+    def image(points):
+        img = Image.new("L", (40, 40), 255)
+        for x, y in points:
+            img.putpixel((x, y), 0)
+        return img
+
+    def fake_export(pcb, layers, out_dir, *, check_zones=False):
+        return [Path("fresh" if check_zones else "stored") for _ in layers]
+
+    monkeypatch.setattr(board_diff, "export_svgs", fake_export)
+    monkeypatch.setattr(
+        board_diff,
+        "_rasterize",
+        lambda svg, dpi=None: image(fresh if svg.name == "fresh" else stored),
+    )
+    return board_diff.diff_refill(tmp_path / "b.kicad_pcb", ["F.Cu"])[0]
+
+
+def test_a_refill_does_not_count_pixels_that_changed_alone(monkeypatch, tmp_path):
+    """Measured on KiCad 10.0.8: a fresh pour of a board filled by an older
+    10.0 flips a handful of single pixels, each tens of millimetres from the
+    next, on copper that has not moved. Seven of them are the whole 0.05 mm2
+    floor, so counting them fails a board that is current. A stale fill is
+    one feature, and its pixels lie together."""
+    lone = [(2, 2), (20, 5), (35, 12), (8, 22), (28, 30), (14, 37), (37, 37)]
+    d = _refill_of(monkeypatch, tmp_path, stored=lone[:4], fresh=lone[4:])
+    assert d.changed_pixels == 0
+
+
+def test_a_refill_counts_pixels_that_changed_together(monkeypatch, tmp_path):
+    """A via moved 75 um leaves a thin broken arc on each side of its void:
+    pixels in both directions, not all touching, all within a few pixels of
+    another one. Every one of them counts."""
+    arc = [(10, 10), (11, 12), (12, 15)]  # stored only, gaps of 1 and 2 pixels
+    other_side = [(15, 15), (16, 12)]  # fresh only
+    d = _refill_of(monkeypatch, tmp_path, stored=arc, fresh=other_side)
+    assert d.changed_pixels == 5
+
+
+def test_a_changed_pixel_needs_company_within_three_pixels(monkeypatch, tmp_path):
+    near = _refill_of(monkeypatch, tmp_path, stored=[(10, 10), (13, 10)], fresh=[])
+    far = _refill_of(monkeypatch, tmp_path, stored=[(10, 10), (14, 10)], fresh=[])
+    assert (near.changed_pixels, far.changed_pixels) == (2, 0)
+
+
+def test_a_refill_still_draws_the_pixels_it_did_not_count(monkeypatch, tmp_path):
+    """The picture is what a person looks at to see where the copper moved,
+    so it shows everything that differs."""
+    import io
+
+    d = _refill_of(monkeypatch, tmp_path, stored=[(2, 2)], fresh=[])
+    out = Image.open(io.BytesIO(d.png_bytes)).convert("RGB")
+    assert d.changed_pixels == 0
+    assert out.getpixel((2, 2)) == _A_COLOR
+
+
+def test_a_revision_diff_counts_every_changed_pixel():
+    """Two revisions of a board are compared for what a person changed, where
+    one pixel can be the whole edit. Only the refill comparison, which asks
+    whether copper moved under an unchanged design, sets lone pixels aside."""
+    a = Image.new("L", (40, 40), 255)
+    b = a.copy()
+    a.putpixel((5, 5), 0)
+    assert diff_images(a, b, "F.Cu").changed_pixels == 1

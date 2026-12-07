@@ -45,11 +45,18 @@ rule change reads 41-147 mm2 at any resolution, because it moves the whole
 pour perimeter at once.
 
 STALE_MM2 is then pure policy, sitting above the noise and below the smallest
-real edit. The noise is 0.0000 mm2 - not approximately, exactly - on all ten
-zone layers of every current board available (T45 v5 and v6, L45 v4, ICARUS
-coupon) at both 300 and 600 dpi. A fresh pour does tessellate identical copper
-differently, but that shows up as stray pixels only at resolutions finer than
-this gate uses.
+real edit. The noise was 0.0000 mm2 - not approximately, exactly - on all ten
+zone layers of every board available on KiCad 10.0.3 (T45 v5 and v6, L45 v4,
+ICARUS coupon) at both 300 and 600 dpi.
+
+That held for a board poured by the KiCad that checks it, and no further.
+On 10.0.8, boards poured by an earlier 10.0 read up to 0.043 mm2 on copper
+that had not moved (T45 v6, ICARUS Rev A, MRBP v3 among them): five to seven
+single pixels, tens of millimetres apart, one pixel short of failing a
+current board. The same board re-poured on 10.0.8 reads 0.0000 again. So the
+comparison counts a changed pixel only when another lies within three pixels
+of it (kforge.report.board_diff._REFILL_COMPANY_PX), which takes those boards
+back to nothing and leaves what a moved via reads where it was.
 
 A zone that was never poured at all is the other half of this gate's job,
 and it took until the 2026-08-23 ICARUS report to see it. kforge modelled

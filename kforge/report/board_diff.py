@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import resvg_py
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageFilter
 
 from kforge import ForgeError
 from kforge.kicad import export_svgs
@@ -41,6 +41,17 @@ _DPI = 150.0
 # under-reports it by 7x. 300 dpi is the knee - four times the pixels for four
 # times the signal, where 600 buys only 26% more for triple the work again.
 _REFILL_DPI = 300.0
+# In the refill comparison a changed pixel counts only when another changed
+# pixel lies within this many pixels of it. Measured on KiCad 10.0.8 against
+# boards filled by an earlier 10.0: a fresh pour of copper that has not moved
+# flips up to 7 single pixels per layer (11 boards, 31 zone layers), each tens
+# of millimetres from the next, where 10.0.3 flipped none. Seven pixels is the
+# whole PCB-ZONEFILL floor. A stale fill is one feature and its pixels lie
+# together: a via moved 50, 75 or 100 um on a real 4-layer board (8 vias, 24
+# moves) reads the same side of that floor with lone pixels set aside as with
+# them counted. At 3 the most that noise left on any layer was 2 pixels; at 1,
+# a 75 um move lost up to half its pixels, because the arc it leaves is broken.
+_REFILL_COMPANY_PX = 3
 _INK_THRESHOLD = 250  # luminance below this counts as "ink", not background
 _A_COLOR = (220, 40, 40)  # revision A only ("removed")
 # Not green: KiCad's own default copper/soldermask theme IS green, and an
@@ -97,9 +108,26 @@ def _ink_mask(img: Image.Image) -> Image.Image:
     return img.point(lambda p: 255 if p < _INK_THRESHOLD else 0)
 
 
+def _with_company(changed: Image.Image, within: int) -> Image.Image:
+    """The changed pixels that have another changed pixel within `within`
+    pixels, as a mask. The second-highest value in a pixel's window is 255
+    exactly when two or more pixels of the window are set, so for a set pixel
+    that is "it and at least one other"."""
+    size = 2 * within + 1
+    two_or_more = changed.filter(ImageFilter.RankFilter(size, size * size - 2))
+    return ImageChops.multiply(changed, two_or_more)
+
+
 def diff_images(
-    img_a: Image.Image, img_b: Image.Image, layer: str, dpi: float = _DPI
+    img_a: Image.Image,
+    img_b: Image.Image,
+    layer: str,
+    dpi: float = _DPI,
+    company_px: int = 0,
 ) -> LayerDiff:
+    """What differs between two plots of one layer. With `company_px` set, a
+    pixel that changed with no other changed pixel within that distance is
+    drawn but not counted: see _REFILL_COMPANY_PX."""
     if img_a.size != img_b.size:
         raise ForgeError(
             f"{layer}: size mismatch {img_a.size} vs {img_b.size} - both "
@@ -122,7 +150,11 @@ def diff_images(
     out.paste(_A_COLOR, mask=a_only)
     out.paste(_B_COLOR, mask=b_only)
 
-    changed = a_only.histogram()[255] + b_only.histogram()[255]
+    if company_px:
+        differs = _with_company(ImageChops.add(a_only, b_only), company_px)
+        changed = differs.histogram()[255]
+    else:
+        changed = a_only.histogram()[255] + b_only.histogram()[255]
     w, h = img_a.size
 
     buf = io.BytesIO()
@@ -169,8 +201,12 @@ def diff_refill(pcb: Path, layers: Sequence[str]) -> list[LayerDiff]:
     Compared as pixels, deliberately: a fresh pour emits differently
     tessellated polygons for identical copper, so the SVG text differs on a
     board that is perfectly current (measured: 570,300 vs 562,985 bytes on
-    T45 v6, rasterizing to a 0-pixel difference). Only the raster tells you
-    whether the copper itself moved.
+    T45 v6, rasterizing to a 0-pixel difference on 10.0.3). Only the raster
+    tells you whether the copper itself moved.
+
+    A pour by one KiCad and a fresh pour by a later one can disagree by a few
+    scattered single pixels on copper that has not moved, so a pixel that
+    changed alone is not counted: see _REFILL_COMPANY_PX.
     """
     layers = list(layers)
     with tempfile.TemporaryDirectory() as td:
@@ -182,6 +218,7 @@ def diff_refill(pcb: Path, layers: Sequence[str]) -> list[LayerDiff]:
                 _rasterize(svg_refilled, _REFILL_DPI),
                 layer,
                 _REFILL_DPI,
+                _REFILL_COMPANY_PX,
             )
             for layer, svg_stored, svg_refilled in zip(
                 layers, stored, refilled, strict=True
