@@ -6,7 +6,7 @@ from kforge import ForgeError
 from kforge.facts import (
     load_fab,
     load_lands,
-    load_nonpolar_prefixes,
+    load_nonpolar,
     load_rotations,
     rotation_coverage,
     write_land_fact,
@@ -33,12 +33,14 @@ def test_the_sot23_6_pair_is_the_argument():
     assert rots["C58756"].rotation == 180  # L45 TPS61165
 
 
-def test_rotation_fact_footprint_is_provenance_not_the_key(tmp_path, monkeypatch):
-    """footprint records which land the residual was measured against.
-    It's optional (old facts have none) and never part
-    of the lookup key, unlike LandFact's (mpn, footprint) pair: two lands
-    do not make two rotations."""
+def test_a_rotation_fact_names_its_footprint_but_is_filed_by_lcsc(
+    tmp_path, monkeypatch
+):
+    """The footprint is the land the fact was measured on and holds on. It
+    is not part of the lookup key, unlike LandFact's (mpn, footprint) pair.
+    A new fact must name it; a file from before the rule still loads."""
     import kforge.facts as facts_mod
+    from kforge import ForgeError
 
     (tmp_path / "rotations").mkdir()
     monkeypatch.setattr(facts_mod, "_root", lambda: tmp_path)
@@ -54,20 +56,34 @@ def test_rotation_fact_footprint_is_provenance_not_the_key(tmp_path, monkeypatch
     fact = load_rotations()["C965789"]
     assert fact.footprint == "coupon:LED-0201-ipc"
 
-    write_rotation_fact(
-        lcsc="C1",
-        rotation=0,
-        measured_by="test",
-        residual_mm=0.05,
-        verified_on="2026-01-01",
+    with pytest.raises(ForgeError, match="names the footprint"):
+        write_rotation_fact(
+            lcsc="C1",
+            rotation=0,
+            measured_by="test",
+            residual_mm=0.05,
+            verified_on="2026-01-01",
+        )
+    assert not (tmp_path / "rotations" / "C1.toml").exists()
+
+    (tmp_path / "rotations" / "C1.toml").write_text(
+        'lcsc = "C1"\nrotation = 0\nmeasured_by = "test"\n'
+        'residual_mm = 0.05\nverified_on = "2026-01-01"\n'
     )
     assert load_rotations()["C1"].footprint == ""
 
 
-def test_nonpolar_prefixes():
-    p = load_nonpolar_prefixes()
-    assert "R_0" in p and "C_0" in p
-    assert not any(x.startswith("CP_") for x in p)  # polarised: never here
+def test_the_chip_exemption_is_a_listed_name_from_a_listed_library():
+    chips = load_nonpolar()
+    assert chips.covers("Resistor_SMD:R_0603_1608Metric")
+    assert chips.covers("Capacitor_SMD:C_0402_1005Metric")
+    assert chips.covers("Inductor_SMD:L_0603_1608Metric")
+    assert not chips.covers("Capacitor_SMD:CP_Elec_4x5.4")  # polarised
+    # The name alone is not enough: nobody checked how these are drawn.
+    assert not chips.covers("mylib:R_0603_1608Metric")
+    assert not chips.covers("R_0603_1608Metric")
+    assert not chips.covers("LED_SMD:C_0603_lookalike")
+    assert not chips.covers(None)
 
 
 def test_fab_facts():
@@ -102,6 +118,7 @@ def test_rotation_coverage_partitions_measured_nonpolar_and_missing():
             "U2": _placed("U2", "Package_TO_SOT_SMD:SOT-23-6", lcsc="C58756"),
             "R1": _placed("R1", "Resistor_SMD:R_0603_1608Metric"),
             "Q9": _placed("Q9", "Package_TO_SOT_SMD:SOT-23", lcsc="C55555"),
+            "C7": _placed("C7", "mylib:C_0603_1608Metric"),
             "U3": Part(
                 ref="U3", footprint="whatever", in_bom=True, lands=()
             ),  # not placed
@@ -109,7 +126,8 @@ def test_rotation_coverage_partitions_measured_nonpolar_and_missing():
     )
     covered, missing = rotation_coverage(design)
     assert covered == ("R1", "U2")  # measured (U2) and non-polar (R1)
-    assert missing == ("Q9",)  # placed, in-BOM, polarised, unmeasured
+    # Q9: placed, in-BOM, polarised, unmeasured. C7: a chip by name only.
+    assert missing == ("C7", "Q9")
 
 
 def test_write_and_reload_land_fact(tmp_path, monkeypatch):

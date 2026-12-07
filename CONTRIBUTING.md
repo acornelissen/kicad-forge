@@ -58,9 +58,17 @@ check.
 **Rotations** (`kforge/facts/rotations/<LCSC>.toml`) must give:
 
 - `measured_by`: the method, for example `kforge facts verify-rotation`
-- `residual_mm`: how far the measured pads sat from the footprint's
-- `footprint`: the land the residual was measured against
+- `residual_mm`: how far EasyEDA's pads sat from the footprint's at the
+  recorded angle
+- `footprint`: the footprint it was measured on
 - `verified_on`: the date
+
+A rotation holds on the footprint it was measured on and no other: two
+footprints for one part can be drawn a quarter turn apart, and each then
+measures a different angle. kforge refuses a fact on any other footprint,
+so record the one the measurement used. KiCad's own two-pad chip
+footprints (`Resistor_SMD`, `Capacitor_SMD`, `Inductor_SMD`) need no
+fact; the same name in a project library does.
 
 **Land patterns** (`kforge/facts/lands/`) must give:
 

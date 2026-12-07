@@ -73,7 +73,7 @@ def test_a_rotation_fact_is_never_written_under_such_a_name(tmp_path, value):
 
     (tmp_path / "kforge.facts").mkdir()
     with pytest.raises(ForgeError, match="C followed by digits"):
-        write_rotation_fact(value, 0, "test", 0.0, repo=tmp_path)
+        write_rotation_fact(value, 0, "test", 0.0, "lib:X", repo=tmp_path)
     assert list(tmp_path.rglob("*.toml")) == []
 
 

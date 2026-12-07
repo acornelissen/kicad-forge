@@ -1,3 +1,4 @@
+libraries = ["Resistor_SMD", "Capacitor_SMD", "Inductor_SMD"]
 prefixes = ["R_0", "R_1", "C_0", "C_1", "L_0603"]
-note = "two-terminal, non-polar: rotation cannot be wrong. Listed, not inferred, so a polarised part in a similar package fails FAB-ROT instead of quietly passing."
+note = "two-terminal, non-polar, and drawn in KiCad's own library the way EasyEDA draws them: rotation 0, origin at the centre. Listed, not inferred, so a polarised part in a similar package fails FAB-ROT instead of quietly passing. A footprint with one of these names from any other library is measured like every other part: nobody has checked which way round it is drawn."
 imported_from = "IDEN45's rotation table"

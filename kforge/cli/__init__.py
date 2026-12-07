@@ -325,7 +325,7 @@ def _cmd_facts_add_rotation(args: argparse.Namespace) -> int:
         rotation=args.rotation,
         measured_by=args.measured_by,
         residual_mm=args.residual,
-        footprint=args.footprint or "",
+        footprint=args.footprint,
         note=args.note or "",
         contradicts=args.contradicts or "",
         origin=_parse_origin(args.origin) if args.origin else None,
@@ -431,6 +431,7 @@ def _cmd_facts_generate_land(args: argparse.Namespace) -> int:
 def _cmd_facts_verify_rotation(args: argparse.Namespace) -> int:
     from kforge.cli.rotation_verify import run_verify_rotation
     from kforge.facts import load_rotations
+    from kforge.model import same_land
     from kforge.model.from_pcb import load_pcb
 
     repo = Path(args.repo).resolve()
@@ -442,9 +443,16 @@ def _cmd_facts_verify_rotation(args: argparse.Namespace) -> int:
 
     part = design.parts.get(args.ref)
     existing = None
+    elsewhere = ""
     if part is not None and part.lcsc:
         fact = load_rotations(repo).get(part.lcsc)
-        existing = fact.rotation if fact else None
+        # A fact holds on the land it was measured on. One for another
+        # footprint is not this part's fact, and a different angle here
+        # does not contradict it.
+        if fact and fact.footprint and not same_land(fact.footprint, part.footprint):
+            elsewhere = fact.footprint
+        elif fact:
+            existing = fact.rotation
 
     result = run_verify_rotation(design, args.ref, existing_rotation=existing)
     m = result.match
@@ -486,6 +494,13 @@ def _cmd_facts_verify_rotation(args: argparse.Namespace) -> int:
             **extra,
         )
 
+    if elsewhere:
+        print(
+            f"  the recorded fact was measured on {elsewhere}, another "
+            "footprint, and does not hold here - to record this one:"
+        )
+        print(f"    {command(origin=(ox, oy))}")
+        return 0
     if result.existing_rotation is None:
         print("  no recorded fact yet - to record it:")
         print(f"    {command(origin=(ox, oy))}")
@@ -561,9 +576,9 @@ def _add_facts_subcommand(subparsers) -> None:
     add_rotation.add_argument("--residual", type=float, required=True)
     add_rotation.add_argument(
         "--footprint",
-        default="",
-        help="which land the residual was measured against - "
-        "not the key, but provenance: an LCSC can sit on more than one land",
+        required=True,
+        help="the footprint it was measured on, as verify-rotation prints it: "
+        "a fact holds on that land and no other",
     )
     add_rotation.add_argument(
         "--origin", default="",

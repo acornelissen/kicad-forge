@@ -59,10 +59,10 @@ class RotationFact:
     measured_by: str
     residual_mm: float
     verified_on: str
-    footprint: str = ""  # which land the residual was measured against - see
-    # Not part of the key: an LCSC keeps one rotation
-    # regardless of which land it sits on, but residual_mm is meaningless
-    # without knowing which footprint produced it.
+    # The land this was measured on, and the only one it holds on: the same
+    # part measures 270 on one footprint and 0 on another drawn a quarter
+    # turn round (C189624). Empty only in facts older than the rule.
+    footprint: str = ""
     note: str = ""
     contradicts: str = ""
     imported_from: str = ""
@@ -172,12 +172,76 @@ def _rotations_from(rotations_dir) -> dict[str, RotationFact]:
     return facts
 
 
-def load_nonpolar_prefixes() -> tuple[str, ...]:
-    """Footprint prefixes that are two-terminal and non-polar, where
-    rotation cannot be wrong. Listed, not inferred, so a polarised part in
-    a similar-looking package fails FAB-ROT instead of quietly passing."""
+@dataclass(frozen=True)
+class Nonpolar:
+    """The chip footprints that need no measured rotation: two-terminal,
+    non-polar, and drawn in KiCad the way EasyEDA draws them, so the
+    correction is 0 and both origins are the body centre.
+
+    Listed, not inferred, so a polarised part in a similar-looking package
+    fails FAB-ROT instead of quietly passing. And listed by library as well
+    as by name: only KiCad's own chip footprints are known to be drawn that
+    way round. A project footprint called C_0603 with its pads top and
+    bottom would be placed a quarter turn out with every gate green.
+    """
+
+    libraries: tuple[str, ...]
+    prefixes: tuple[str, ...]
+
+    def covers(self, footprint: str | None) -> bool:
+        library, _, name = (footprint or "").rpartition(":")
+        return library in self.libraries and name.startswith(self.prefixes)
+
+
+def load_nonpolar() -> Nonpolar:
     data = tomllib.loads((_root() / "rotations" / "nonpolar.toml").read_text())
-    return tuple(data["prefixes"])
+    return Nonpolar(tuple(data["libraries"]), tuple(data["prefixes"]))
+
+
+@dataclass(frozen=True)
+class Placement:
+    """What kforge knows about placing one part at JLCPCB, or why it cannot
+    say. FAB-ROT and the placement file both read this, so the gate cannot
+    pass a part the package then refuses.
+
+    status is "ok", or the reason there is nothing to place by:
+    "missing" (no fact), "elsewhere" (the fact was measured on another
+    footprint), "no_origin" (the fact does not say where EasyEDA's origin
+    sits) or "unknown_land" (the fact does not say which footprint it
+    measured).
+    """
+
+    status: str
+    fact: RotationFact | None = None
+    rotation: int = 0
+    origin: tuple[float, float] = (0.0, 0.0)
+
+
+def resolve_placement(
+    footprint: str | None, fact: RotationFact | None, nonpolar: Nonpolar
+) -> Placement:
+    """The rotation correction and EasyEDA origin for a part on `footprint`
+    whose LCSC number has `fact`, or none.
+
+    A fact holds on the land it was measured on. Measured on another
+    footprint, it is refused for the angle as much as for the origin: which
+    way round a footprint is drawn is its author's choice. A listed chip
+    needs no fact, and none for its origin.
+    """
+    chip = nonpolar.covers(footprint)
+    if fact is None:
+        return Placement("ok") if chip else Placement("missing")
+    if fact.footprint and not same_land(fact.footprint, footprint):
+        return Placement("elsewhere", fact)
+    measured = fact.origin_dx_mm is not None and fact.origin_dy_mm is not None
+    origin = (fact.origin_dx_mm, fact.origin_dy_mm) if measured else (0.0, 0.0)
+    if chip:
+        return Placement("ok", fact, fact.rotation, origin)
+    if not measured:
+        return Placement("no_origin", fact)
+    if not fact.footprint:
+        return Placement("unknown_land", fact)
+    return Placement("ok", fact, fact.rotation, origin)
 
 
 def rotation_coverage(
@@ -188,7 +252,7 @@ def rotation_coverage(
     and refs still missing one. FAB-ROT enforces this; `kforge facts
     coverage` reports it - same tally, two different jobs."""
     rotations = load_rotations(repo)
-    nonpolar_prefixes = load_nonpolar_prefixes()
+    nonpolar = load_nonpolar()
 
     covered, missing = [], []
     for part in design.parts.values():
@@ -198,7 +262,7 @@ def rotation_coverage(
         if part.lcsc and part.lcsc in rotations:
             covered.append(part.ref)
             continue
-        if library_basename(part.footprint).startswith(nonpolar_prefixes):
+        if nonpolar.covers(part.footprint):
             covered.append(part.ref)
             continue
         missing.append(part.ref)
@@ -248,6 +312,16 @@ def _lands_from(lands_dir) -> dict[tuple[str, str], LandFact]:
     return facts
 
 
+def _read_for_one_land(a: RotationFact, b: RotationFact, nonpolar: Nonpolar) -> bool:
+    """Is there a footprint both facts would be read for? Two that name a
+    footprint: when it is the same one. A fact that names none is read only
+    for a stock chip (resolve_placement), so it meets the other only there."""
+    if a.footprint and b.footprint:
+        return same_land(a.footprint, b.footprint)
+    named = a.footprint or b.footprint
+    return not named or nonpolar.covers(named)
+
+
 def fact_conflicts(repo: Path | None) -> tuple[FactConflict, ...]:
     """Every repo-local fact that has a shipped counterpart.
 
@@ -263,22 +337,18 @@ def fact_conflicts(repo: Path | None) -> tuple[FactConflict, ...]:
         return ()
 
     conflicts: list[FactConflict] = []
+    nonpolar = load_nonpolar()
     shipped_rot = _rotations_from(_root() / "rotations")
     for lcsc, local in sorted(_rotations_from(overlay / "rotations").items()):
         shipped = shipped_rot.get(lcsc)
         if shipped is None:
             continue
         same_angle = shipped.rotation == local.rotation
-        # A rotation holds on any land; where EasyEDA's origin sits holds
-        # only on the land it was measured on. So the same angle recorded
-        # for another land is its own fact, which the placement file needs:
-        # neither a copy of the shipped one nor a quarrel with it.
-        other_land = bool(
-            local.footprint
-            and shipped.footprint
-            and not same_land(local.footprint, shipped.footprint)
-        )
-        if same_angle and other_land:
+        # A fact holds on the land it was measured on. One recorded for
+        # another land is its own fact, which the placement file needs:
+        # neither a copy of the shipped one nor a quarrel with it, whether
+        # the angle is the same or not.
+        if not _read_for_one_land(local, shipped, nonpolar):
             continue
         local_origin = (local.origin_dx_mm, local.origin_dy_mm)
         shipped_origin = (shipped.origin_dx_mm, shipped.origin_dy_mm)
@@ -421,6 +491,12 @@ def write_rotation_fact(
     # since this is also reached straight from the command line.
     if lcsc_number(lcsc, "rotation fact") is None:
         raise ForgeError("a rotation fact needs an LCSC part number")
+    if not footprint.strip():
+        raise ForgeError(
+            "a rotation fact names the footprint it was measured on, since it "
+            "holds on no other: pass --footprint, as kforge facts "
+            "verify-rotation prints it"
+        )
     fact = RotationFact(
         lcsc=lcsc,
         rotation=rotation,

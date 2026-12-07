@@ -31,7 +31,9 @@ def _shipped(tmp_path, monkeypatch, rot_toml=SHIPPED_ROT):
     (root / "rotations").mkdir(parents=True)
     (root / "lands").mkdir()
     (root / "rotations" / "C205990.toml").write_text(rot_toml)
-    (root / "rotations" / "nonpolar.toml").write_text('prefixes = ["R_"]\n')
+    (root / "rotations" / "nonpolar.toml").write_text(
+        'libraries = ["Resistor_SMD"]\nprefixes = ["R_"]\n'
+    )
     monkeypatch.setattr(facts, "_root", lambda: root)
     return root
 
@@ -153,6 +155,7 @@ def test_fact_types_round_trip_through_the_overlay(tmp_path, monkeypatch):
         rotation=180,
         measured_by="verify-rotation",
         residual_mm=0.004,
+        footprint="lib:SOT-23-6",
         verified_on="2026-08-20",
         repo=repo,
     )
@@ -182,20 +185,28 @@ def test_a_shadowed_fact_surfaces_as_a_gate_finding(tmp_path, monkeypatch):
     from kforge.gates.fab_rot import FabRot
     from kforge.model import Design, Land, Part
 
-    _shipped(tmp_path, monkeypatch)
+    _shipped(tmp_path, monkeypatch, SHIPPED_ROT + 'footprint = "lib:SOT-23-6"\n')
     repo = _overlay(
         tmp_path / "board",
         "C205990.toml",
         'lcsc = "C205990"\nrotation = 90\nmeasured_by = "measured here"\n'
         'residual_mm = 0.02\nverified_on = "2026-08-20"\n'
-        "origin_dx_mm = 0.0\norigin_dy_mm = 0.0\n",
+        'footprint = "lib:SOT-23-6"\norigin_dx_mm = 0.0\norigin_dy_mm = 0.0\n',
     )
     (repo / "b.kicad_pcb").write_text("(kicad_pcb)")
     land = Land(number="1", x_mm=0, y_mm=0, size_x_mm=1, size_y_mm=1, shape="rect")
     design = Design(
         source=repo / "b.kicad_pcb",
         kind="pcb",
-        parts={"U1": Part(ref="U1", lcsc="C205990", in_bom=True, lands=(land,))},
+        parts={
+            "U1": Part(
+                ref="U1",
+                lcsc="C205990",
+                footprint="lib:SOT-23-6",
+                in_bom=True,
+                lands=(land,),
+            )
+        },
     )
     ctx = Context(repo=repo, pcb=design.source)
     ctx._pcb_design = design
@@ -213,20 +224,28 @@ def test_a_shadowed_fact_can_be_accepted_like_any_other_finding(tmp_path, monkey
     from kforge.gates.overrides import Override
     from kforge.model import Design, Land, Part
 
-    _shipped(tmp_path, monkeypatch)
+    _shipped(tmp_path, monkeypatch, SHIPPED_ROT + 'footprint = "lib:SOT-23-6"\n')
     repo = _overlay(
         tmp_path / "board",
         "C205990.toml",
         'lcsc = "C205990"\nrotation = 90\nmeasured_by = "measured here"\n'
         'residual_mm = 0.02\nverified_on = "2026-08-20"\n'
-        "origin_dx_mm = 0.0\norigin_dy_mm = 0.0\n",
+        'footprint = "lib:SOT-23-6"\norigin_dx_mm = 0.0\norigin_dy_mm = 0.0\n',
     )
     (repo / "b.kicad_pcb").write_text("(kicad_pcb)")
     land = Land(number="1", x_mm=0, y_mm=0, size_x_mm=1, size_y_mm=1, shape="rect")
     design = Design(
         source=repo / "b.kicad_pcb",
         kind="pcb",
-        parts={"U1": Part(ref="U1", lcsc="C205990", in_bom=True, lands=(land,))},
+        parts={
+            "U1": Part(
+                ref="U1",
+                lcsc="C205990",
+                footprint="lib:SOT-23-6",
+                in_bom=True,
+                lands=(land,),
+            )
+        },
     )
     ctx = Context(repo=repo, pcb=design.source)
     ctx._pcb_design = design
@@ -266,6 +285,40 @@ def test_the_same_rotation_measured_on_another_land_is_not_a_duplicate(
     assert fact_conflicts(repo) == ()
 
 
+def test_another_rotation_measured_on_another_land_is_not_a_conflict(
+    tmp_path, monkeypatch
+):
+    """C189624 is 270 on KiCad's stock LGA-12 and 0 on a footprint made from
+    EasyEDA's drawing. Both are right. Asking the board's owner to accept
+    the difference treated two facts as one quarrel."""
+    _shipped(tmp_path, monkeypatch, SHIPPED_ON_TE)
+    repo = tmp_path / "board"
+    _overlay(
+        repo,
+        "C205990.toml",
+        SHIPPED_ROT.replace("270", "0")
+        + 'footprint = "mrbp:FPC_XUNPU_8P"\norigin_dx_mm = 0.0\norigin_dy_mm = -0.9\n',
+    )
+    assert fact_conflicts(repo) == ()
+    assert load_rotations(repo)["C205990"].rotation == 0
+
+
+def test_a_shipped_fact_with_no_footprint_is_no_quarrel_with_a_named_land(
+    tmp_path, monkeypatch
+):
+    """A fact that never recorded its footprint is read only for a stock
+    chip, so a repo's fact for its own land shadows nothing anyone could
+    have used. ICARUS carried two accepts for exactly this."""
+    _shipped(tmp_path, monkeypatch)  # the shipped fact names no footprint
+    named = SHIPPED_ROT.replace("270", "0") + "origin_dx_mm = 0.0\norigin_dy_mm = 0.0\n"
+    repo = tmp_path / "board"
+    _overlay(repo, "C205990.toml", named + 'footprint = "icarus:LED-0201-ipc"\n')
+    assert fact_conflicts(repo) == ()
+    # On a stock chip, both facts would be read: that one is still a quarrel.
+    _overlay(repo, "C205990.toml", named + 'footprint = "Resistor_SMD:R_0603"\n')
+    assert [c.key for c in fact_conflicts(repo)] == ["C205990"]
+
+
 def test_the_same_rotation_and_land_with_another_origin_is_a_real_difference(
     tmp_path, monkeypatch
 ):
@@ -293,12 +346,14 @@ def test_recording_a_fact_again_keeps_its_note_unless_a_new_one_is_given(tmp_pat
 
     (tmp_path / "kforge.facts").mkdir()
     write_rotation_fact(
-        "C205990", 270, "test", 0.01, note="pin 1 is top left", repo=tmp_path
+        "C205990", 270, "test", 0.01, "lib:OLD", note="pin 1 is top left", repo=tmp_path
     )
     write_rotation_fact(
         "C205990", 270, "test", 0.02, footprint="lib:NEW", repo=tmp_path
     )
     assert load_rotations(tmp_path)["C205990"].note == "pin 1 is top left"
     assert load_rotations(tmp_path)["C205990"].footprint == "lib:NEW"
-    write_rotation_fact("C205990", 270, "test", 0.02, note="rechecked", repo=tmp_path)
+    write_rotation_fact(
+        "C205990", 270, "test", 0.02, "lib:NEW", note="rechecked", repo=tmp_path
+    )
     assert load_rotations(tmp_path)["C205990"].note == "rechecked"

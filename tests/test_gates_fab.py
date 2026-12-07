@@ -57,13 +57,15 @@ def test_rot_fails_a_fact_measured_on_another_footprint(tmp_path):
     _fact_on(tmp_path, "C55555", "Package_TO_SOT_SMD:SOT-323_SC-70")
     r = FabRot().run(Context(repo=tmp_path, pcb=_pcb(tmp_path)))
     q9 = next(f for f in r.findings if f.key == "Q9")
-    assert "origin was measured on Package_TO_SOT_SMD:SOT-323_SC-70" in q9.detail
+    assert "measured on Package_TO_SOT_SMD:SOT-323_SC-70" in q9.detail
     assert "kforge facts verify-rotation Q9" in q9.detail
 
 
-def test_rot_holds_a_rotation_without_an_origin_on_any_footprint(tmp_path):
-    """An LCSC keeps one rotation whatever land it sits
-    on. Only an origin is tied to the footprint it was measured on."""
+def test_rot_fails_a_rotation_measured_on_another_footprint_origin_or_not(tmp_path):
+    """A fact holds on the land it was measured on. C189624 measures 270 on
+    KiCad's stock LGA-12 and 0 on a footprint made from EasyEDA's drawing, a
+    quarter turn round: the angle does not carry to another land any more
+    than the origin does."""
     d = tmp_path / "kforge.facts" / "rotations"
     d.mkdir(parents=True)
     (d / "C55555.toml").write_text(
@@ -73,8 +75,53 @@ def test_rot_holds_a_rotation_without_an_origin_on_any_footprint(tmp_path):
     )
     r = FabRot().run(Context(repo=tmp_path, pcb=_pcb(tmp_path)))
     q9 = next(f for f in r.findings if f.key == "Q9")
-    assert "measured on" not in q9.detail  # only that it has no origin yet
-    assert "no measured origin" in q9.detail
+    assert "measured on Package_TO_SOT_SMD:SOT-323_SC-70" in q9.detail
+    assert "kforge facts verify-rotation Q9" in q9.detail
+
+
+def test_rot_fails_a_fact_that_does_not_say_which_footprint_it_measured(tmp_path):
+    d = tmp_path / "kforge.facts" / "rotations"
+    d.mkdir(parents=True)
+    (d / "C55555.toml").write_text(
+        'lcsc = "C55555"\nrotation = 90\nmeasured_by = "test"\n'
+        'residual_mm = 0.01\nverified_on = "2026-10-04"\n'
+        "origin_dx_mm = 0.0\norigin_dy_mm = 0.0\n"
+    )
+    r = FabRot().run(Context(repo=tmp_path, pcb=_pcb(tmp_path)))
+    q9 = next(f for f in r.findings if f.key == "Q9")
+    assert "does not say which footprint" in q9.detail
+    assert "kforge facts verify-rotation Q9" in q9.detail
+
+
+def _project_chip(tmp_path):
+    """R1 on a project library's footprint that is named like a stock chip."""
+    p = tmp_path / "b.kicad_pcb"
+    p.write_text(PCB.replace("Resistor_SMD:R_0603", "mylib:R_0603"))
+    return p
+
+
+def test_rot_asks_a_chip_named_footprint_from_a_project_library_for_a_fact(tmp_path):
+    """The chip exemption gives a part rotation 0 with no measurement, which
+    is only true of KiCad's own chip footprints, all drawn the same way
+    round. A project footprint can carry the same name with its pads top and
+    bottom, and would be placed a quarter turn out with every gate green."""
+    r = FabRot().run(Context(repo=tmp_path, pcb=_project_chip(tmp_path)))
+    r1 = next(f for f in r.findings if f.key == "R1")
+    assert "no measured rotation" in r1.detail
+    assert "kforge facts verify-rotation R1" in r1.detail
+
+
+def test_rot_does_not_trust_a_fact_without_a_footprint_on_a_project_chip(tmp_path):
+    d = tmp_path / "kforge.facts" / "rotations"
+    d.mkdir(parents=True)
+    (d / "C99999.toml").write_text(
+        'lcsc = "C99999"\nrotation = 0\nmeasured_by = "test"\n'
+        'residual_mm = 0.01\nverified_on = "2026-10-04"\n'
+    )
+    r = FabRot().run(Context(repo=tmp_path, pcb=_project_chip(tmp_path)))
+    assert "R1" in [f.key for f in r.findings]
+    stock = FabRot().run(Context(repo=tmp_path, pcb=_pcb(tmp_path)))
+    assert "R1" not in [f.key for f in stock.findings]
 
 
 def test_rot_passes_a_fact_measured_on_this_footprint(tmp_path):

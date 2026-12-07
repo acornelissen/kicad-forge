@@ -32,8 +32,9 @@ def _design(*parts):
 
 
 def _facts(
-    repo: Path, lcsc: str, rotation: int, origin=(0.0, 0.0), footprint=""
+    repo: Path, lcsc: str, rotation: int, origin=(0.0, 0.0), footprint="lib:SOT-23-6"
 ) -> Path:
+    """A fact measured on the footprint _part() stands on, unless told."""
     d = repo / "kforge.facts" / "rotations"
     d.mkdir(parents=True, exist_ok=True)
     body = (
@@ -139,8 +140,10 @@ def test_export_fab_plots_every_layer_and_writes_bom_and_cpl(tmp_path):
     )
     subprocess.run([kicad_python(), str(script)], check=True, capture_output=True)
     repo = tmp_path / "repo"
-    for i in range(8):
-        _facts(repo, f"C9{i:05d}", 90)
+    from kforge.model.from_pcb import load_pcb
+
+    for part in load_pcb(pcb).parts.values():
+        _facts(repo, part.lcsc, 90, footprint=part.footprint)
 
     report = export_fab(pcb, tmp_path / "out", repo)
 
@@ -183,10 +186,35 @@ def test_cpl_refuses_an_origin_measured_on_another_footprint(tmp_path):
 def test_a_listed_chip_needs_no_measured_origin(tmp_path):
     """Chip resistors and capacitors are centred in KiCad and EasyEDA alike,
     so a fact from before origins were measured still places them."""
-    repo = _facts(tmp_path, "C25744", 0, origin=None)
+    repo = _facts(tmp_path, "C25744", 0, origin=None, footprint="")
     part = _part("R1", lcsc="C25744", footprint="Resistor_SMD:R_0402_1005Metric")
     (row,) = cpl_rows(_design(part), repo)
     assert (row["Mid X"], row["Mid Y"]) == ("10.0000", "-20.0000")
+
+
+def test_a_chip_named_footprint_from_a_project_library_is_not_a_listed_chip(tmp_path):
+    """Only KiCad's own chip footprints are known to be drawn the way
+    EasyEDA draws them. The same name in a project library is measured like
+    any other part, with a fact or without."""
+    part = _part("R1", lcsc="C900002", footprint="mylib:R_0402_1005Metric")
+    with pytest.raises(ForgeError, match=r"no measured rotation for \['R1'\]"):
+        cpl_rows(_design(part), tmp_path)
+    repo = _facts(tmp_path, "C900002", 0, origin=None, footprint="")
+    with pytest.raises(ForgeError, match=r"no measured origin for \['R1'\]"):
+        cpl_rows(_design(part), repo)
+
+
+def test_cpl_refuses_a_rotation_measured_on_another_footprint(tmp_path):
+    """The angle is a fact about a part on a land, as the origin is."""
+    repo = _facts(tmp_path, "C900001", 90, origin=None, footprint="lib:Other")
+    with pytest.raises(ForgeError, match="measured on lib:Other"):
+        cpl_rows(_design(_part("U1")), repo)
+
+
+def test_cpl_refuses_a_fact_that_does_not_say_which_footprint_it_measured(tmp_path):
+    repo = _facts(tmp_path, "C900001", 90, footprint="")
+    with pytest.raises(ForgeError, match="do not say which footprint"):
+        cpl_rows(_design(_part("U1")), repo)
 
 
 def _stack(*copper):

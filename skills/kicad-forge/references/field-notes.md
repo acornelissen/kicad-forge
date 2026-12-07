@@ -133,6 +133,15 @@ shorten it to a pointer and say which check now covers it.
 - `kforge facts verify-rotation` handles this (`board_pads_for_matching`).
   Ad-hoc scripts that dump pads without checking `fp.IsFlipped()` do not.
   Never record a rotation fact from a mirrored fit.
+- **One part, two footprints, two rotations.** C189624 (LIS2DW12, LGA-12)
+  measures 270 on KiCad's stock `LIS2DW12_LGA-12_2x2mm_P0.5mm` and 0 on a
+  footprint made from EasyEDA's own drawing, both with a clean fit: the two
+  are drawn a quarter turn apart. A rotation is a fact about a part on a
+  footprint, so kforge refuses one measured elsewhere and a new footprint
+  is measured again. The same goes for a project footprint named like a
+  stock chip (`C_0603...`): only KiCad's own `Resistor_SMD`,
+  `Capacitor_SMD` and `Inductor_SMD` chips are placed without a fact.
+  (ICARUS, 2026-12-06.)
 
 ## KiCad file gotchas
 
@@ -475,11 +484,11 @@ extra holds to 2.x.
   makes `kforge board sync` replace it. The new footprint comes back with its
   stock reference label on silk, so PCB-SILK failed with 7 overlaps that
   `labels` had long since moved to Fab: re-run `kforge board labels` after
-  every sync. `kforge board fab` then refused the CPL ("origin facts for
-  another footprint") because rotation facts key on the footprint id too:
+  every sync. `kforge board fab` then refused the CPL ("rotation facts for
+  another footprint") because a rotation fact holds only on the footprint
+  it was measured on:
   re-measure with `kforge facts verify-rotation REF` and record what it
-  prints, adding `--note` again, since `add-rotation` drops the old note.
-  (MRBP v3, 2026-10-17.)
+  prints. (MRBP v3, 2026-10-17.)
 - **Cutting a JLCPCB PCBA quote.** Each unique Extended part costs a loading
   fee. Plain passives are the easy ones: one board had a 27R (C25100) and a
   1.8k (C25871) as Extended, both replaceable by Basic 22R (C25092, USB

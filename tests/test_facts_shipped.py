@@ -94,3 +94,15 @@ def test_a_fab_profile_loads_and_names_its_source(path):
     text = path.read_text()
     assert "http" in text, "a fab house's limits come from a page someone can open"
     assert raw, path.name
+
+
+@pytest.mark.parametrize("path", _files("rotations"), ids=lambda p: p.stem)
+def test_a_rotation_fact_without_a_footprint_claims_nothing(path):
+    """A fact holds on the land it was measured on. A few early facts never
+    recorded theirs; they are only read for a stock chip footprint, where
+    rotation 0 and a centred origin is what kforge assumes anyway. A new
+    fact names its footprint."""
+    fact = load_rotations(None)[path.stem]
+    if not fact.footprint:
+        assert fact.rotation == 0
+        assert fact.origin_dx_mm is None and fact.origin_dy_mm is None

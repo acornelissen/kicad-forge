@@ -282,6 +282,8 @@ def test_facts_written_upstream_say_what_that_means(tmp_path, capsys, monkeypatc
             "derive_cpl_rotations.py",
             "--residual",
             "0.012",
+            "--footprint",
+            "Package_TO_SOT_SMD:SOT-23-6",
         ]
     )
     out = capsys.readouterr().out
@@ -306,6 +308,8 @@ def test_facts_written_to_a_board_repo_dont_carry_the_warning(tmp_path, capsys):
             "derive_cpl_rotations.py",
             "--residual",
             "0.012",
+            "--footprint",
+            "Package_TO_SOT_SMD:SOT-23-6",
         ]
     )
     out = capsys.readouterr().out
@@ -569,6 +573,7 @@ def test_facts_verify_rotation_disagrees_with_existing_fact(
         rotation=180,
         measured_by="test",
         residual_mm=0.01,
+        footprint="X",
         verified_on="2026-01-01",
     )
 
@@ -593,6 +598,7 @@ def test_facts_verify_rotation_agrees_with_existing_fact(tmp_path, capsys, monke
         rotation=0,
         measured_by="test",
         residual_mm=0.01,
+        footprint="X",
         verified_on="2026-01-01",
     )
 
@@ -604,6 +610,48 @@ def test_facts_verify_rotation_agrees_with_existing_fact(tmp_path, capsys, monke
     assert rc == 0
     out = capsys.readouterr().out
     assert "OK - agrees with recorded fact (0)" in out
+
+
+def test_verify_rotation_does_not_call_another_land_s_fact_a_disagreement(
+    tmp_path, capsys, monkeypatch
+):
+    """C189624: 270 on KiCad's stock LGA-12, 0 on a footprint made from
+    EasyEDA's drawing. Measuring the second is a new fact, not a correction
+    to the first."""
+    from kforge import facts
+    from kforge.source import easyeda
+
+    (tmp_path / "rotations").mkdir()
+    monkeypatch.setattr(facts, "_root", lambda: tmp_path)
+    facts.write_rotation_fact(
+        lcsc="C205990",
+        rotation=180,
+        measured_by="test",
+        residual_mm=0.01,
+        footprint="Package_LGA:Stock_LGA-12",
+        verified_on="2026-01-01",
+    )
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(_rotation_pcb_text())
+    monkeypatch.setattr(easyeda, "_curl_fetch", _rotation_fetch())
+
+    rc = main(["facts", "verify-rotation", "U2", "--pcb", str(pcb)])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "DISAGREES" not in out and "--contradicts" not in out
+    assert "measured on Package_LGA:Stock_LGA-12" in out
+    assert "add-rotation C205990 --rotation 0" in out
+
+
+def test_add_rotation_refuses_a_fact_that_names_no_footprint(tmp_path, capsys):
+    (tmp_path / "kforge.toml").write_text("")
+    with pytest.raises(SystemExit):
+        main(
+            ["facts", "add-rotation", "C12345", "--repo", str(tmp_path),
+             "--rotation", "270", "--measured-by", "test", "--residual", "0.012"]
+        )  # fmt: skip
+    assert "--footprint" in capsys.readouterr().err
+    assert list(tmp_path.rglob("C12345.toml")) == []
 
 
 def test_facts_verify_rotation_names_other_lands_sharing_lcsc(

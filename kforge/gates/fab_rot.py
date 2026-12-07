@@ -4,19 +4,24 @@ Origin: two SOT-23-6 parts, C205990 and C58756, need pick-and-place
 rotations ninety degrees apart. A rotation table keyed on package name
 cannot be right about both - so this gate requires a rotation fact keyed
 on LCSC number for every part that is actually placed (has lands) and
-actually built (in_bom), unless the part is a listed two-terminal
-non-polar package where rotation cannot be wrong.
+actually built (in_bom), unless the part is on one of KiCad's own
+two-terminal non-polar chip footprints, which are drawn the way EasyEDA
+draws them. The same name in a project library is not exempt: nobody has
+checked which way round that one is drawn.
 
 A rotation fact is the correction from KiCad's angle to EasyEDA's library
 footprint, which only JLCPCB places from. A board whose kforge.toml names
 another house (PCBWay places against the board's own footprints, at KiCad's
 own angle) gets NA rather than findings for facts it will never use.
 
-A fact's origin holds only on the footprint it was measured on: a part
-moved to another footprint fails here, as kforge board fab refuses it
-(Diptynch's Q1, 2026-10-03, passed this gate and was then refused). So
-does a polarised part whose fact has no origin at all: board fab will not
-guess where EasyEDA's origin sits.
+A fact holds only on the footprint it was measured on, angle and origin
+both: C189624 measures 270 on KiCad's stock LGA-12 and 0 on a footprint
+made from EasyEDA's drawing. A part moved to another footprint fails here,
+as kforge board fab refuses it (Diptynch's Q1, 2026-10-03, passed this gate
+and was then refused). So does a polarised part whose fact has no origin at
+all: board fab will not guess where EasyEDA's origin sits. The gate and the
+package ask kforge.facts.resolve_placement the same question, so they
+cannot disagree again.
 """
 
 from __future__ import annotations
@@ -27,12 +32,12 @@ from kforge import ForgeError
 from kforge.facts import (
     fact_conflicts,
     load_fab_profile,
-    load_nonpolar_prefixes,
+    load_nonpolar,
     load_rotations,
+    resolve_placement,
     rotation_coverage,
 )
 from kforge.gates.base import Context, Finding, finish, na
-from kforge.model import library_basename, same_land
 
 
 def _overlay_findings(ctx, kind: str) -> list[Finding]:
@@ -48,6 +53,26 @@ def _overlay_findings(ctx, kind: str) -> list[Finding]:
         for c in fact_conflicts(ctx.repo)
         if c.kind == kind
     ]
+
+
+# Why a part that has a fact still cannot be placed by it, by
+# kforge.facts.Placement status.
+_REFUSALS = {
+    "elsewhere": (
+        "{lcsc}'s rotation fact was measured on {measured_on}, but {ref} is on "
+        "{on}. A fact holds only on the footprint it was measured on: another "
+        "one may be drawn a quarter turn round."
+    ),
+    "no_origin": (
+        "{lcsc}'s rotation fact has no measured origin: JLCPCB places "
+        "EasyEDA's footprint origin, and kforge board fab will not guess where "
+        "it sits."
+    ),
+    "unknown_land": (
+        "{lcsc}'s rotation fact does not say which footprint it was measured "
+        "on, so it cannot be trusted on {on}."
+    ),
+}
 
 
 class FabRot:
@@ -92,57 +117,36 @@ class FabRot:
                 )
                 detail = (
                     f"{part.lcsc} ({part.footprint}) has no measured rotation. "
-                    f"Derive it: kforge facts verify-rotation {shlex.quote(ref)}, then: "
-                    f"kforge facts add-rotation {part.lcsc} --rotation N "
-                    f"--measured-by <tool> --residual R.{side_note}"
+                    f"Measure it: kforge facts verify-rotation {shlex.quote(ref)}, "
+                    f"then kforge facts add-rotation {part.lcsc} with what it "
+                    f"prints.{side_note}"
                 )
             findings.append(Finding(key=ref, detail=detail))
 
         rotations = load_rotations(ctx.repo)
-        nonpolar = load_nonpolar_prefixes()
+        nonpolar = load_nonpolar()
         for ref in covered:
             part = design.parts[ref]
             fact = rotations.get(part.lcsc) if part.lcsc else None
-            # A rotation holds on any land; an origin
-            # only on the footprint it was measured on.
-            measured_elsewhere = (
-                fact is not None
-                and fact.origin_dx_mm is not None
-                and fact.footprint
-                and not same_land(fact.footprint, part.footprint)
+            why = _REFUSALS.get(
+                resolve_placement(part.footprint, fact, nonpolar).status
             )
-            chip = library_basename(part.footprint).startswith(nonpolar)
-            no_origin = (
-                fact is not None
-                and not chip
-                and (fact.origin_dx_mm is None or fact.origin_dy_mm is None)
+            if why is None:
+                continue
+            findings.append(
+                Finding(
+                    key=ref,
+                    detail=why.format(
+                        lcsc=part.lcsc,
+                        ref=ref,
+                        on=part.footprint,
+                        measured_on=fact.footprint,
+                    )
+                    + f" Measure: kforge facts verify-rotation {shlex.quote(ref)}, "
+                    f"then kforge facts add-rotation {part.lcsc} with what it "
+                    "prints.",
+                )
             )
-            if no_origin:
-                findings.append(
-                    Finding(
-                        key=ref,
-                        detail=(
-                            f"{part.lcsc}'s rotation fact has no measured origin: "
-                            "JLCPCB places EasyEDA's footprint origin, and kforge "
-                            "board fab will not guess where it sits. Measure: "
-                            f"kforge facts verify-rotation {shlex.quote(ref)}, then kforge facts "
-                            f"add-rotation {part.lcsc} with the --origin it prints."
-                        ),
-                    )
-                )
-            elif measured_elsewhere:
-                findings.append(
-                    Finding(
-                        key=ref,
-                        detail=(
-                            f"{part.lcsc}'s origin was measured on "
-                            f"{fact.footprint}, but {ref} is on {part.footprint}. "
-                            f"Re-measure: kforge facts verify-rotation {shlex.quote(ref)}, then "
-                            f"kforge facts add-rotation {part.lcsc} with what it "
-                            "prints."
-                        ),
-                    )
-                )
 
         findings += _overlay_findings(ctx, "rotation")
 

@@ -44,9 +44,14 @@ from pathlib import Path
 
 from kforge import ForgeError
 from kforge.config import board_config, board_names
-from kforge.facts import load_fab_profile, load_nonpolar_prefixes, load_rotations
+from kforge.facts import (
+    load_fab_profile,
+    load_nonpolar,
+    load_rotations,
+    resolve_placement,
+)
 from kforge.kicad import _run
-from kforge.model import Design, library_basename, same_land
+from kforge.model import Design, library_basename
 from kforge.model.from_pcb import load_pcb
 from kforge.source.jlcpcb import Fetch, stock
 
@@ -124,29 +129,26 @@ def cpl_rows(design: Design, repo: Path | None) -> list[dict[str, str]]:
     No JLCPCB order has confirmed the bottom angle yet: check it in the
     assembly preview."""
     rotations = load_rotations(repo)
-    nonpolar = load_nonpolar_prefixes()
-    rows, missing, no_origin, elsewhere = [], [], [], []
+    nonpolar = load_nonpolar()
+    rows = []
+    refused: dict[str, list[str]] = {}
     for p in _fitted(design):
         if p.exclude_from_pos:
             continue
         # JLCPCB places its EasyEDA footprint's origin at Mid X/Y. A fact
         # records where that origin sits in our footprint (Y-up); a listed
         # non-polar chip has both origins at the body centre.
-        chip = library_basename(p.footprint).startswith(nonpolar)
         fact = rotations.get(p.lcsc) if p.lcsc else None
-        if fact is None and not chip:
-            missing.append(p.ref)
+        placed = resolve_placement(p.footprint, fact, nonpolar)
+        if placed.status != "ok":
+            refused.setdefault(placed.status, []).append(
+                f"{p.ref} (measured on {fact.footprint})"
+                if placed.status == "elsewhere"
+                else p.ref
+            )
             continue
-        correction = fact.rotation if fact else 0
-        dx = dy = 0.0  # a listed non-polar chip is centred in KiCad and EasyEDA
-        if fact and fact.origin_dx_mm is not None and fact.origin_dy_mm is not None:
-            if fact.footprint and not same_land(fact.footprint, p.footprint):
-                elsewhere.append(f"{p.ref} (measured on {fact.footprint})")
-                continue
-            dx, dy = fact.origin_dx_mm, fact.origin_dy_mm
-        elif fact and not chip:
-            no_origin.append(p.ref)
-            continue
+        correction = placed.rotation
+        dx, dy = placed.origin
         angle = p.rotation_deg or 0.0
         t = math.radians(angle)
         if p.side == "B":
@@ -166,19 +168,27 @@ def cpl_rows(design: Design, repo: Path | None) -> list[dict[str, str]]:
                 "Rotation": f"{rotation:g}",
             }
         )
-    if missing:
+    if "missing" in refused:
         raise ForgeError(
-            f"no measured rotation for {missing}: kforge facts verify-rotation REF"
+            f"no measured rotation for {refused['missing']}: "
+            "kforge facts verify-rotation REF"
         )
-    if no_origin:
+    if "no_origin" in refused:
         raise ForgeError(
-            f"no measured origin for {no_origin}: kforge facts verify-rotation REF, "
-            "then add-rotation with the --origin it prints"
+            f"no measured origin for {refused['no_origin']}: kforge facts "
+            "verify-rotation REF, then add-rotation with the --origin it prints"
         )
-    if elsewhere:
+    if "elsewhere" in refused:
         raise ForgeError(
-            f"origin facts for another footprint: {', '.join(elsewhere)}; "
-            "re-measure on this one"
+            f"rotation facts for another footprint: {', '.join(refused['elsewhere'])}; "
+            "a fact holds only on the footprint it was measured on, so "
+            "re-measure on this one: kforge facts verify-rotation REF"
+        )
+    if "unknown_land" in refused:
+        raise ForgeError(
+            f"the rotation facts for {refused['unknown_land']} do not say which "
+            "footprint they were measured on: kforge facts verify-rotation REF, "
+            "then add-rotation with what it prints"
         )
     return rows
 
