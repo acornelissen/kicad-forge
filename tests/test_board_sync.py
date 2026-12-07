@@ -1812,6 +1812,63 @@ def test_a_placement_that_agrees_with_a_locked_part_is_fine(tmp_path):
     assert r1.locked
 
 
+def _ref_labels(pcb) -> dict[str, tuple[str, str, str]]:
+    """Each reference label as the board file holds it: where it is, the
+    layer it is on, and its text size and stroke."""
+    import re
+
+    found = {}
+    pattern = (
+        r'\(property "Reference" "([^"]+)"\s*\(at ([^)]*)\)'
+        r'.*?\(layer "([^"]+)"\).*?(\(size [^)]*\)\s*\(thickness [^)]*\))'
+    )
+    for ref, at, layer, font in re.findall(pattern, pcb.read_text(), flags=re.DOTALL):
+        found[ref] = (at, layer, " ".join(font.split()))
+    return found
+
+
+_CROWDED = {
+    "J1": (5.0, 15.0, 90.0, "F"), "U1": (20.0, 15.0, 0.0, "F"),
+    "R1": (10.0, 25.0, 0.0, "F"), "R2": (10.0, 24.2, 0.0, "F"),
+    "R3": (11.9, 25.0, 0.0, "F"), "C1": (10.0, 5.0, 0.0, "F"),
+    "C2": (15.0, 5.0, 0.0, "F"), "D1": (30.0, 5.0, 90.0, "B"),
+}  # fmt: skip
+
+
+@pytest.mark.kicad
+def test_a_replaced_footprint_keeps_its_label_where_labels_put_it(tmp_path):
+    """Sync replaced U1 and U2 with new copies of their footprints, which
+    came back with the library's reference label on silk: seven overlaps
+    that kforge board labels had long since cleared (MRBP v3, 2026-10-17).
+    Where a label sits is a decision made on the board, like where the part
+    sits, so it survives the replace."""
+    from kforge.board import labels
+
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(SMALL, pcb, outline=OUTLINE, placements=_CROWDED)
+    stock = _ref_labels(pcb)
+    labels(pcb)
+    placed = _ref_labels(pcb)
+    assert placed != stock and set(placed) == set(_CROWDED)
+    assert placed["D1"][1] == "B.SilkS"  # one on the back, turned
+
+    report = sync(SMALL, pcb, outline=OUTLINE, placements=_CROWDED, refresh=True)
+    assert sorted(report.replaced) == sorted(_CROWDED)
+    assert _ref_labels(pcb) == placed
+
+    # A different footprint for the part is the case that started it.
+    changed = tmp_path / "changed.net"
+    changed.write_text(
+        SMALL.read_text().replace(
+            '(comp (ref "R1")\n\t\t\t(value "10k")\n\t\t\t(footprint "Resistor_SMD:R_0603_1608Metric")',
+            '(comp (ref "R1")\n\t\t\t(value "10k")\n\t\t\t(footprint "Resistor_SMD:R_0603_1608Metric_Pad0.98x0.95mm_HandSolder")',
+        )
+    )
+    assert "HandSolder" in changed.read_text()
+    assert sync(changed, pcb, outline=OUTLINE, placements=_CROWDED).replaced == ["R1"]
+    assert _ref_labels(pcb) == placed
+
+
 @pytest.mark.kicad
 def test_a_replaced_footprint_keeps_its_lock(tmp_path):
     pcb = _placed_and_locked(tmp_path)

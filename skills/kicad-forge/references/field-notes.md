@@ -478,17 +478,17 @@ extra holds to 2.x.
   resizes every via to the Default class without moving copper when the pad
   stays 0.45 (92 vias, none moved). The ring is then 0.075: lower
   `min_via_annular_width` to match.
-- **Swapping a footprint undoes `kforge board labels` and orphans its facts.**
+- **Swapping a footprint orphans its rotation fact.**
   Changing a part's footprint id (a copy of a stock land with larger
-  thermal-via drills, see above)
-  makes `kforge board sync` replace it. The new footprint comes back with its
-  stock reference label on silk, so PCB-SILK failed with 7 overlaps that
-  `labels` had long since moved to Fab: re-run `kforge board labels` after
-  every sync. `kforge board fab` then refused the CPL ("rotation facts for
-  another footprint") because a rotation fact holds only on the footprint
-  it was measured on:
-  re-measure with `kforge facts verify-rotation REF` and record what it
-  prints. (MRBP v3, 2026-10-17.)
+  thermal-via drills, see above) makes `kforge board sync` replace it.
+  `kforge board fab` then refused the CPL ("rotation facts for another
+  footprint") because a rotation fact holds only on the footprint it was
+  measured on: re-measure with `kforge facts verify-rotation REF` and
+  record what it prints. The replaced footprint also came back with its
+  stock reference label on silk, 7 PCB-SILK overlaps that `labels` had long
+  since cleared; sync now keeps a replaced part's label where it was, so
+  `kforge board labels` is only needed again when the new footprint is a
+  different shape. (MRBP v3, 2026-10-17.)
 - **Cutting a JLCPCB PCBA quote.** Each unique Extended part costs a loading
   fee. Plain passives are the easy ones: one board had a 27R (C25100) and a
   1.8k (C25871) as Extended, both replaceable by Basic 22R (C25092, USB

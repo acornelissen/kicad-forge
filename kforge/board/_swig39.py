@@ -91,6 +91,24 @@ def _describe(fp, comp, own):
     fp.SetExcludedFromPosFiles(bool(own_pos or comp["dnp"]))
 
 
+def _keep_label(fp, old):
+    """Put the new copy's reference label where the old one's was. Where a
+    label sits is decided on the board, by kforge board labels or by hand,
+    like where the part sits: the library's own spot put it back on its
+    neighbours' pads (MRBP v3, 2026-10-17). Called once the new footprint
+    stands where the old one does, since a label's place is kept relative
+    to its footprint."""
+    was, ref = old.Reference(), fp.Reference()
+    ref.SetLayer(was.GetLayer())
+    ref.SetVisible(was.IsVisible())
+    ref.SetTextSize(was.GetTextSize())
+    ref.SetTextThickness(was.GetTextThickness())
+    ref.SetHorizJustify(was.GetHorizJustify())
+    ref.SetVertJustify(was.GetVertJustify())
+    ref.SetTextAngle(was.GetTextAngle())
+    ref.SetPosition(was.GetPosition())
+
+
 def _nets(board, plan):
     names = sorted({n for pads in plan["pads"].values() for n in pads.values()})
     nets = {}
@@ -272,6 +290,7 @@ def main(plan_path, report_path):
                 fp.SetPosition(old.GetPosition())
                 fp.SetOrientation(old.GetOrientation())
                 fp.SetLocked(old.IsLocked())  # a new copy of a part that stays
+                _keep_label(fp, old)
                 doomed.append(old)
                 report["replaced"].append(ref)
             else:
