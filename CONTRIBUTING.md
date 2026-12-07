@@ -55,7 +55,9 @@ costs someone a board, and nothing downstream will catch it, because
 the gates trust the facts. Every fact needs provenance a reviewer can
 check.
 
-**Rotations** (`kforge/facts/rotations/<LCSC>.toml`) must give:
+**Rotations** (`kforge/facts/rotations/<LCSC>__<footprint>.toml`, the
+name `kforge facts add-rotation` writes: one file per part and footprint)
+must give:
 
 - `measured_by`: the method, for example `kforge facts verify-rotation`
 - `residual_mm`: how far EasyEDA's pads sat from the footprint's at the

@@ -41,6 +41,7 @@ import datetime
 import importlib.resources
 import re
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -122,11 +123,56 @@ class FactConflict:
     redundant: bool
 
 
-def load_rotations(repo: Path | None = None) -> dict[str, RotationFact]:
+class Rotations(Mapping):
+    """Rotation facts, read by LCSC number.
+
+    A part measured on several footprints has a fact for each, since a fact
+    holds only on the footprint it was measured on. on() picks the one for
+    a part's footprint, and is what places a part. Indexing by LCSC number
+    alone gives the part's only fact, or the first by footprint name where
+    it has several: enough to list and to ask "has anyone measured this".
+    """
+
+    def __init__(self, facts: dict[tuple[str, str], RotationFact]):
+        self._facts = dict(sorted(facts.items()))
+        self._by_lcsc: dict[str, list[RotationFact]] = {}
+        for (lcsc, _land), fact in self._facts.items():
+            self._by_lcsc.setdefault(lcsc, []).append(fact)
+
+    def __getitem__(self, lcsc: str) -> RotationFact:
+        return self._by_lcsc[lcsc][0]
+
+    def __iter__(self):
+        return iter(self._by_lcsc)
+
+    def __len__(self) -> int:
+        return len(self._by_lcsc)
+
+    def all(self) -> tuple[RotationFact, ...]:
+        """Every fact, by LCSC number and then footprint name."""
+        return tuple(self._facts.values())
+
+    def on(self, lcsc: str | None, footprint: str | None) -> RotationFact | None:
+        """The fact to place `lcsc` by on `footprint`: the one measured on
+        that footprint; failing that, one from before facts named their
+        footprint; failing that, one measured elsewhere, which
+        resolve_placement refuses by name. None if nobody measured it."""
+        facts = self._by_lcsc.get(lcsc or "")
+        if not facts:
+            return None
+        return (
+            self._facts.get((lcsc, library_basename(footprint)))
+            or self._facts.get((lcsc, ""))
+            or facts[0]
+        )
+
+
+def load_rotations(repo: Path | None = None) -> Rotations:
     """Every rotation fact kforge ships, overlaid with the repo's own.
 
-    A repo-local fact wins over the shipped one of the same key. Ask
-    fact_conflicts() for the ones that did, so a gate can report them: the
+    A repo-local fact wins over the shipped one for the same part on the
+    same footprint; a fact for another footprint sits beside it. Ask
+    fact_conflicts() for the ones that won, so a gate can report them: the
     gate is where a shadowed fact has to surface, not a log line nobody
     answers for.
 
@@ -139,11 +185,26 @@ def load_rotations(repo: Path | None = None) -> dict[str, RotationFact]:
     overlay = overlay_root(repo)
     if overlay is not None:
         merged.update(_rotations_from(overlay / "rotations"))
-    return merged
+    return Rotations(merged)
 
 
-def _rotations_from(rotations_dir) -> dict[str, RotationFact]:
-    facts: dict[str, RotationFact] = {}
+def rotation_fact_filename(lcsc: str, footprint: str) -> str:
+    """The file a rotation fact is kept in: its LCSC number and the name of
+    the footprint it was measured on, as land facts are named for an MPN
+    and a footprint. A footprint's name is free text, so only what a path
+    can hold is kept; the file body has it verbatim."""
+    land = library_basename(footprint)
+    name = f"{lcsc}__{land}" if land else lcsc
+    return re.sub(r"[^A-Za-z0-9._-]", "_", name) + ".toml"
+
+
+def _rotations_from(rotations_dir) -> dict[tuple[str, str], RotationFact]:
+    """The facts in one directory, by (LCSC number, footprint name). Files
+    from before a fact was named for its footprint (C12345.toml) load the
+    same way. Two files for one part on one footprint are refused: nothing
+    says which is right."""
+    facts: dict[tuple[str, str], RotationFact] = {}
+    files: dict[tuple[str, str], str] = {}
     if not rotations_dir.is_dir():
         return facts
     for entry in sorted(rotations_dir.iterdir(), key=lambda p: p.name):
@@ -155,14 +216,23 @@ def _rotations_from(rotations_dir) -> dict[str, RotationFact]:
                 raise ForgeError(
                     f"{entry.name}: fact missing provenance field {name!r}"
                 )
-        lcsc = data.get("lcsc", entry.name.removesuffix(".toml"))
-        facts[lcsc] = RotationFact(
+        lcsc = data.get("lcsc", entry.name.removesuffix(".toml").split("__")[0])
+        footprint = data.get("footprint", "")
+        key = (lcsc, library_basename(footprint))
+        if key in facts:
+            raise ForgeError(
+                f"two rotation facts for {lcsc} on "
+                f"{key[1] or 'no named footprint'}: {files[key]} and "
+                f"{entry.name} in {rotations_dir}. Delete the one that is wrong"
+            )
+        files[key] = entry.name
+        facts[key] = RotationFact(
             lcsc=lcsc,
             rotation=data["rotation"],
             measured_by=data["measured_by"],
             residual_mm=data["residual_mm"],
             verified_on=str(data["verified_on"]),
-            footprint=data.get("footprint", ""),
+            footprint=footprint,
             note=data.get("note", ""),
             contradicts=data.get("contradicts", ""),
             imported_from=data.get("imported_from", ""),
@@ -312,16 +382,6 @@ def _lands_from(lands_dir) -> dict[tuple[str, str], LandFact]:
     return facts
 
 
-def _read_for_one_land(a: RotationFact, b: RotationFact, nonpolar: Nonpolar) -> bool:
-    """Is there a footprint both facts would be read for? Two that name a
-    footprint: when it is the same one. A fact that names none is read only
-    for a stock chip (resolve_placement), so it meets the other only there."""
-    if a.footprint and b.footprint:
-        return same_land(a.footprint, b.footprint)
-    named = a.footprint or b.footprint
-    return not named or nonpolar.covers(named)
-
-
 def fact_conflicts(repo: Path | None) -> tuple[FactConflict, ...]:
     """Every repo-local fact that has a shipped counterpart.
 
@@ -337,19 +397,17 @@ def fact_conflicts(repo: Path | None) -> tuple[FactConflict, ...]:
         return ()
 
     conflicts: list[FactConflict] = []
-    nonpolar = load_nonpolar()
     shipped_rot = _rotations_from(_root() / "rotations")
-    for lcsc, local in sorted(_rotations_from(overlay / "rotations").items()):
-        shipped = shipped_rot.get(lcsc)
+    # A fact holds on the land it was measured on, and is filed by it: one
+    # recorded for another land is its own fact, which the placement file
+    # needs. Only a repo's fact for the same part on the same footprint
+    # stands in for the shipped one.
+    for key, local in sorted(_rotations_from(overlay / "rotations").items()):
+        shipped = shipped_rot.get(key)
         if shipped is None:
             continue
+        lcsc = local.lcsc
         same_angle = shipped.rotation == local.rotation
-        # A fact holds on the land it was measured on. One recorded for
-        # another land is its own fact, which the placement file needs:
-        # neither a copy of the shipped one nor a quarrel with it, whether
-        # the angle is the same or not.
-        if not _read_for_one_land(local, shipped, nonpolar):
-            continue
         local_origin = (local.origin_dx_mm, local.origin_dy_mm)
         shipped_origin = (shipped.origin_dx_mm, shipped.origin_dy_mm)
         same_origin = local_origin == shipped_origin or local_origin == (None, None)
@@ -512,13 +570,24 @@ def write_rotation_fact(
     )
     dest_dir = _write_root(repo) / "rotations"
     dest_dir.mkdir(parents=True, exist_ok=True)
-    dest = dest_dir / f"{lcsc}.toml"
-    if not note and dest.exists():
-        # Recording again, say for a new land, must not lose what the note
-        # says about the part: it was dropped unless typed in again.
-        kept = tomllib.loads(dest.read_text()).get("note", "")
+    dest = dest_dir / rotation_fact_filename(lcsc, footprint)
+    # The fact this one replaces: the same file, or one for the same
+    # footprint under the name facts had before they were filed by it.
+    before, old_name = None, dest_dir / f"{lcsc}.toml"
+    if dest.exists():
+        before = dest
+    elif old_name.exists() and same_land(
+        tomllib.loads(old_name.read_text()).get("footprint", ""), footprint
+    ):
+        before = old_name
+    if not note and before is not None:
+        # Recording again must not lose what the note says about the part:
+        # it was dropped unless typed in again.
+        kept = tomllib.loads(before.read_text()).get("note", "")
         fact = dataclasses.replace(fact, note=str(kept))
     dest.write_text(render_rotation_toml(fact))
+    if before is not None and before != dest:
+        before.unlink()
     return fact
 
 

@@ -12,7 +12,12 @@ from pathlib import Path
 
 import pytest
 
-from kforge.facts import load_fab_profile, load_lands, load_rotations
+from kforge.facts import (
+    load_fab_profile,
+    load_lands,
+    load_rotations,
+    rotation_fact_filename,
+)
 from kforge.facts.parts import load_part_facts, read_part_fact
 
 STORE = Path(__file__).resolve().parents[1] / "kforge" / "facts"
@@ -46,15 +51,26 @@ def test_the_store_has_only_the_kinds_of_fact_there_are_readers_for():
         assert strays in ([], [".gitkeep"]), strays
 
 
+def _rotation(path: Path):
+    """The fact a shipped rotation file holds."""
+    data = tomllib.loads(path.read_text())
+    fact = load_rotations(None).on(data["lcsc"], data.get("footprint", ""))
+    assert fact.footprint == data.get("footprint", "")
+    return fact
+
+
 def test_every_rotation_file_is_read_and_none_is_left_out():
-    rotations = load_rotations(None)
-    assert sorted(rotations) == sorted(p.stem for p in _files("rotations"))
+    facts = load_rotations(None).all()
+    assert len(facts) == len(_files("rotations"))
+    assert sorted(rotation_fact_filename(f.lcsc, f.footprint) for f in facts) == [
+        p.name for p in _files("rotations")
+    ]
 
 
 @pytest.mark.parametrize("path", _files("rotations"), ids=lambda p: p.stem)
 def test_a_rotation_fact_says_what_it_measured_and_when(path):
-    fact = load_rotations(None)[path.stem]
-    assert fact.lcsc == path.stem
+    fact = _rotation(path)
+    assert path.name == rotation_fact_filename(fact.lcsc, fact.footprint)
     assert fact.rotation in (0, 90, 180, 270)
     assert fact.measured_by.strip()
     assert 0 <= fact.residual_mm < 1, "a residual of a millimetre is not a fit"
@@ -102,7 +118,7 @@ def test_a_rotation_fact_without_a_footprint_claims_nothing(path):
     recorded theirs; they are only read for a stock chip footprint, where
     rotation 0 and a centred origin is what kforge assumes anyway. A new
     fact names its footprint."""
-    fact = load_rotations(None)[path.stem]
+    fact = _rotation(path)
     if not fact.footprint:
         assert fact.rotation == 0
         assert fact.origin_dx_mm is None and fact.origin_dy_mm is None

@@ -266,11 +266,10 @@ def _cmd_facts_show(args: argparse.Namespace) -> int:
     )
 
     if args.what == "rotations":
-        rots = load_rotations(Path(args.repo))
-        for lcsc in sorted(rots):
-            r = rots[lcsc]
+        for r in load_rotations(Path(args.repo)).all():
             print(
-                f"{lcsc:<12} {r.rotation:>3}  resid={r.residual_mm:<6}  {r.measured_by}"
+                f"{r.lcsc:<12} {r.rotation:>3}  resid={r.residual_mm:<6}  "
+                f"{r.measured_by}"
             )
             if r.footprint:
                 print(f"             footprint: {r.footprint}")
@@ -317,7 +316,7 @@ def _cmd_facts_show(args: argparse.Namespace) -> int:
 
 
 def _cmd_facts_add_rotation(args: argparse.Namespace) -> int:
-    from kforge.facts import write_rotation_fact
+    from kforge.facts import rotation_fact_filename, write_rotation_fact
 
     fact = write_rotation_fact(
         repo=Path(args.repo),
@@ -330,7 +329,9 @@ def _cmd_facts_add_rotation(args: argparse.Namespace) -> int:
         contradicts=args.contradicts or "",
         origin=_parse_origin(args.origin) if args.origin else None,
     )
-    _report_fact_written(args.repo, "rotations", fact.lcsc + ".toml")
+    _report_fact_written(
+        args.repo, "rotations", rotation_fact_filename(fact.lcsc, fact.footprint)
+    )
     return 0
 
 
@@ -445,7 +446,7 @@ def _cmd_facts_verify_rotation(args: argparse.Namespace) -> int:
     existing = None
     elsewhere = ""
     if part is not None and part.lcsc:
-        fact = load_rotations(repo).get(part.lcsc)
+        fact = load_rotations(repo).on(part.lcsc, part.footprint)
         # A fact holds on the land it was measured on. One for another
         # footprint is not this part's fact, and a different angle here
         # does not contradict it.

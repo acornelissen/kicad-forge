@@ -159,7 +159,7 @@ def test_fact_types_round_trip_through_the_overlay(tmp_path, monkeypatch):
         verified_on="2026-08-20",
         repo=repo,
     )
-    assert (repo / "kforge.facts" / "rotations" / "C42.toml").is_file()
+    assert (repo / "kforge.facts" / "rotations" / "C42__SOT-23-6.toml").is_file()
     assert load_rotations(repo)["C42"].rotation == 180
     assert "C42" not in load_rotations(None)  # shipped store untouched
 
@@ -314,9 +314,26 @@ def test_a_shipped_fact_with_no_footprint_is_no_quarrel_with_a_named_land(
     repo = tmp_path / "board"
     _overlay(repo, "C205990.toml", named + 'footprint = "icarus:LED-0201-ipc"\n')
     assert fact_conflicts(repo) == ()
-    # On a stock chip, both facts would be read: that one is still a quarrel.
-    _overlay(repo, "C205990.toml", named + 'footprint = "Resistor_SMD:R_0603"\n')
-    assert [c.key for c in fact_conflicts(repo)] == ["C205990"]
+
+
+def test_a_repo_fact_for_one_land_leaves_the_shipped_one_for_another(
+    tmp_path, monkeypatch
+):
+    """A repo that measured its own footprint used to hide the shipped fact
+    for the stock one, so a part still on the stock footprint was told to
+    re-measure."""
+    _shipped(tmp_path, monkeypatch, SHIPPED_ON_TE)
+    repo = tmp_path / "board"
+    _overlay(
+        repo,
+        "C205990__FPC_XUNPU_8P.toml",
+        SHIPPED_ROT.replace("270", "0")
+        + 'footprint = "mrbp:FPC_XUNPU_8P"\norigin_dx_mm = 0.0\norigin_dy_mm = -0.9\n',
+    )
+    rotations = load_rotations(repo)
+    assert rotations.on("C205990", "mrbp:FPC_XUNPU_8P").rotation == 0
+    stock = "Connector_FFC-FPC:TE_0-1734839-8_1x08-1MP_P0.5mm_Horizontal"
+    assert rotations.on("C205990", stock).rotation == 270
 
 
 def test_the_same_rotation_and_land_with_another_origin_is_a_real_difference(
@@ -348,12 +365,15 @@ def test_recording_a_fact_again_keeps_its_note_unless_a_new_one_is_given(tmp_pat
     write_rotation_fact(
         "C205990", 270, "test", 0.01, "lib:OLD", note="pin 1 is top left", repo=tmp_path
     )
+    write_rotation_fact("C205990", 270, "test", 0.02, "lib:OLD", repo=tmp_path)
+    assert load_rotations(tmp_path).on("C205990", "lib:OLD").note == "pin 1 is top left"
     write_rotation_fact(
-        "C205990", 270, "test", 0.02, footprint="lib:NEW", repo=tmp_path
+        "C205990", 270, "test", 0.02, "lib:OLD", note="rechecked", repo=tmp_path
     )
-    assert load_rotations(tmp_path)["C205990"].note == "pin 1 is top left"
-    assert load_rotations(tmp_path)["C205990"].footprint == "lib:NEW"
-    write_rotation_fact(
-        "C205990", 270, "test", 0.02, "lib:NEW", note="rechecked", repo=tmp_path
-    )
-    assert load_rotations(tmp_path)["C205990"].note == "rechecked"
+    assert load_rotations(tmp_path).on("C205990", "lib:OLD").note == "rechecked"
+    # Another footprint is another fact: the first keeps its note, and what
+    # was said of one land is not copied onto the other.
+    write_rotation_fact("C205990", 90, "test", 0.02, "lib:NEW", repo=tmp_path)
+    rotations = load_rotations(tmp_path)
+    assert rotations.on("C205990", "lib:NEW").note == ""
+    assert rotations.on("C205990", "lib:OLD").note == "rechecked"

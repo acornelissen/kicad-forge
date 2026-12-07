@@ -127,7 +127,7 @@ class FabRot:
         nonpolar = load_nonpolar()
         for ref in covered:
             part = design.parts[ref]
-            fact = rotations.get(part.lcsc) if part.lcsc else None
+            fact = rotations.on(part.lcsc, part.footprint)
             why = _REFUSALS.get(
                 resolve_placement(part.footprint, fact, nonpolar).status
             )

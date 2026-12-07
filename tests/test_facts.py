@@ -266,3 +266,100 @@ def test_land_fact_filenames_keep_repo_library_names_out(tmp_path, monkeypatch):
     )
     assert fact.footprint == "LED-0201-ipc"
     assert not any("somerepo" in f.name for f in (tmp_path / "lands").iterdir())
+
+
+# --- one part on two footprints: a fact for each
+
+
+def _two_lands(tmp_path, monkeypatch):
+    import kforge.facts as facts_mod
+
+    (tmp_path / "rotations").mkdir()
+    monkeypatch.setattr(facts_mod, "_root", lambda: tmp_path)
+    for footprint, rotation in (("coupon:LED-0201-ipc", 0), ("lib:LED-0201-wide", 90)):
+        write_rotation_fact(
+            lcsc="C965789",
+            rotation=rotation,
+            measured_by="test",
+            residual_mm=0.05,
+            footprint=footprint,
+            origin=(0.0, 0.0),
+            verified_on="2026-01-01",
+        )
+    return tmp_path / "rotations"
+
+
+def test_a_part_measured_on_two_footprints_keeps_both_facts(tmp_path, monkeypatch):
+    """One file per LCSC number meant recording a part's second footprint
+    overwrote its first, and a board with the part on both could never
+    satisfy FAB-ROT (the ICARUS process coupon has one LED on two lands)."""
+    made = _two_lands(tmp_path, monkeypatch)
+    assert sorted(p.name for p in made.iterdir()) == [
+        "C965789__LED-0201-ipc.toml",
+        "C965789__LED-0201-wide.toml",
+    ]
+    rotations = load_rotations()
+    assert "C965789" in rotations and list(rotations) == ["C965789"]
+    assert rotations.on("C965789", "coupon:LED-0201-ipc").rotation == 0
+    assert rotations.on("C965789", "another:LED-0201-wide").rotation == 90
+    assert len(rotations.all()) == 2
+
+
+def test_a_part_on_a_footprint_nobody_measured_gets_a_fact_to_refuse(
+    tmp_path, monkeypatch
+):
+    """on() hands back a fact for another footprint when that is all there
+    is, so the gate can say where it was measured instead of 'no fact'."""
+    _two_lands(tmp_path, monkeypatch)
+    rotations = load_rotations()
+    other = rotations.on("C965789", "lib:LED-0201-narrow")
+    assert other is not None and other.footprint == "coupon:LED-0201-ipc"
+    assert rotations.on("C0000001", "lib:LED-0201-narrow") is None
+
+
+def test_recording_a_footprint_again_replaces_that_fact_only(tmp_path, monkeypatch):
+    made = _two_lands(tmp_path, monkeypatch)
+    write_rotation_fact(
+        lcsc="C965789",
+        rotation=180,
+        measured_by="test",
+        residual_mm=0.01,
+        footprint="mine:LED-0201-ipc",  # the same land, filed elsewhere
+        verified_on="2026-02-02",
+    )
+    assert len(list(made.iterdir())) == 2
+    rotations = load_rotations()
+    assert rotations.on("C965789", "coupon:LED-0201-ipc").rotation == 180
+    assert rotations.on("C965789", "lib:LED-0201-wide").rotation == 90
+
+
+def test_a_fact_file_under_its_old_name_still_loads_and_is_replaced(
+    tmp_path, monkeypatch
+):
+    """Files written before the rule are named for the LCSC number alone."""
+    import kforge.facts as facts_mod
+
+    (tmp_path / "rotations").mkdir()
+    monkeypatch.setattr(facts_mod, "_root", lambda: tmp_path)
+    old = tmp_path / "rotations" / "C1.toml"
+    old.write_text(
+        'lcsc = "C1"\nrotation = 90\nmeasured_by = "test"\nresidual_mm = 0.05\n'
+        'footprint = "lib:SOT-23"\nnote = "pin 1 top left"\n'
+        'verified_on = "2026-01-01"\n'
+    )
+    assert load_rotations().on("C1", "lib:SOT-23").rotation == 90
+    write_rotation_fact("C1", 270, "test", 0.01, "lib:SOT-23", verified_on="2026-02-02")
+    assert [p.name for p in (tmp_path / "rotations").iterdir()] == ["C1__SOT-23.toml"]
+    fact = load_rotations().on("C1", "lib:SOT-23")
+    assert fact.rotation == 270 and fact.note == "pin 1 top left"
+
+
+def test_two_files_for_one_part_on_one_footprint_are_refused(tmp_path, monkeypatch):
+    import kforge.facts as facts_mod
+
+    made = _two_lands(tmp_path, monkeypatch)
+    (made / "C965789.toml").write_text(
+        (made / "C965789__LED-0201-ipc.toml").read_text().replace("= 0\n", "= 90\n", 1)
+    )
+    with pytest.raises(ForgeError, match=r"C965789.toml.*C965789__LED-0201-ipc.toml"):
+        facts_mod.load_rotations()

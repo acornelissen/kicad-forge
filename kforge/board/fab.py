@@ -138,7 +138,7 @@ def cpl_rows(design: Design, repo: Path | None) -> list[dict[str, str]]:
         # JLCPCB places its EasyEDA footprint's origin at Mid X/Y. A fact
         # records where that origin sits in our footprint (Y-up); a listed
         # non-polar chip has both origins at the body centre.
-        fact = rotations.get(p.lcsc) if p.lcsc else None
+        fact = rotations.on(p.lcsc, p.footprint)
         placed = resolve_placement(p.footprint, fact, nonpolar)
         if placed.status != "ok":
             refused.setdefault(placed.status, []).append(

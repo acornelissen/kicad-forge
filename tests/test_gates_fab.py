@@ -148,6 +148,35 @@ def test_rot_fails_a_polarised_part_whose_fact_has_no_origin(tmp_path):
     assert "R1" not in by_ref  # R_0603: a listed non-polar chip
 
 
+def test_rot_passes_one_part_on_two_footprints_with_a_fact_for_each(tmp_path):
+    """The ICARUS process coupon carries one LED on two lands. With one fact
+    per LCSC number the second measurement overwrote the first, and the
+    parts on the first land could never pass."""
+    from kforge.facts import write_rotation_fact
+
+    (tmp_path / "kforge.facts").mkdir()
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(
+        PCB.replace(
+            "))\n",
+            ")\n"
+            '  (footprint "Package_TO_SOT_SMD:SOT-23_Handsoldering" (layer "F.Cu")'
+            " (at 40 10 0)\n"
+            '    (property "Reference" "Q10") (property "Value" "MMBTMYSTERY")\n'
+            '    (property "LCSC" "C55555")\n'
+            '    (pad "1" smd rect (at -1 -0.95) (size 0.6 0.7))))\n',
+        )
+    )
+    for footprint, rotation in (("SOT-23", 90), ("SOT-23_Handsoldering", 180)):
+        write_rotation_fact(
+            "C55555", rotation, "test", 0.01, f"Package_TO_SOT_SMD:{footprint}",
+            origin=(0.0, 0.0), repo=tmp_path,
+        )  # fmt: skip
+    r = FabRot().run(Context(repo=tmp_path, pcb=pcb))
+    keys = [f.key for f in r.findings]
+    assert "Q9" not in keys and "Q10" not in keys
+
+
 def test_rot_is_na_for_a_house_that_places_kicad_s_own_footprints(tmp_path):
     """Rotation facts correct KiCad's angle to EasyEDA's library, which only
     JLCPCB places from. At PCBWay an unmeasured part is not a finding."""
