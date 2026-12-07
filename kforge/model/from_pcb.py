@@ -455,6 +455,7 @@ def _board_outline(root: Node) -> BoardOutline | None:
 
 
 def _vias(root: Node) -> tuple[Via, ...]:
+    names = _net_names(root)
     out = []
     for v in root.all("via"):
         at, drill = v.first("at"), v.first("drill")
@@ -474,6 +475,7 @@ def _vias(root: Node) -> tuple[Via, ...]:
                 top_layer=span[0] if span else "F.Cu",
                 bottom_layer=span[-1] if span else "B.Cu",
                 size_mm=float(size.atom(0)) if size and size.atoms() else 0.0,
+                net=_net(v.first("net"), names),
             )
         )
     return tuple(out)

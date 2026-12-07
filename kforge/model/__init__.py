@@ -75,6 +75,7 @@ class Via:
     top_layer: str = "F.Cu"
     bottom_layer: str = "B.Cu"
     size_mm: float = 0.0  # the pad's diameter; 0.0 when the file gives none
+    net: str | None = None  # by name, as a track's; None when on no net
 
     @property
     def laser(self) -> bool:
