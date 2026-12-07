@@ -477,6 +477,12 @@ class _Placer:
                 return False
         return True
 
+    def via_size(self, pad_mm, drill_mm):
+        """The via to check and add from here on: one net's class via."""
+        self.drill = MM(drill_mm)
+        self.vr = MM(pad_mm) // 2
+        self.pad_mm = pad_mm
+
     def via_ok(self, pos, net, in_pad=False):
         # Also keep the ring off every SMD pad, own net included: a via in a
         # pad's mask aperture wicks paste, and a ring lapping into one leaves
@@ -824,6 +830,7 @@ def fanout(plan_path, report_path):
     board = pcbnew.LoadBoard(plan["pcb"])
     pl = _Placer(board, plan)
     width = MM(plan["width_mm"])
+    default_via = (plan["via_pad_mm"], plan["via_drill_mm"])
     unplaced = []
     for ref in plan["refs"]:
         fp = board.FindFootprintByReference(ref)
@@ -842,6 +849,7 @@ def fanout(plan_path, report_path):
                 for t in board.GetTracks()
             ):
                 continue  # fanned out already, by an earlier pass
+            pl.via_size(*plan.get("via_by_net", {}).get(net, default_via))
             ux, uy = _outward(fp, pad)
             center = pad.GetPosition()
             size = pad.GetBoundingBox()

@@ -785,14 +785,18 @@ def fanout(
     length_mm: float = 0.4,
     via: bool = True,
     clearance_mm: float = 0.2,
-    via_drill_mm: float = 0.2,
-    via_pad_mm: float = 0.4,
+    via_drill_mm: float | None = None,
+    via_pad_mm: float | None = None,
 ) -> StitchReport:
     """Fan out the pads of tight parts before routing: from each SMD pad on
     a net (only `nets`, if given), a thin stub along the pad's escape
     direction, ending in a via when `via`. Stubs and vias are locked, so
     Freerouting keeps them and unroute leaves them. Everything added is
-    held to KiCad's DRC like stitch."""
+    held to KiCad's DRC like stitch.
+
+    Each via is its own net's class via, as the router and DRC take it: a
+    fixed 0.40/0.20 came out under a board's 0.45 mm minimum (MRBP v3,
+    2026-10-15). A size given here is used for every via instead."""
     pcb = Path(pcb).resolve()
     plan = {
         "pcb": str(pcb),
@@ -802,8 +806,16 @@ def fanout(
         "length_mm": length_mm,
         "via": via,
         "clearance_mm": clearance_mm,
-        "via_drill_mm": via_drill_mm,
-        "via_pad_mm": via_pad_mm,
+        # What a net with no class of its own gets: kforge's 0.4/0.2 via.
+        "via_drill_mm": 0.2 if via_drill_mm is None else via_drill_mm,
+        "via_pad_mm": 0.4 if via_pad_mm is None else via_pad_mm,
+        "via_by_net": {
+            net: [
+                pad if via_pad_mm is None else via_pad_mm,
+                drill if via_drill_mm is None else via_drill_mm,
+            ]
+            for net, (pad, drill) in _class_vias(pcb, refs).items()
+        },
     }
     before = _spacing_spots(pcb)
     return _checked(pcb, _run(plan, "fanout"), before)
@@ -1068,6 +1080,25 @@ def net_via(pcb: Path, nets: list[str]) -> tuple[float, float]:
         return (0.4, 0.2)
     return (max(float(c.get("via_diameter", 0.4)) for c in classes),
             max(float(c.get("via_drill", 0.2)) for c in classes))  # fmt: skip
+
+
+def _class_vias(pcb: Path, refs: list[str]) -> dict[str, tuple[float, float]]:
+    """The class via (pad, drill), in mm, of every net on the pads of
+    `refs`. Empty if there is no project file beside the board."""
+    from kforge.model.from_pcb import load_pcb
+
+    parts = load_pcb(pcb).parts
+    nets = sorted(
+        {land.net for ref in refs if ref in parts for land in parts[ref].lands}
+        - {None, ""}
+    )
+    classes = _net_classes(pcb, nets)
+    if classes is None:
+        return {}
+    return {
+        net: (float(c.get("via_diameter", 0.4)), float(c.get("via_drill", 0.2)))
+        for net, c in zip(nets, classes, strict=True)
+    }
 
 
 def _net_classes(pcb: Path, nets: list[str]) -> list[dict] | None:

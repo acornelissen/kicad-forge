@@ -276,8 +276,9 @@ KiCad's export leaves unset, so it no longer drops vias inside SMD pads.
 
 `kforge board fanout --pcb board.kicad_pcb --ref U2 [--net VBUS] [--no-via]`
 does before routing what a person does for a tight part: a thin locked stub
-off each pad along its escape direction, ending in a via. Freerouting keeps
-locked copper, `kforge board unroute` and `route --fresh` leave it.
+off each pad along its escape direction, ending in a via of its net class's
+size, from the project file beside the board. Freerouting keeps locked
+copper, `kforge board unroute` and `route --fresh` leave it.
 
 Stitch and fanout hold everything they add to KiCad's own DRC: a via or
 track a spacing finding lands on is taken out again and reported.

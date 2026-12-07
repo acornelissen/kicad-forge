@@ -930,6 +930,57 @@ def test_fanout_gives_each_pad_a_locked_stub_and_via_and_unroute_keeps_them(tmp_
     assert unroute(pcb, everything=True).tracks == 0
 
 
+def _via_sizes(pcb) -> dict[str, set[tuple[float, float]]]:
+    """Every via's (pad, drill) in mm, by net name."""
+    import re
+
+    text = pcb.read_text()
+    sizes: dict[str, set[tuple[float, float]]] = {}
+    for body in re.findall(r"\(via\b.*?\n\t\)", text, flags=re.DOTALL):
+        net = re.search(r'\(net "?([^")]+)"?\)', body).group(1)
+        size = float(re.search(r"\(size ([\d.]+)\)", body).group(1))
+        drill = float(re.search(r"\(drill ([\d.]+)\)", body).group(1))
+        sizes.setdefault(net, set()).add((size, drill))
+    return sizes
+
+
+@pytest.mark.kicad
+def test_fanout_vias_are_their_net_class_s_size(tmp_path):
+    """Fanout's fixed 0.40/0.20 via came out under a board's 0.45 mm
+    minimum (MRBP v3, 2026-10-15), as stitch's once did. Each via is its
+    own net's class via: a power net's larger one does not size the rest."""
+    import json
+
+    from kforge.board import fanout
+
+    pcb = _small_4layer(tmp_path)
+    pro = pcb.with_suffix(".kicad_pro")
+    project = json.loads(pro.read_text()) if pro.exists() else {}
+    project["net_settings"] = {
+        "classes": [
+            {"name": "Default", "via_diameter": 0.5, "via_drill": 0.25},
+            {"name": "Power", "via_diameter": 0.7, "via_drill": 0.35},
+        ],
+        "netclass_patterns": [{"netclass": "Power", "pattern": "+5V"}],
+    }
+    pro.write_text(json.dumps(project))
+
+    report = fanout(pcb, ["R1", "R2"], via=True)
+    assert report.vias == 4 and report.unplaced == []
+    sizes = _via_sizes(pcb)
+    assert sizes.pop("+5V") == {(0.7, 0.35)}
+    assert sizes and all(found == {(0.5, 0.25)} for found in sizes.values()), sizes
+
+
+@pytest.mark.kicad
+def test_fanout_takes_a_via_size_when_given_one(tmp_path):
+    from kforge.board import fanout
+
+    pcb = _small_4layer(tmp_path)
+    fanout(pcb, ["R1"], via=True, via_pad_mm=0.6, via_drill_mm=0.3)
+    assert set().union(*_via_sizes(pcb).values()) == {(0.6, 0.3)}
+
+
 def _gnd_land(pcb, ref):
     (land,) = [x for x in load_pcb(pcb).parts[ref].lands if x.net == "GND"]
     return land
