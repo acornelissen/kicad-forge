@@ -1,7 +1,7 @@
 {
   "name": "kicad-forge",
   "description": "Take a KiCad board from idea to fab package with kforge: gates that refuse known mistakes, part facts and sourcing, schematic render, board sync, routing and fab output for JLCPCB, PCBWay and NextPCB.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": {
     "name": "Albert Cornelissen"
   },

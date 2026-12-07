@@ -6,20 +6,20 @@ name: kforge gate
 #   on: [pull_request]
 #   jobs:
 #     sch:
-#       uses: acornelissen/kicad-forge/.github/workflows/gate.yml@v0.2.0
+#       uses: acornelissen/kicad-forge/.github/workflows/gate.yml@v0.2.1
 #       with:
 #         stage: sch
-#         kforge-ref: v0.2.0
+#         kforge-ref: v0.2.1
 #     layout:
-#       uses: acornelissen/kicad-forge/.github/workflows/gate.yml@v0.2.0
+#       uses: acornelissen/kicad-forge/.github/workflows/gate.yml@v0.2.1
 #       with:
 #         stage: layout
-#         kforge-ref: v0.2.0
+#         kforge-ref: v0.2.1
 #     fab:
-#       uses: acornelissen/kicad-forge/.github/workflows/gate.yml@v0.2.0
+#       uses: acornelissen/kicad-forge/.github/workflows/gate.yml@v0.2.1
 #       with:
 #         stage: fab
-#         kforge-ref: v0.2.0
+#         kforge-ref: v0.2.1
 #
 # Pin both the `uses:` ref and `kforge-ref` to the same release tag, as
 # above, not to `main`: a moving target on a reusable workflow other repos
