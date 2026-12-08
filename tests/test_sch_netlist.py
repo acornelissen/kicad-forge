@@ -65,3 +65,61 @@ def test_compare_reports_a_moved_pin_and_a_renamed_net():
     problems = compare(a, c)
     assert any("not found together" in p for p in problems)
     assert any("is not a net in the input" in p for p in problems)
+
+
+# --- where a part sits in the schematic: what a board's footprint points at
+
+SHEET = "11111111-1111-4111-8111-111111111111"
+R1, R2A, R2B = (
+    "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+)
+
+
+def _hier(tool: str) -> str:
+    return f"""(export (version "E")
+  (design (source "amp.kicad_sch") (tool "{tool}")
+    (sheet (number "1") (name "/") (tstamps "/")
+      (title_block (title "amp") (source "amp.kicad_sch")))
+    (sheet (number "2") (name "/power/") (tstamps "/{SHEET}/")
+      (title_block (title "power") (source "power.kicad_sch"))))
+  (components
+    (comp (ref "R1") (value "10k")
+      (footprint "Resistor_SMD:R_0603_1608Metric")
+      (libsource (lib "Device") (part "R"))
+      (sheetpath (names "/") (tstamps "/"))
+      (tstamps "{R1}"))
+    (comp (ref "R2") (value "1k")
+      (footprint "Resistor_SMD:R_0603_1608Metric")
+      (libsource (lib "Device") (part "R"))
+      (sheetpath (names "/power/") (tstamps "/{SHEET}/"))
+      (tstamps "{R2A}" "{R2B}")))
+  (nets
+    (net (code "1") (name "A") (node (ref "R1") (pin "1")) (node (ref "R2") (pin "1")))
+    (net (code "2") (name "B") (node (ref "R1") (pin "2")) (node (ref "R2") (pin "2")))))
+"""
+
+
+def test_a_kicad_netlist_says_where_each_part_is_in_the_schematic():
+    from kforge.sch.netlist import read_netlist
+
+    parts = read_netlist(_hier("Eeschema 10.0.8")).components
+    # KiCad's own form: the sheet symbols down to the part, then the part's
+    # symbol. A part of several units goes by its first.
+    assert parts["R1"].path == f"/{R1}"
+    assert parts["R2"].path == f"/{SHEET}/{R2A}"
+    assert (parts["R1"].sheet, parts["R1"].sheet_file) == ("/", "amp.kicad_sch")
+    assert (parts["R2"].sheet, parts["R2"].sheet_file) == (
+        "/power/",
+        "power.kicad_sch",
+    )
+
+
+def test_another_tools_netlist_gives_no_schematic_path():
+    """SKiDL writes identifiers of its own. They are not the drawn
+    schematic's, and a footprint pointed at them matches no symbol."""
+    from kforge.sch.netlist import read_netlist
+
+    parts = read_netlist(_hier("SKiDL (2.3.0)")).components
+    assert parts["R1"].path == "" and parts["R2"].path == ""

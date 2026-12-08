@@ -345,6 +345,9 @@ def sync(
                 },
                 "dnp": c.dnp,
                 "exclude_from_bom": c.exclude_from_bom,
+                "path": c.path,
+                "sheet": c.sheet,
+                "sheet_file": c.sheet_file,
             }
         )
     refs = {c["ref"] for c in components}

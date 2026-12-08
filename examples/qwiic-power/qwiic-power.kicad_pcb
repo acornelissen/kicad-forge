@@ -226,6 +226,9 @@
 				)
 			)
 		)
+		(path "/1dd0d723-1aa7-57fb-8bd5-f51149e73aa7")
+		(sheetname "/")
+		(sheetfile "qwiic-power.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -666,6 +669,9 @@
 				)
 			)
 		)
+		(path "/3fd571fa-6848-5726-a379-e7ad27d16baf")
+		(sheetname "/")
+		(sheetfile "qwiic-power.kicad_sch")
 		(attr smd exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_circle
@@ -810,6 +816,9 @@
 				)
 			)
 		)
+		(path "/9add52b5-a585-50f6-8612-667e8a7a9b78")
+		(sheetname "/")
+		(sheetfile "qwiic-power.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -1041,6 +1050,9 @@
 				)
 			)
 		)
+		(path "/5c8ff9f6-872a-536c-8b6b-0d304fab1946")
+		(sheetname "/")
+		(sheetfile "qwiic-power.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -1223,6 +1235,9 @@
 				)
 			)
 		)
+		(path "/1b212345-5b5f-5418-92fa-b0495fe5a849")
+		(sheetname "/")
+		(sheetfile "qwiic-power.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -1663,6 +1678,9 @@
 				)
 			)
 		)
+		(path "/422e77e6-34c0-564f-88b0-1801476726d6")
+		(sheetname "/")
+		(sheetfile "qwiic-power.kicad_sch")
 		(attr smd exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_circle
@@ -1807,6 +1825,9 @@
 				)
 			)
 		)
+		(path "/86cdee7a-d65a-5e09-8813-0a3f3ca63c32")
+		(sheetname "/")
+		(sheetfile "qwiic-power.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -1989,6 +2010,9 @@
 				)
 			)
 		)
+		(path "/ad2d7b75-05e3-5415-9ea2-4b087a4440d1")
+		(sheetname "/")
+		(sheetfile "qwiic-power.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -2171,6 +2195,9 @@
 				)
 			)
 		)
+		(path "/9bcc6157-6faf-5267-a612-3f5c01e90a07")
+		(sheetname "/")
+		(sheetfile "qwiic-power.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -2345,6 +2372,9 @@
 				)
 			)
 		)
+		(path "/aa9ed40b-2234-5064-938b-f62e65f6584e")
+		(sheetname "/")
+		(sheetfile "qwiic-power.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -2781,6 +2811,9 @@
 				)
 			)
 		)
+		(path "/d764dc75-67d5-5eb9-b2e6-a5ce93f8eea6")
+		(sheetname "/")
+		(sheetfile "qwiic-power.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -2951,6 +2984,9 @@
 				)
 			)
 		)
+		(path "/d9502717-b980-5126-a059-8f543cbe0514")
+		(sheetname "/")
+		(sheetfile "qwiic-power.kicad_sch")
 		(attr smd exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_circle
@@ -3095,6 +3131,9 @@
 				)
 			)
 		)
+		(path "/142696ba-03c3-5935-baf3-5d5a7d266430")
+		(sheetname "/")
+		(sheetfile "qwiic-power.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line

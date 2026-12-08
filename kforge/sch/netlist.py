@@ -44,6 +44,12 @@ class Component:
     dnp: bool = False
     exclude_from_bom: bool = False
     exclude_from_board: bool = False
+    # Where the part is in the drawn schematic, as KiCad writes it on the
+    # part's footprint: the sheet symbols down to it, then its own symbol,
+    # "/<sheet>/<symbol>". Empty unless KiCad's schematic editor wrote the
+    # netlist: SKiDL's identifiers are its own and match no symbol.
+    path: str = ""
+    sheet_file: str = ""  # the file the part's sheet is drawn in
 
 
 @dataclass(frozen=True)
@@ -86,7 +92,24 @@ def _text(node: Node | None, default: str = "") -> str:
     return node.atom()
 
 
-def _component(comp: Node) -> Component:
+# The tool KiCad's schematic editor names itself as in a netlist it writes.
+_KICAD_TOOL = "Eeschema"
+
+
+def _symbol_path(comp: Node, sheetpath: Node | None) -> str:
+    """The sheet's identifiers, then the first of the part's own: a part of
+    several units goes by its first unit, on a footprint as here."""
+    own = comp.first("tstamps")
+    first = own.atom().split()[:1] if own is not None and own.atoms() else []
+    sheets = _text(sheetpath.first("tstamps")) if sheetpath is not None else ""
+    if not first or not sheets.startswith("/") or not sheets.endswith("/"):
+        return ""
+    return sheets + first[0]
+
+
+def _component(
+    comp: Node, sheet_files: dict[str, str] | None = None, drawn: bool = False
+) -> Component:
     ref = _text(comp.first("ref"))
     if not ref:
         raise ForgeError("netlist has a component with no ref")
@@ -123,6 +146,8 @@ def _component(comp: Node) -> Component:
         dnp="dnp" in flags,
         exclude_from_bom="exclude_from_bom" in flags,
         exclude_from_board="exclude_from_board" in flags,
+        path=_symbol_path(comp, sheetpath) if drawn else "",
+        sheet_file=(sheet_files or {}).get(sheet, "") if drawn else "",
     )
 
 
@@ -131,9 +156,16 @@ def read_netlist(text: str, source: str = "") -> Netlist:
     if root.head != "export":
         raise ForgeError(f"not a KiCad sexpr netlist: root is ({root.head} ...)")
     out = Netlist(source=source)
+    design = root.first("design")
+    drawn = design is not None and _text(design.first("tool")).startswith(_KICAD_TOOL)
+    sheet_files = {}
+    for sheet in design.all("sheet") if design is not None else []:
+        block = sheet.first("title_block")
+        if block is not None:
+            sheet_files[_text(sheet.first("name"))] = _text(block.first("source"))
     comps = root.first("components")
     for comp in comps.all("comp") if comps is not None else []:
-        c = _component(comp)
+        c = _component(comp, sheet_files, drawn)
         if c.ref in out.components:
             raise ForgeError(f"{c.ref} appears twice in the netlist")
         out.components[c.ref] = c

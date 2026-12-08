@@ -225,7 +225,12 @@ board.dxf --layer OUTLINE=Edge.Cuts --layer KEEPOUT=User.1 ...] [--place
 place.toml] [--copper-layers 4 --thickness 0.8]` is the headless "Update
 PCB from Schematic": it adds, replaces and removes footprints, sets every
 pad's net (KiCad's unconnected-(...) nets included, so its parity check is
-clean), and copies each part's fields. Parts keep their positions unless
+clean), and copies each part's fields. With `--sch` it also links each
+footprint to its schematic symbol, as KiCad's own update does, so
+cross-probing works and Update PCB from Schematic in KiCad matches the
+parts it finds. A netlist passed with `--netlist` links them only if
+KiCad wrote it: SKiDL's cannot say which drawn symbol a part is, and a
+footprint keeps the link it has. Parts keep their positions unless
 the placement file names them. A footprint locked in KiCad is never moved:
 a placement that would move one stops the sync before anything is written
 (unlock it, or take it out of the file), a replaced footprint keeps its

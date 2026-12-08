@@ -1945,3 +1945,78 @@ def test_the_layout_report_says_which_parts_are_locked(tmp_path):
     pcb = _placed_and_locked(tmp_path)
     parts = board_layout(pcb).parts
     assert parts["R1"]["locked"] is True and parts["R2"]["locked"] is False
+
+
+# --- a footprint knows which schematic symbol it is
+
+
+def _schematic_paths(pcb) -> dict:
+    from kforge.sexpr import parse
+
+    out = {}
+    for fp in parse(pcb.read_text()).all("footprint"):
+        ref = next(p.atom(1) for p in fp.all("property") if p.atom(0) == "Reference")
+        out[ref] = tuple(
+            fp.first(key).atom() if fp.first(key) is not None else None
+            for key in ("path", "sheetname", "sheetfile")
+        )
+    return out
+
+
+@pytest.mark.kicad
+def test_a_footprint_points_at_its_schematic_symbol(tmp_path):
+    """KiCad's Update PCB from Schematic matches a footprint to a symbol by
+    this path, and cross-probing follows it. A board synced without it has
+    every footprint unlinked."""
+    from tests.test_sch_netlist import R1, R2A, SHEET, _hier
+
+    net = tmp_path / "amp.net"
+    net.write_text(_hier("Eeschema 10.0.8"))
+    pcb = tmp_path / "amp.kicad_pcb"
+    sync(net, pcb)
+    assert _schematic_paths(pcb) == {
+        "R1": (f"/{R1}", "/", "amp.kicad_sch"),
+        "R2": (f"/{SHEET}/{R2A}", "/power/", "power.kicad_sch"),
+    }
+
+
+@pytest.mark.kicad
+def test_a_board_synced_before_gains_its_paths_and_keeps_its_places(tmp_path):
+    from tests.test_sch_netlist import R1, _hier
+
+    net = tmp_path / "amp.net"
+    net.write_text(_hier("SKiDL (2.3.0)"))
+    pcb = tmp_path / "amp.kicad_pcb"
+    sync(net, pcb, placements={"R1": (10.0, 5.0, 90.0, "F")})
+    assert _schematic_paths(pcb)["R1"][0] is None
+    was = load_pcb(pcb).parts["R1"]
+    net.write_text(_hier("Eeschema 10.0.8"))
+    report = sync(net, pcb)
+    assert report.added == [] and report.replaced == []
+    assert _schematic_paths(pcb)["R1"] == (f"/{R1}", "/", "amp.kicad_sch")
+    r1 = load_pcb(pcb).parts["R1"]
+    assert r1.rotation_deg == 90.0
+    assert (r1.x_mm, r1.y_mm, r1.rotation_deg) == (
+        was.x_mm,
+        was.y_mm,
+        was.rotation_deg,
+    )
+
+
+@pytest.mark.kicad
+def test_a_netlist_from_another_tool_leaves_a_footprints_path_alone(tmp_path):
+    """A SKiDL netlist cannot say which symbol a part is. Syncing from one
+    must not unlink a board KiCad has linked, even where the footprint is
+    replaced by a fresh copy."""
+    from tests.test_sch_netlist import R1, _hier
+
+    net = tmp_path / "amp.net"
+    net.write_text(_hier("Eeschema 10.0.8"))
+    pcb = tmp_path / "amp.kicad_pcb"
+    sync(net, pcb)
+    net.write_text(_hier("SKiDL (2.3.0)"))
+    sync(net, pcb)
+    assert _schematic_paths(pcb)["R1"] == (f"/{R1}", "/", "amp.kicad_sch")
+    report = sync(net, pcb, refresh=True)
+    assert "R1" in report.replaced
+    assert _schematic_paths(pcb)["R1"] == (f"/{R1}", "/", "amp.kicad_sch")

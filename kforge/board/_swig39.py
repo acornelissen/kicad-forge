@@ -75,6 +75,14 @@ def _own_exclusions(comp, cache):
 def _describe(fp, comp, own):
     fp.SetReference(comp["ref"])
     fp.SetValue(comp["value"])
+    # Which schematic symbol this is. KiCad's Update PCB from Schematic
+    # matches on it and cross-probing follows it; without it every footprint
+    # is unlinked. Only a netlist KiCad wrote can say, so any other leaves
+    # the footprint pointing where it did.
+    if comp.get("path"):
+        fp.SetPath(pcbnew.KIID_PATH(comp["path"]))
+        fp.SetSheetname(comp["sheet"])
+        fp.SetSheetfile(comp["sheet_file"])
     for key, value in sorted(comp["fields"].items()):
         fp.SetField(key, value)
         # pcbnew adds a new field visible on the silkscreen at the origin;
@@ -294,6 +302,9 @@ def main(plan_path, report_path):
                 fp.SetPosition(old.GetPosition())
                 fp.SetOrientation(old.GetOrientation())
                 fp.SetLocked(old.IsLocked())  # a new copy of a part that stays
+                fp.SetPath(old.GetPath())  # and is still the same symbol
+                fp.SetSheetname(old.GetSheetname())
+                fp.SetSheetfile(old.GetSheetfile())
                 _keep_label(fp, old)
                 doomed.append(old)
                 report["replaced"].append(ref)
