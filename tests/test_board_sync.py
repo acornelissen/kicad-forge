@@ -2020,3 +2020,102 @@ def test_a_netlist_from_another_tool_leaves_a_footprints_path_alone(tmp_path):
     report = sync(net, pcb, refresh=True)
     assert "R1" in report.replaced
     assert _schematic_paths(pcb)["R1"] == (f"/{R1}", "/", "amp.kicad_sch")
+
+
+# --- commands that edit a board in place say what changed, and can be tried
+
+
+def _three_tracks(tmp_path):
+    """A board with two free tracks and one locked."""
+    import subprocess
+
+    from kforge.board import kicad_python
+
+    pcb = _small_4layer(tmp_path)
+    script = tmp_path / "plant.py"
+    script.write_text(
+        "import pcbnew, os\n"
+        f"b = pcbnew.LoadBoard({str(pcb)!r})\n"
+        "M = pcbnew.FromMM\n"
+        "for net, y, locked in (('GND', 30, False), ('+5V', 32, False), ('+5V', 34, True)):\n"
+        "    t = pcbnew.PCB_TRACK(b); t.SetLayer(pcbnew.F_Cu); t.SetWidth(M(0.2))\n"
+        "    t.SetStart(pcbnew.VECTOR2I(M(22), M(y))); t.SetEnd(pcbnew.VECTOR2I(M(26), M(y)))\n"
+        "    t.SetNet(b.FindNet(net)); t.SetLocked(locked); b.Add(t)\n"
+        f"pcbnew.SaveBoard({str(pcb)!r}, b)\n"
+        "os._exit(0)\n"
+    )
+    subprocess.run([kicad_python(), str(script)], check=True, capture_output=True)
+    return pcb
+
+
+@pytest.mark.kicad
+def test_unroute_says_what_it_removed_and_what_it_left(tmp_path, capsys):
+    """It printed only what was left, so a board that lost its routing by
+    mistake gave no sign of how much went."""
+    from kforge.cli import main
+
+    pcb = _three_tracks(tmp_path)
+    assert main(["board", "unroute", "--pcb", str(pcb)]) == 0
+    out = capsys.readouterr().out
+    assert "removed 2 tracks and 0 vias" in out
+    assert "1 track and 0 vias left" in out
+    assert pcb.read_text().count("(segment") == 1
+
+
+@pytest.mark.kicad
+@pytest.mark.parametrize(
+    "command, says",
+    [
+        (["unroute"], "removed 2 tracks and 0 vias"),
+        (["unroute", "--all"], "removed 3 tracks and 0 vias"),
+        (["clean"], "removed 0 dangling via(s), 3 track(s)"),
+        (["labels"], "placed "),
+    ],
+)
+def test_a_dry_run_says_what_would_change_and_writes_nothing(
+    tmp_path, capsys, command, says
+):
+    from kforge.cli import main
+
+    pcb = _three_tracks(tmp_path)
+    before = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+    assert main(["board", *command, "--pcb", str(pcb), "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert says in out
+    assert f"dry run: {pcb} was not changed" in out
+    # The board, its project and everything beside them, byte for byte, and
+    # nothing new left behind.
+    assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == before
+    # The copy it worked on is not named anywhere: it is gone.
+    assert "kforge-dry-run" not in out
+
+
+@pytest.mark.kicad
+def test_a_dry_run_and_a_real_run_report_the_same(tmp_path, capsys):
+    from kforge.cli import main
+
+    pcb = _three_tracks(tmp_path)
+    main(["board", "clean", "--pcb", str(pcb), "--dry-run"])
+    tried = capsys.readouterr().out.splitlines()[0]
+    main(["board", "clean", "--pcb", str(pcb)])
+    done = capsys.readouterr().out.splitlines()[0]
+    assert tried.split(" (dry run")[0] == done.split(" ->")[0]
+
+
+def test_every_command_that_edits_a_board_in_place_takes_dry_run(capsys):
+    from kforge.cli import build_parser
+
+    for name in (
+        "stitch",
+        "fanout",
+        "join",
+        "unroute",
+        "clean",
+        "fixvias",
+        "widen",
+        "labels",
+    ):
+        with pytest.raises(SystemExit) as stop:
+            build_parser().parse_args(["board", name, "--help"])
+        assert stop.value.code == 0
+        assert "--dry-run" in capsys.readouterr().out, name

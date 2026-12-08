@@ -311,6 +311,15 @@ copper, `kforge board unroute` and `route --fresh` leave it.
 Stitch and fanout hold everything they add to KiCad's own DRC: a via or
 track a spacing finding lands on is taken out again and reported.
 
+The commands that write into the board they are given (`stitch`,
+`fanout`, `join`, `unroute`, `clean`, `fixvias`, `widen`, `labels`) each
+print what they changed and take `--dry-run`: the whole run, KiCad's DRC
+included, on a copy that is thrown away, so it reports what the real run
+would do and the board is not written. Use it before `unroute` or `clean`
+on a board with routing you would not want to redo. `unroute` prints what
+it removed and what it left: plain `unroute` keeps locked copper,
+`--all` takes it too, and `--net` takes that net's, locked or not.
+
 `kforge board stitch --pcb board.kicad_pcb --net GND --net 3V3` finishes what
 a router leaves: routers treat a plane net as connected by its plane and
 never drop the via. For every unconnected pad and track end KiCad's DRC

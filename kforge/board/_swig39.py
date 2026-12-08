@@ -1251,22 +1251,28 @@ def unroute(plan_path, report_path):
         plan = json.load(f)
     board = pcbnew.LoadBoard(plan["pcb"])
     nets = set(plan.get("nets") or [])
+    removed = {"PCB_VIA": 0, "PCB_TRACK": 0}
     for t in list(board.GetTracks()):
         if nets:
-            if t.GetNetname() in nets:
-                board.Delete(t)
-        elif plan.get("all") or not t.IsLocked():
+            goes = t.GetNetname() in nets
+        else:
+            goes = bool(plan.get("all")) or not t.IsLocked()
+        if goes:
+            # An arc is a track here, as it is in every other count.
+            kind = "PCB_VIA" if t.GetClass() == "PCB_VIA" else "PCB_TRACK"
+            removed[kind] += 1
             board.Delete(t)
     _refill(board)
     pcbnew.SaveBoard(plan["pcb"], board)
     left = list(board.GetTracks())
+    vias = sum(1 for t in left if t.GetClass() == "PCB_VIA")
     with open(report_path, "w") as f:
         json.dump(
             {
-                "vias": sum(1 for t in left if t.GetClass() == "PCB_VIA"),
-                "tracks": sum(1 for t in left if t.GetClass() == "PCB_TRACK"),
-                "unplaced": [],
-                "added": [],
+                "vias": vias,
+                "tracks": len(left) - vias,
+                "removed_vias": removed["PCB_VIA"],
+                "removed_tracks": removed["PCB_TRACK"],
             },
             f,
         )

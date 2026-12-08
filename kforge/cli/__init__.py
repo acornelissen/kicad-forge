@@ -1194,13 +1194,13 @@ def _cmd_board_join(args: argparse.Namespace) -> int:
 
     try:
         r = join(
-            Path(args.pcb), args.src, args.dst, mirror=args.mirror,
+            Path(args.work), args.src, args.dst, mirror=args.mirror,
             lead_mm=args.lead, width_mm=args.width, layer=args.layer, pads=args.pad,
         )  # fmt: skip
     except ForgeError as e:
         print(f"kforge board join: {e}", file=sys.stderr)
         return 1
-    print(f"joined: {r.tracks} tracks -> {args.pcb}")
+    print(f"joined: {r.tracks} tracks {_to(args)}")
     return 0
 
 
@@ -1369,7 +1369,7 @@ def _add_board_subcommand(subparsers) -> None:
         "--have", type=float, default=1.0,
         help="mm: --pad skips a pad with a via of its net this close already",
     )  # fmt: skip
-    bstitch.set_defaults(func=_cmd_board_stitch)
+    _edits_in_place(bstitch, _cmd_board_stitch)
 
     bfan = board_sub.add_parser(
         "fanout",
@@ -1384,7 +1384,7 @@ def _add_board_subcommand(subparsers) -> None:
     )
     bfan.add_argument("--no-via", action="store_true", help="stubs only")
     bfan.add_argument("--clearance", type=float, default=0.2, help="mm, to other nets")
-    bfan.set_defaults(func=_cmd_board_fanout)
+    _edits_in_place(bfan, _cmd_board_fanout)
 
     bjoin = board_sub.add_parser(
         "join",
@@ -1407,7 +1407,7 @@ def _add_board_subcommand(subparsers) -> None:
         default=[],
         help="join only this pad of --from; repeatable",
     )
-    bjoin.set_defaults(func=_cmd_board_join)
+    _edits_in_place(bjoin, _cmd_board_join)
 
     bun = board_sub.add_parser("unroute", help="delete every unlocked track and via")
     bun.add_argument("--pcb", required=True)
@@ -1416,13 +1416,13 @@ def _add_board_subcommand(subparsers) -> None:
         "--net", action="append", default=[],
         help="only this net's tracks and vias, locked or not; repeatable",
     )  # fmt: skip
-    bun.set_defaults(func=_cmd_board_unroute)
+    _edits_in_place(bun, _cmd_board_unroute)
 
     bclean = board_sub.add_parser(
         "clean", help="delete every dangling via, locked fanout vias included"
     )
     bclean.add_argument("--pcb", required=True)
-    bclean.set_defaults(func=_cmd_board_clean)
+    _edits_in_place(bclean, _cmd_board_clean)
 
     bfix = board_sub.add_parser(
         "fixvias",
@@ -1438,7 +1438,7 @@ def _add_board_subcommand(subparsers) -> None:
         "--plane-net", action="append", default=[],
         help="a stuck via on this net is removed and re-stitched; repeatable",
     )  # fmt: skip
-    bfix.set_defaults(func=_cmd_board_fixvias)
+    _edits_in_place(bfix, _cmd_board_fixvias)
 
     bwide = board_sub.add_parser(
         "widen",
@@ -1456,7 +1456,7 @@ def _add_board_subcommand(subparsers) -> None:
         "--clearance", type=float, default=None,
         help="mm, to other nets; the nets' own class clearance by default",
     )  # fmt: skip
-    bwide.set_defaults(func=_cmd_board_widen)
+    _edits_in_place(bwide, _cmd_board_widen)
 
     blab = board_sub.add_parser(
         "labels",
@@ -1466,7 +1466,7 @@ def _add_board_subcommand(subparsers) -> None:
     blab.add_argument("--pcb", required=True)
     blab.add_argument("--height", type=float, default=1.0, help="mm, text height")
     blab.add_argument("--thickness", type=float, default=0.15, help="mm, stroke")
-    blab.set_defaults(func=_cmd_board_labels)
+    _edits_in_place(blab, _cmd_board_labels)
 
     bfab = board_sub.add_parser(
         "fab",
@@ -1703,14 +1703,62 @@ def _model_notes(pcb: Path) -> list[str]:
     return notes
 
 
+# What a KiCad project keeps beside its board under the board's own name:
+# the board, the project (design rules and net classes), local settings and
+# custom rules. A dry run needs all four to see the board as the real run
+# would.
+_BOARD_FILES = (".kicad_pcb", ".kicad_pro", ".kicad_prl", ".kicad_dru")
+
+
+def _edits_in_place(parser: argparse.ArgumentParser, func) -> None:
+    """A command that writes its result into the board it was given."""
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="work on a copy and say what would change; the board is not written",
+    )
+    parser.set_defaults(func=lambda args: _in_place(func, args))
+
+
+def _in_place(func, args: argparse.Namespace) -> int:
+    """Run `func` on the board, or with --dry-run on a copy of it that is
+    thrown away. The copy is the whole run, checks included, so what a dry
+    run reports is what the real run would do."""
+    if not args.dry_run:
+        args.work = args.pcb
+        return func(args)
+    import shutil
+    import tempfile
+
+    real = Path(args.pcb)
+    if not real.is_file():
+        raise ForgeError(f"no such file: {real}")
+    with tempfile.TemporaryDirectory(prefix="kforge-dry-run-") as td:
+        for suffix in _BOARD_FILES:
+            if real.with_suffix(suffix).is_file():
+                shutil.copy2(real.with_suffix(suffix), td)
+        args.work = str(Path(td) / real.name)
+        code = func(args)
+    print(f"dry run: {real} was not changed")
+    return code
+
+
+def _to(args: argparse.Namespace) -> str:
+    return "(dry run)" if args.dry_run else f"-> {args.pcb}"
+
+
+def _count(n: int, what: str) -> str:
+    return f"{n} {what}" + ("" if n == 1 else "s")
+
+
 def _cmd_board_stitch(args: argparse.Namespace) -> int:
     from kforge.board import stitch
 
     report = stitch(
-        Path(args.pcb), args.net, clearance_mm=args.clearance, search_mm=args.search,
+        Path(args.work), args.net, clearance_mm=args.clearance, search_mm=args.search,
         pads=args.pad, in_pads=args.in_pad, have_mm=args.have,
     )  # fmt: skip
-    print(f"stitched: {report.vias} vias, {report.tracks} tracks -> {args.pcb}")
+    print(f"stitched: {report.vias} vias, {report.tracks} tracks {_to(args)}")
     for label in report.unplaced:
         print(f"  no clear spot: {label}")
     return 1 if report.unplaced else 0
@@ -1720,10 +1768,10 @@ def _cmd_board_fanout(args: argparse.Namespace) -> int:
     from kforge.board import fanout
 
     report = fanout(
-        Path(args.pcb), args.ref, nets=args.net or None, width_mm=args.width,
+        Path(args.work), args.ref, nets=args.net or None, width_mm=args.width,
         length_mm=args.length, via=not args.no_via, clearance_mm=args.clearance,
     )  # fmt: skip
-    print(f"fanned out: {report.tracks} stubs, {report.vias} vias -> {args.pcb}")
+    print(f"fanned out: {report.tracks} stubs, {report.vias} vias {_to(args)}")
     for label in report.unplaced:
         print(f"  not placed: {label}")
     return 0
@@ -1733,10 +1781,10 @@ def _cmd_board_fixvias(args: argparse.Namespace) -> int:
     from kforge.board import fixvias
 
     report = fixvias(
-        Path(args.pcb), clearance_mm=args.clearance, search_mm=args.search,
+        Path(args.work), clearance_mm=args.clearance, search_mm=args.search,
         plane_nets=args.plane_net,
     )  # fmt: skip
-    print(f"fixed {report.vias} via(s) -> {args.pcb}")
+    print(f"fixed {report.vias} via(s) {_to(args)}")
     for label in report.unplaced:
         print(f"  no clear spot: {label}")
     return 1 if report.unplaced else 0
@@ -1746,10 +1794,10 @@ def _cmd_board_widen(args: argparse.Namespace) -> int:
     from kforge.board import widen
 
     report = widen(
-        Path(args.pcb), args.net, width_mm=args.width, step_mm=args.step,
+        Path(args.work), args.net, width_mm=args.width, step_mm=args.step,
         clearance_mm=args.clearance,
     )  # fmt: skip
-    print(f"widened {report.tracks} track(s) -> {args.pcb}")
+    print(f"widened {report.tracks} track(s) {_to(args)}")
     for label in report.unplaced:
         print(f"  {label}")
     return 1 if report.unplaced else 0
@@ -1823,8 +1871,8 @@ def _cmd_board_stackup(args: argparse.Namespace) -> int:
 def _cmd_board_labels(args: argparse.Namespace) -> int:
     from kforge.board import labels
 
-    report = labels(Path(args.pcb), height_mm=args.height, thickness_mm=args.thickness)
-    print(f"placed {report.placed} label(s) -> {args.pcb}")
+    report = labels(Path(args.work), height_mm=args.height, thickness_mm=args.thickness)
+    print(f"placed {report.placed} label(s) {_to(args)}")
     if report.fab:
         print(f"  to Fab, no clear spot: {' '.join(report.fab)}")
     return 0
@@ -1833,9 +1881,9 @@ def _cmd_board_labels(args: argparse.Namespace) -> int:
 def _cmd_board_clean(args: argparse.Namespace) -> int:
     from kforge.board import clean
 
-    report = clean(Path(args.pcb))
+    report = clean(Path(args.work))
     print(
-        f"removed {report.vias} dangling via(s), {report.tracks} track(s) -> {args.pcb}"
+        f"removed {report.vias} dangling via(s), {report.tracks} track(s) {_to(args)}"
     )
     if report.kept:
         print(
@@ -1848,8 +1896,13 @@ def _cmd_board_clean(args: argparse.Namespace) -> int:
 def _cmd_board_unroute(args: argparse.Namespace) -> int:
     from kforge.board import unroute
 
-    report = unroute(Path(args.pcb), everything=args.all, nets=args.net or None)
-    print(f"unrouted; {report.tracks} tracks and {report.vias} vias left")
+    report = unroute(Path(args.work), everything=args.all, nets=args.net or None)
+    print(
+        f"removed {_count(report.removed_tracks, 'track')} and "
+        f"{_count(report.removed_vias, 'via')}; "
+        f"{_count(report.tracks, 'track')} and {_count(report.vias, 'via')} left "
+        f"{_to(args)}"
+    )
     return 0
 
 

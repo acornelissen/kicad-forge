@@ -889,17 +889,23 @@ def join(
     return StitchReport(**result)
 
 
+@dataclass
+class UnrouteReport:
+    tracks: int  # left on the board
+    vias: int
+    removed_tracks: int
+    removed_vias: int
+
+
 def unroute(
     pcb: Path, *, everything: bool = False, nets: list[str] | None = None
-) -> StitchReport:
+) -> UnrouteReport:
     """Delete every unlocked track and via; locked fanout stays unless
     everything=True, which a new placement needs. With nets, only those nets'
     tracks and vias go, locked ones included: moving one connector then
     costs only its own routing."""
     plan = {"pcb": str(Path(pcb).resolve()), "all": everything, "nets": nets or []}
-    result = _run(plan, "unroute")
-    result.pop("added")
-    return StitchReport(**result)
+    return UnrouteReport(**_run(plan, "unroute"))
 
 
 def clean(pcb: Path) -> StitchReport:
