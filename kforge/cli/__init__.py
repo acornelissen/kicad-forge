@@ -1192,14 +1192,10 @@ def _format_changed_pct(fraction: float) -> str:
 def _cmd_board_join(args: argparse.Namespace) -> int:
     from kforge.board import join
 
-    try:
-        r = join(
-            Path(args.work), args.src, args.dst, mirror=args.mirror,
-            lead_mm=args.lead, width_mm=args.width, layer=args.layer, pads=args.pad,
-        )  # fmt: skip
-    except ForgeError as e:
-        print(f"kforge board join: {e}", file=sys.stderr)
-        return 1
+    r = join(
+        Path(args.work), args.src, args.dst, mirror=args.mirror,
+        lead_mm=args.lead, width_mm=args.width, layer=args.layer, pads=args.pad,
+    )  # fmt: skip
     print(f"joined: {r.tracks} tracks {_to(args)}")
     return 0
 

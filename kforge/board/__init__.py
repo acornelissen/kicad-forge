@@ -598,6 +598,26 @@ def _keep_clear(dsn: str, pads: list[dict]) -> str:
     return head[:-1].rstrip() + "\n" + lines + "  )" + dsn[end:]
 
 
+def _require(pcb: Path, nets=(), refs=()) -> None:
+    """Refuse a net or a part the board does not have, before anything runs.
+
+    Every step here acts on what matches a name, so a name that matches
+    nothing did nothing and said so as a count: "stitched: 0 vias" for a
+    mistyped net reads as work done."""
+    from kforge.model.from_pcb import load_pcb
+
+    design = load_pcb(pcb)
+    missing = [r for r in refs if r not in design.parts]
+    if missing:
+        raise ForgeError(f"{pcb.name} has no part {', '.join(missing)}")
+    known = {land.net for p in design.parts.values() for land in p.lands}
+    known |= {t.net for t in design.tracks} | {v.net for v in design.vias}
+    known |= {z.net for z in design.zone_outlines}
+    missing = [n for n in nets if n not in known]
+    if missing:
+        raise ForgeError(f"{pcb.name} has no net named {', '.join(missing)}")
+
+
 def route(
     pcb: Path,
     *,
@@ -690,6 +710,7 @@ def stitch(
     from kforge.kicad import drc_json
 
     pcb = Path(pcb).resolve()
+    _require(pcb, nets=nets)
     if clearance_mm is None:
         clearance_mm = net_clearance(pcb, nets)
     # the nets' class via, as the router and DRC take it: a fixed 0.40 broke
@@ -827,6 +848,7 @@ def fanout(
     fixed 0.40/0.20 came out under a board's 0.45 mm minimum (MRBP v3,
     2026-10-15). A size given here is used for every via instead."""
     pcb = Path(pcb).resolve()
+    _require(pcb, nets=nets or (), refs=refs)
     plan = {
         "pcb": str(pcb),
         "refs": list(refs),
@@ -871,6 +893,7 @@ def join(
     src, for a part whose other pads belong to a pour (a coaxial
     receptacle's ground)."""
     pcb = Path(pcb).resolve()
+    _require(pcb, refs=(src, dst))
     plan = {
         "pcb": str(pcb),
         "src": src,
@@ -904,6 +927,7 @@ def unroute(
     everything=True, which a new placement needs. With nets, only those nets'
     tracks and vias go, locked ones included: moving one connector then
     costs only its own routing."""
+    _require(Path(pcb).resolve(), nets=nets or ())
     plan = {"pcb": str(Path(pcb).resolve()), "all": everything, "nets": nets or []}
     return UnrouteReport(**_run(plan, "unroute"))
 
@@ -1049,6 +1073,7 @@ def widen(
     from kforge.kicad import drc_json
 
     pcb = Path(pcb).resolve()
+    _require(pcb, nets=nets)
     if clearance_mm is None:
         clearance_mm = net_clearance(pcb, nets)
     before = _spacing_spots(pcb)

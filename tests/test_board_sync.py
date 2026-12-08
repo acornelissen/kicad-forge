@@ -2119,3 +2119,40 @@ def test_every_command_that_edits_a_board_in_place_takes_dry_run(capsys):
             build_parser().parse_args(["board", name, "--help"])
         assert stop.value.code == 0
         assert "--dry-run" in capsys.readouterr().out, name
+
+
+# --- a net or a part the board does not have is refused, not taken as done
+
+_TINY = (
+    '(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal))'
+    ' (footprint "R_0603" (layer "F.Cu") (at 5 5)'
+    ' (property "Reference" "R1") (property "Value" "10k")'
+    ' (pad "1" smd rect (at -0.8 0) (size 0.8 0.9) (net "GND"))'
+    ' (pad "2" smd rect (at 0.8 0) (size 0.8 0.9) (net "/power/VBUS"))))'
+)
+
+
+@pytest.mark.parametrize(
+    "argv, names",
+    [
+        (["stitch", "--net", "GND", "--net", "GDN"], "no net named GDN"),
+        (["widen", "--net", "VBUS", "--width", "0.5"], "no net named VBUS"),
+        (["unroute", "--net", "NOPE", "--net", "NADA"], "no net named NOPE, NADA"),
+        (["fanout", "--ref", "U9"], "no part U9"),
+        (["fanout", "--ref", "R1", "--net", "NOPE"], "no net named NOPE"),
+        (["join", "--from", "R1", "--to", "J9"], "no part J9"),
+    ],
+)
+def test_a_net_or_part_the_board_lacks_is_refused_before_anything_runs(
+    tmp_path, capsys, argv, names
+):
+    """A mistyped net name printed "stitched: 0 vias" and exit 0, which
+    reads as work done. No KiCad is needed to see the name is not there."""
+    from kforge.cli import main
+
+    pcb = tmp_path / "t.kicad_pcb"
+    pcb.write_text(_TINY)
+    assert main(["board", *argv, "--pcb", str(pcb)]) == 2
+    err = capsys.readouterr().err
+    assert f"t.kicad_pcb has {names}" in err
+    assert pcb.read_text() == _TINY

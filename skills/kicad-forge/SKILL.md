@@ -319,6 +319,9 @@ would do and the board is not written. Use it before `unroute` or `clean`
 on a board with routing you would not want to redo. `unroute` prints what
 it removed and what it left: plain `unroute` keeps locked copper,
 `--all` takes it too, and `--net` takes that net's, locked or not.
+A `--net`, `--ref`, `--from` or `--to` the board does not have is
+refused before anything runs: net names are matched exactly, sheet path
+included (`/power/VBUS`, not `VBUS`).
 
 `kforge board stitch --pcb board.kicad_pcb --net GND --net 3V3` finishes what
 a router leaves: routers treat a plane net as connected by its plane and
