@@ -103,15 +103,27 @@ its reason.
 
   A rule names pins of the part, by number or by the name its symbol
   gives them (a name several pins share covers each of them), and one of
-  four checks:
+  six checks:
 
   - `cap = { min_uf = N, to = "PIN" }`: a capacitor of at least N uF from
     each pin to the net of the part's own PIN. Every such request needs a
     capacitor of its own, so four VDD pins asking for 100 nF need four.
   - `pull = { to = "PIN" }`: a resistor from each pin to the net of PIN.
     To the supply pin it is a pull-up, to the ground pin a pull-down.
+    Where the datasheet gives the resistor's range, add it in ohms:
+    `pull = { to = "VSS", min_ohm = 590, max_ohm = 5900 }` for a
+    charger's current-programming resistor. Either limit may be left out.
+  - `series = { min_ohm = 27, max_ohm = 27 }`: whatever each pin goes to,
+    it goes through one resistor of that value, with nothing else on the
+    pin (USB data lines that need series termination). A pin left
+    unconnected passes; add `connected = true` if it may not float.
   - `connected = true`: each pin is wired to something.
+  - `unconnected = true`: each pin is wired to nothing, for a pin the
+    datasheet says not to connect. A pin the symbol leaves out passes.
   - `tied = "PIN"`: each pin is on the same net as PIN.
+
+  A resistor's value is read from its Value field (`27R`, `4k7`, `5.1k`,
+  `10K 1%`), and one within 1 % of a limit counts as on it.
 
   PCB-PLACE later holds each `cap` to within 3 mm of its pin on the
   board. Where the datasheet states a minimum for a whole supply and not

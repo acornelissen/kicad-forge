@@ -58,6 +58,52 @@ def capacitance_uf(value: str | None) -> float | None:
     return float(number) * _TO_UF[m["unit"]]
 
 
+# The ohm sign has two code points: the Greek capital omega and the unit sign.
+_OMEGA = "\u03a9\u2126"
+_RESISTANCE = re.compile(
+    rf"^\s*(?P<whole>\d+(?:[.,]\d+)?)\s*(?P<unit>[RrE{_OMEGA}kKMm])?(?P<frac>\d+)?"
+    # Not a letter or digit next, and not the rest of a number: "0.1uF"
+    # must not read as 0 ohm by giving up its ".1".
+    rf"\s*(?:[R{_OMEGA}]|[Oo]hms?)?(?![A-Za-z0-9]|[.,]\d)"
+)
+_TO_OHM = {"k": 1e3, "K": 1e3, "M": 1e6, "m": 1e-3}
+
+
+def resistance_ohm(value: str | None) -> float | None:
+    """A resistor's Value as ohms: "27R", "27", "4k7", "5.1k", "10K 1%",
+    "1M", "2R2", "10mR". None when it does not start with a resistance,
+    such as "DNP"."""
+    m = _RESISTANCE.match(value or "")
+    if m is None or (m["unit"] is None and m["frac"]):
+        return None
+    number = m["whole"].replace(",", ".")
+    if m["frac"]:  # 4k7 is 4.7 k
+        number = f"{number}.{m['frac']}"
+    return float(number) * _TO_OHM.get(m["unit"] or "R", 1.0)
+
+
+def _ohm(value: float) -> str:
+    for scale, unit in ((1e6, "M"), (1e3, "k")):
+        if value >= scale:
+            return f"{value / scale:g} {unit}ohm"
+    return f"{value:g} ohm"
+
+
+def _range(rule) -> str:
+    """A rule's resistance limits as words: "590 ohm to 5.9 kohm"."""
+    lo, hi = rule.min_ohm, rule.max_ohm
+    if lo is not None and hi is not None:
+        return _ohm(lo) if lo == hi else f"{_ohm(lo)} to {_ohm(hi)}"
+    return f"at least {_ohm(lo)}" if lo is not None else f"at most {_ohm(hi)}"
+
+
+def _in_range(rule, ohms: float) -> bool:
+    lo, hi = rule.min_ohm, rule.max_ohm
+    return (lo is None or ohms >= lo * _SLACK) and (
+        hi is None or ohms <= hi * (2 - _SLACK)
+    )
+
+
 def _prefix(ref: str) -> str:
     m = _PREFIX.match(ref)
     return m.group(0).upper() if m else ""
@@ -82,10 +128,16 @@ class _Circuit:
         self._named = named
         # Two-pin parts, by the pair of nets each bridges.
         self.caps: dict[frozenset, list[tuple[str, float | None]]] = {}
-        self.resistors: dict[frozenset, list[str]] = {}
+        self.resistors: dict[frozenset, list[tuple[str, float | None]]] = {}
+        # Every resistor's value, and each net's pins, for a series resistor.
+        self.ohms: dict[str, float | None] = {}
+        self.nodes = {net.name: tuple(net.nodes) for net in nets.values()}
         for ref, pins in self.pins.items():
             if len(pins) != 2:
                 continue
+            if _prefix(ref) == "R":
+                part = parts.get(ref)
+                self.ohms[ref] = resistance_ohm(part.value if part else None)
             a, b = (self.net_of[(ref, p)] for p in sorted(pins))
             if a == b:
                 continue
@@ -95,7 +147,8 @@ class _Circuit:
                 value = capacitance_uf(part.value if part else None)
                 self.caps.setdefault(pair, []).append((ref, value))
             elif _prefix(ref) == "R":
-                self.resistors.setdefault(pair, []).append(ref)
+                value = resistance_ohm(part.value if part else None)
+                self.resistors.setdefault(pair, []).append((ref, value))
 
     def pins_named(self, ref: str, token: str) -> list[str]:
         """The pin numbers of `ref` a rule's token means: that number, or
@@ -129,6 +182,14 @@ def capacitor_requests(ctx: Context):
             if rule.kind == "cap":
                 gate._one(ref, fact, rule, circuit, wanted)
     return circuit, wanted
+
+
+def _fitted(resistors) -> str:
+    """The resistors found, with their values: "R7 (22 ohm)"."""
+    return ", ".join(
+        f"{ref} ({_ohm(v) if v is not None else 'value not read'})"
+        for ref, v in sorted(resistors)
+    )
 
 
 class SchDatasheet:
@@ -211,6 +272,9 @@ class SchDatasheet:
         cite = f"{rule.why} ({fact.source})"
         pins = [p for token in rule.pins for p in circuit.pins_named(ref, token)]
         missing = [t for t in rule.pins if not circuit.pins_named(ref, t)]
+        if rule.kind == "unconnected":
+            # A pin the symbol leaves out is wired to nothing.
+            missing = []
         out = [
             Finding(
                 key=f"{ref}:{token}:pin",
@@ -252,6 +316,27 @@ class SchDatasheet:
                             detail=f"{name} is not connected to anything: {cite}",
                         )
                     )
+            elif rule.kind == "unconnected":
+                if not circuit.floating(ref, pin):
+                    others = len(circuit.nodes[net]) - 1
+                    out.append(
+                        Finding(
+                            key=f"{ref}:{pin}:unconnected",
+                            detail=(
+                                f"{name} is on {net} with {others} other pin(s), "
+                                f"and must be left unconnected: {cite}"
+                            ),
+                        )
+                    )
+            elif rule.kind == "series":
+                problem = self._series(ref, pin, net, rule, circuit)
+                if problem:
+                    out.append(
+                        Finding(
+                            key=f"{ref}:{pin}:series",
+                            detail=f"{name} ({net}) {problem}: {cite}",
+                        )
+                    )
             elif rule.kind == "tied":
                 if net != other:
                     out.append(
@@ -264,13 +349,33 @@ class SchDatasheet:
                         )
                     )
             elif rule.kind == "pull":
-                if net == other or not circuit.resistors.get(frozenset((net, other))):
+                fitted = (
+                    []
+                    if net == other
+                    else circuit.resistors.get(frozenset((net, other)), [])
+                )
+                if not fitted:
                     out.append(
                         Finding(
                             key=f"{ref}:{pin}:pull",
                             detail=(
                                 f"{name} ({net}) has no resistor to {other}, "
                                 f"the net of pin {rule.to}: {cite}"
+                            ),
+                        )
+                    )
+                elif (rule.min_ohm is not None or rule.max_ohm is not None) and not any(
+                    v is not None and _in_range(rule, v) for _, v in fitted
+                ):
+                    # Its own key: accepting a missing resistor is not
+                    # accepting one of the wrong value.
+                    out.append(
+                        Finding(
+                            key=f"{ref}:{pin}:pull-value",
+                            detail=(
+                                f"{name} ({net}) needs a resistor of {_range(rule)} "
+                                f"to {other}, the net of pin {rule.to}, and has "
+                                f"{_fitted(fitted)}: {cite}"
                             ),
                         )
                     )
@@ -289,6 +394,34 @@ class SchDatasheet:
                     (rule.min_uf, ref, pin, rule, fact)
                 )
         return out
+
+    def _series(self, ref, pin, net, rule, circuit) -> str:
+        """What is wrong with the series resistor at this pin, as the rest
+        of a sentence, or "" when it is as the rule asks. A pin wired to
+        nothing has no path to put a resistor in, and passes."""
+        if circuit.floating(ref, pin):
+            return ""
+        others = [n for n in circuit.nodes[net] if n != (ref, pin)]
+        resistor = others[0][0] if len(others) == 1 else None
+        if resistor is None or resistor not in circuit.ohms:
+            there = ", ".join(f"{r}.{p}" for r, p in sorted(others)[:4])
+            more = f" and {len(others) - 4} more" if len(others) > 4 else ""
+            return (
+                f"needs a series resistor of {_range(rule)} as the only thing "
+                f"on the pin, and is wired to {there}{more}"
+            )
+        ohms = circuit.ohms[resistor]
+        if ohms is None:
+            return (
+                f"needs a series resistor of {_range(rule)}; could not read a "
+                f"resistance from {resistor}"
+            )
+        if not _in_range(rule, ohms):
+            return (
+                f"needs a series resistor of {_range(rule)}, and {resistor} is "
+                f"{_ohm(ohms)}"
+            )
+        return ""
 
     def _capacitors(self, wanted_caps, circuit) -> list[Finding]:
         """Each rule that asks for a capacitor between two nets needs one of

@@ -20,7 +20,7 @@ why = "OUT takes bypass capacitors of 1 uF to 10 uF: Table 6-1 p4, minimum recom
 
 [[require]]
 pins = ["2"]
-pull = { to = "3" }
+pull = { to = "3", min_ohm = 540, max_ohm = 10800 }
 why = "an external resistor from ISET to VSS sets the fast-charge current, 540 ohm to 10.8 kohm: Table 6-1 p4, R_ISET in section 7.3 p6"
 
 [[require]]
@@ -37,3 +37,8 @@ why = "the VSS terminal must be connected to ground at all times: Table 6-1 p5"
 pins = ["11"]
 tied = "3"
 why = "the thermal pad must be connected to the same potential as the VSS terminal and the main ground plane: Table 6-1 p5"
+
+[[require]]
+pins = ["6"]
+unconnected = true
+why = "NC: do not make a connection to this terminal (for internal use), and do not route through it: Table 6-1 p5"

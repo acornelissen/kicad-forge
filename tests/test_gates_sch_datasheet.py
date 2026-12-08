@@ -437,3 +437,202 @@ def test_a_fact_only_the_repo_has_is_no_conflict(tmp_path, monkeypatch):
 def test_every_shipped_part_fact_reads(tmp_path):
     for lcsc, fact in load_part_facts().items():
         assert fact.lcsc == lcsc and fact.source and fact.verified_on
+
+
+# --- a resistor's value, a series resistor, and a pin that must stay free
+
+
+def _with(rule: str) -> dict:
+    """A fact for U1 holding only this rule."""
+    head = REGULATOR.split("[[require]]")[0]
+    return {"C100001": head + "[[require]]\n" + rule}
+
+
+RANGED = _with(
+    'pins = ["EN"]\npull = { to = "GND", min_ohm = 590, max_ohm = 5900 }\n'
+    'why = "R_ISET 590 ohm to 5.9 kohm, p7"\n'
+)
+
+
+@pytest.mark.parametrize(
+    "value, passes",
+    [("590R", True), ("1k", True), ("5k9", True), ("5.9k 1%", True),
+     ("560R", False), ("6k8", False), ("10k", False)],
+)  # fmt: skip
+def test_a_pull_can_ask_for_a_value_in_a_range(tmp_path, value, passes):
+    """A charger's programming resistor must be in a range; a board with
+    10 k there passed, since a resistor was all the rule could ask for."""
+    nets, values = _circuit(en="EN", extra=[("R1", value, "EN", "GND")])
+    r = _run(tmp_path, nets, values, RANGED)
+    assert (r.status == "pass") is passes, [f.detail for f in r.findings]
+    if not passes:
+        (f,) = r.findings
+        assert f.key == "U1:3:pull-value"
+        assert "needs a resistor of 590 ohm to 5.9 kohm to GND" in f.detail
+        assert "and has R1 (" in f.detail and "p7" in f.detail
+
+
+def test_a_missing_pull_keeps_its_own_key_when_the_rule_has_a_range(tmp_path):
+    nets, values = _circuit(en="EN")
+    assert [f.key for f in _run(tmp_path, nets, values, RANGED).findings] == [
+        "U1:3:pull"
+    ]
+
+
+def test_one_resistor_in_range_among_several_is_enough(tmp_path):
+    extra = [("R1", "100k", "EN", "GND"), ("R2", "2k2", "EN", "GND")]
+    nets, values = _circuit(en="EN", extra=extra)
+    assert _run(tmp_path, nets, values, RANGED).status == "pass"
+
+
+def test_a_pull_whose_value_cannot_be_read_is_named(tmp_path):
+    nets, values = _circuit(en="EN", extra=[("R1", "DNP", "EN", "GND")])
+    (f,) = _run(tmp_path, nets, values, RANGED).findings
+    assert f.key == "U1:3:pull-value" and "R1 (value not read)" in f.detail
+
+
+def test_a_pull_can_have_one_limit_only(tmp_path):
+    fact = _with('pins = ["EN"]\npull = { to = "GND", max_ohm = 10000 }\nwhy = "p7"\n')
+    nets, values = _circuit(en="EN", extra=[("R1", "47k", "EN", "GND")])
+    (f,) = _run(tmp_path, nets, values, fact).findings
+    assert "needs a resistor of at most 10 kohm" in f.detail
+    nets, values = _circuit(en="EN", extra=[("R1", "1R", "EN", "GND")])
+    assert _run(tmp_path, nets, values, fact).status == "pass"
+
+
+SERIES = _with(
+    'pins = ["EN"]\nseries = { min_ohm = 27, max_ohm = 27 }\n'
+    'why = "27 ohm series resistors required for USB, p16"\n'
+)
+
+
+def _series_circuit(value, also=()):
+    """EN goes to R1 and nothing else, unless `also` adds a part to its
+    net; R1's far end is on its own net with a connector pin."""
+    nets, values = _circuit(en="EN_PIN")
+    values["R1"] = (value, "C25804")
+    nets = [n for n in nets if n.name != "EN_PIN"]
+    at_pin = [("U1", PINS["EN"]), ("R1", "1"), *also]
+    nets.append(_net("EN_PIN", *at_pin, names={("U1", PINS["EN"]): "EN"}))
+    nets.append(_net("EN_FAR", ("R1", "2"), ("J1", "3")))
+    for ref, _ in also:
+        values[ref] = ("TP", None)
+    return nets, values
+
+
+@pytest.mark.parametrize(
+    "value, passes", [("27R", True), ("27", True), ("27.1R", True), ("22R", False), ("33R", False)]
+)  # fmt: skip
+def test_a_series_resistor_must_have_the_value_asked(tmp_path, value, passes):
+    """The datasheet requires 27 ohm on each USB line. A board with 22 ohm
+    there passed every check."""
+    r = _run(tmp_path, *_series_circuit(value), SERIES)
+    assert (r.status == "pass") is passes, [f.detail for f in r.findings]
+    if not passes:
+        (f,) = r.findings
+        assert f.key == "U1:3:series"
+        assert (
+            f"needs a series resistor of 27 ohm, and R1 is {value[:2]} ohm" in f.detail
+        )
+
+
+def test_a_series_resistor_is_the_only_thing_on_its_pin(tmp_path):
+    r = _run(tmp_path, *_series_circuit("27R", also=[("TP1", "1")]), SERIES)
+    (f,) = r.findings
+    assert f.key == "U1:3:series"
+    assert "as the only thing on the pin, and is wired to R1.1, TP1.1" in f.detail
+
+
+def test_a_pin_wired_straight_to_something_has_no_series_resistor(tmp_path):
+    nets, values = _circuit(en="VIN")
+    (f,) = _run(tmp_path, nets, values, SERIES).findings
+    assert f.key == "U1:3:series" and "is wired to" in f.detail
+
+
+def test_a_pin_left_unconnected_needs_no_series_resistor(tmp_path):
+    """The rule is about the path from the pin. A pin that goes nowhere has
+    none: whether it may float is another rule's question."""
+    nets, values = _circuit(en="unconnected-(U1-EN-Pad3)")
+    assert _run(tmp_path, nets, values, SERIES).status == "pass"
+
+
+def test_a_series_resistor_whose_value_cannot_be_read_is_named(tmp_path):
+    (f,) = _run(tmp_path, *_series_circuit("DNP"), SERIES).findings
+    assert "could not read a resistance from R1" in f.detail
+
+
+FREE = _with('pins = ["EN"]\nunconnected = true\nwhy = "NC, internal use, p5"\n')
+
+
+def test_a_pin_that_must_stay_unconnected_and_is_wired_is_refused(tmp_path):
+    nets, values = _circuit(en="VIN")
+    (f,) = _run(tmp_path, nets, values, FREE).findings
+    assert f.key == "U1:3:unconnected"
+    assert "is on VIN with" in f.detail and "must be left unconnected" in f.detail
+    assert "p5" in f.detail
+
+
+@pytest.mark.parametrize("net", ["unconnected-(U1-EN-Pad3)", "EN_ALONE"])
+def test_a_pin_left_free_meets_it(tmp_path, net):
+    nets, values = _circuit(en=net)
+    assert _run(tmp_path, nets, values, FREE).status == "pass"
+
+
+def test_a_pin_the_symbol_leaves_out_is_unconnected(tmp_path):
+    """Many symbols do not draw their NC pins. That is the rule met, not a
+    pin the fact got wrong."""
+    fact = _with('pins = ["NC"]\nunconnected = true\nwhy = "p5"\n')
+    assert _run(tmp_path, *_circuit(), fact).status == "pass"
+
+
+@pytest.mark.parametrize(
+    "value, ohms",
+    [("27R", 27), ("27", 27), ("27Ω", 27), ("27 ohm", 27), ("4k7", 4700),
+     ("5.1k", 5100), ("10K 1%", 10000), ("1M", 1e6), ("2R2", 2.2),
+     ("10mR", 0.01), ("0R", 0), ("1,5k", 1500), ("10k/0603", 10000)],
+)  # fmt: skip
+def test_a_resistors_value_is_read_as_ohms(value, ohms):
+    from kforge.gates.sch_datasheet import resistance_ohm
+
+    assert resistance_ohm(value) == pytest.approx(ohms)
+
+
+@pytest.mark.parametrize("value", ["DNP", "", None, "100nF", "0.1uF", "3.3V", "R27"])
+def test_what_is_not_a_resistance_is_not_guessed(value):
+    from kforge.gates.sch_datasheet import resistance_ohm
+
+    assert resistance_ohm(value) is None
+
+
+@pytest.mark.parametrize(
+    ("rule", "message"),
+    [
+        ("series = { }", "series ="),
+        ("series = { ohm = 27 }", "unknown key"),
+        ("series = { min_ohm = 30, max_ohm = 27 }", "min_ohm is above max_ohm"),
+        ('series = { min_ohm = "27" }', "resistance in ohms"),
+        ('pull = { to = "GND", min_ohm = -1 }', "resistance in ohms"),
+        ('pull = { to = "GND", ohm = 5 }', "unknown key"),
+        ("unconnected = false", "unconnected = true"),
+    ],
+)
+def test_a_resistance_rule_that_cannot_be_read_one_way_is_refused(
+    tmp_path, rule, message
+):
+    text = _with(f'pins = ["EN"]\n{rule}\nwhy = "p1"\n')["C100001"]
+    with pytest.raises(ForgeError, match=message):
+        read_part_fact(_fact_file(tmp_path, text))
+
+
+def test_a_fact_with_the_new_rules_is_read(tmp_path):
+    text = (
+        RANGED["C100001"]
+        + "\n[[require]]\n"
+        + SERIES["C100001"].split("[[require]]\n")[1]
+        + "\n[[require]]\n"
+        + FREE["C100001"].split("[[require]]\n")[1]
+    )
+    fact = read_part_fact(_fact_file(tmp_path, text))
+    assert [r.kind for r in fact.rules] == ["pull", "series", "unconnected"]
+    assert (fact.rules[0].min_ohm, fact.rules[0].max_ohm) == (590.0, 5900.0)
+    assert (fact.rules[1].min_ohm, fact.rules[1].max_ohm) == (27.0, 27.0)

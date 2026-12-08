@@ -369,6 +369,7 @@ def _cmd_facts_show(args: argparse.Namespace) -> int:
             print(f"  [{marker}] {c.detail}")
     elif args.what == "parts":
         from kforge.facts.parts import load_part_facts
+        from kforge.gates.sch_datasheet import _range
 
         for lcsc, fact in sorted(load_part_facts(Path(args.repo)).items()):
             print(f"{lcsc:<12} {fact.mpn}  ({fact.source})")
@@ -384,9 +385,15 @@ def _cmd_facts_show(args: argparse.Namespace) -> int:
                     )
                     asks = f"a capacitor, at least {rule.min_uf:g} uF, to pin {rule.to}{by}"
                 elif rule.kind == "pull":
-                    asks = f"a resistor to pin {rule.to}"
+                    ranged = rule.min_ohm is not None or rule.max_ohm is not None
+                    value = f" of {_range(rule)}" if ranged else ""
+                    asks = f"a resistor{value} to pin {rule.to}"
+                elif rule.kind == "series":
+                    asks = f"a series resistor of {_range(rule)}, alone on the pin"
                 elif rule.kind == "tied":
                     asks = f"tied to pin {rule.to}"
+                elif rule.kind == "unconnected":
+                    asks = "left unconnected"
                 else:
                     asks = "connected"
                 print(f"  pin {pins}: {asks}")

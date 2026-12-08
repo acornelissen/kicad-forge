@@ -527,7 +527,10 @@ def _part_conflicts(overlay: Path) -> list[FactConflict]:
     from kforge.facts.parts import read_part_fact
 
     def asks(fact) -> tuple:
-        rules = {(r.pins, r.kind, r.to, r.min_uf, r.near) for r in fact.rules}
+        rules = {
+            (r.pins, r.kind, r.to, r.min_uf, r.near, r.min_ohm, r.max_ohm)
+            for r in fact.rules
+        }
         return rules, bool(fact.nothing_required)
 
     found: list[FactConflict] = []

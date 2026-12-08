@@ -84,3 +84,8 @@ why = "QSPI_IOVDD powers the RP2354's internal flash and must be 3.3 V (2.7 V to
 pins = ["61"]
 connected = true
 why = "GND, the single external ground connection, through the central exposed pad: datasheet Table 2 (1.2.2) p17, Table 1679 p1335"
+
+[[require]]
+pins = ["51", "52"]
+series = { min_ohm = 27, max_ohm = 27 }
+why = "USB_DM and USB_DP: a 27 ohm series termination resistor is required on each pin for USB operation: datasheet 1.2.2 Pin descriptions p16, Table 1679 p1334; placed close to the chip, hardware design guide 5.1 p15. The pins may instead be software-controlled GPIOs if USB is not required (p16): a board that uses them so accepts this finding with that reason"

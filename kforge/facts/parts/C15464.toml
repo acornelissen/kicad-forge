@@ -64,10 +64,10 @@ why = "TS, the thermistor input, connects to the pack's 10 kOhm NTC, or, where T
 
 [[require]]
 pins = ["16"]
-pull = { to = "8" }
+pull = { to = "8", min_ohm = 590, max_ohm = 5900 }
 why = "ISET: a 590 Ohm to 5.9 kOhm resistor from ISET to VSS programs the fast charge current, and charging is disabled if ISET is left unconnected: Pin Functions table p7, R_ISET in Recommended Operating Conditions p3"
 
 [[require]]
 pins = ["12"]
-pull = { to = "8" }
+pull = { to = "8", min_ohm = 1100, max_ohm = 8000 }
 why = "ILIM: a 1100 Ohm to 8 kOhm resistor from ILIM to VSS programs the input current limit, and leaving ILIM unconnected disables all charging: Pin Functions table p6, R_ILIM in Recommended Operating Conditions p3"
