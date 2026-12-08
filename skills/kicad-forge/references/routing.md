@@ -1,0 +1,69 @@
+# Routing
+
+`board route` and the commands that prepare for it and finish after it.
+Notes from real boards are in `notes-routing.md`: read them before the
+first route of a board.
+
+## Autorouting
+
+`kforge board route --pcb board.kicad_pcb [--passes 20]` exports a Specctra
+DSN, routes it with Freerouting 2.4 headless (Java 25: set KFORGE_JAVA, jar
+from KFORGE_FREEROUTING_JAR or ~/.cache/kforge/freerouting-2.4.1.jar), imports
+the session and refills the zones. It replaces all existing routing. Set
+net classes (track width, clearance) in the .kicad_pro first: the router
+takes widths from them. Review power loops and fine-pitch escapes by hand.
+
+`kforge board fixvias --pcb board.kicad_pcb [--plane-net GND]` sizes every via
+to the Default net class and moves any via in an SMD pad, or that DRC names in
+a spacing finding, to the nearest spot clear of other copper whose hole clears
+every SMD pad, re-joining its tracks. DRC decides which vias are wrong, never
+kforge's own single clearance (that moved 83 good vias once). A stuck via on a
+plane net is removed and re-stitched. Stitch also joins a stranded pad or track
+end straight to nearby same-net copper before placing a new via.
+
+`kforge board widen --pcb board.kicad_pcb --net VBAT --width 1.0` takes a
+routed power net's tracks as wide as they fit, up to the width asked: each
+track gets the widest 0.05 mm step that clears other nets, the edge and
+no-track areas, and the stretch into each pad stays no wider than the pad.
+KiCad's DRC has the last word (a track it flags steps down again), pours are
+refilled, and it exits non-zero on any finding or lost connection left.
+
+`kforge board clean --pcb board.kicad_pcb` deletes every via DRC reports as
+dangling, locked fanout vias included (KiCad's own cleanup skips locked ones).
+`kforge board route` also tells Freerouting `(control (via_at_smd off))`, which
+KiCad's export leaves unset, so it no longer drops vias inside SMD pads.
+
+`kforge board fanout --pcb board.kicad_pcb --ref U2 [--net VBUS] [--no-via]`
+does before routing what a person does for a tight part: a thin locked stub
+off each pad along its escape direction, ending in a via of its net class's
+size, from the project file beside the board. Freerouting keeps locked
+copper, `kforge board unroute` and `route --fresh` leave it.
+
+Stitch and fanout hold everything they add to KiCad's own DRC: a via or
+track a spacing finding lands on is taken out again and reported.
+
+The commands that write into the board they are given (`stitch`,
+`fanout`, `join`, `unroute`, `clean`, `fixvias`, `widen`, `labels`) each
+print what they changed and take `--dry-run`: the whole run, KiCad's DRC
+included, on a copy that is thrown away, so it reports what the real run
+would do and the board is not written. Use it before `unroute` or `clean`
+on a board with routing you would not want to redo. `unroute` prints what
+it removed and what it left: plain `unroute` keeps locked copper,
+`--all` takes it too, and `--net` takes that net's, locked or not.
+A `--net`, `--ref`, `--from` or `--to` the board does not have is
+refused before anything runs: net names are matched exactly, sheet path
+included (`/power/VBUS`, not `VBUS`).
+
+`kforge board stitch --pcb board.kicad_pcb --net GND --net 3V3` finishes what
+a router leaves: routers treat a plane net as connected by its plane and
+never drop the via. For every unconnected pad and track end KiCad's DRC
+names on those nets, it places a via as near as it fits (clear of other
+nets on every layer, the board edge and no-via rule areas) with a short
+track, then a via in every outer pour island that has none, and refills.
+It exits non-zero and names any target with no clear spot. DRC never names
+a pad that is connected but far from the plane, such as a converter's ground
+return reaching it through centimetres of pour: `--pad C13:2` gives such a
+pad its own via beside it, and every other pad with that number too, such as
+a U.FL's two ground pads (skipped if one is within `--have` mm), and
+`--in-pad U1:41` puts a via at the centre of every pad with that number, an
+exposed pad's thermal vias, on plugged and capped boards only.

@@ -55,6 +55,21 @@ circuit, redraw the outline, place the anchor parts. The `.kicad_pro` rules are 
 stricter than KiCad's default, for a 2-layer 1 oz board; after a change
 of stackup or house, `kforge board rules` raises them to the new floor.
 
+## Where each stage is explained
+
+This file is the core: what kforge is, how a gate run reads, and how to
+accept a finding. The work of each stage is in a reference beside it.
+**Read the reference before you start that stage**, and the field notes
+for it, which hold what real boards taught:
+
+| When you are about to | Read | And the notes in |
+| --- | --- | --- |
+| write a brief, choose parts, write part facts, the golden netlist or the circuit | `references/idea-to-schematic.md` | `references/notes-parts.md`, `references/notes-kicad.md` |
+| draw the schematic, or edit one | `references/schematic.md` | `references/notes-kicad.md` |
+| build the board, set its rules, place parts | `references/board.md` | `references/notes-kicad.md` |
+| route | `references/routing.md` | `references/notes-routing.md` |
+| measure a rotation, check stock, write the fab package, compare two revisions | `references/fab.md` | `references/notes-fab.md` |
+
 ## From an idea to a schematic
 
 Read `references/idea-to-schematic.md` before the first part is chosen.
@@ -85,7 +100,8 @@ kforge, and do not work around it:
 
 - **SKiDL** holds the circuit. Change the circuit in its Python source
   and re-render; never hand-edit a generated sheet or write a netlist by
-  hand. See "SKiDL circuits" in the field notes before writing any.
+  hand. See "SKiDL circuits" in `references/notes-kicad.md` before
+  writing any.
 - **KiCad** owns the files. `kicad-cli` runs ERC, DRC and every export;
   KiCad's Python (`pcbnew`) makes every board edit. kforge calls both.
 - **Freerouting** routes. `kforge board route` runs it headless; kforge's
@@ -159,259 +175,47 @@ later is a new finding), `PCB-PLANE=In2.Cu:stray:SWCLK` is that net on
 that plane, `PCB-VIAPAD=ring:U3:14` is that pad. Copy the key from the
 finding's own line, in square brackets.
 
-## Facts
+## Every command
 
-Measured properties of PARTS (rotations, land patterns) live in kforge's
-facts store with provenance. Volatile numbers (stock, price) are never
-stored - SRC-LIVE re-fetches at gate time.
+One line each; the reference named has the detail. `kforge <command>
+--help` lists the options, and every option has help text.
 
-- Look up: `kforge facts show rotations`
-- Measure a rotation: `kforge facts verify-rotation U3`. Add `--record`
-  to write what it measured as the part's fact: angle, origin, footprint
-  and where each pad sits. Nothing is pasted.
-- A rotation holds on the footprint it was measured on and no other. A
-  part moved to another footprint is measured again; a fact for the old
-  one fails FAB-ROT, and so does one for a footprint of the same name
-  whose pads sit elsewhere. KiCad's own chip footprints (`Resistor_SMD`,
-  `Capacitor_SMD`, `Inductor_SMD`) need no fact; a project footprint with
-  the same name does.
-- Rotations key on LCSC number, never package name: two SOT-23-6 parts
-  measure ninety degrees apart (C205990 = 270, C58756 = 180).
+| Command | What it does | Detail in |
+| --- | --- | --- |
+| `kforge next` | where each board is and what comes next | above |
+| `kforge new` | write a starter board repo | above |
+| `kforge doctor` | which tools are installed and what a missing one blocks | above |
+| `kforge gate` | run a stage's gates; `--list`, `--json`, `--accept` | above |
+| `kforge harness sync` | rewrite the generated block of the repo's CLAUDE.md and mise tasks | below |
+| `kforge decisions lint` | check the decision log's numbering and open questions | `idea-to-schematic.md` |
+| `kforge source search` | live stock, price and Basic or Extended at JLCPCB | `fab.md` |
+| `kforge facts show` | list rotations, lands, parts or fab-house limits | `fab.md` |
+| `kforge facts verify-rotation` | measure a part's placement rotation; `--record` writes it | `fab.md` |
+| `kforge facts coverage` | which of a board's parts have a measured rotation | `fab.md` |
+| `kforge facts add-rotation`, `add-land`, `generate-land` | record a rotation or a land pattern | `fab.md` |
+| `kforge lib pins`, `lib footprint`, `lib courtyard` | build the repo's own symbols and footprints | `idea-to-schematic.md`, `notes-parts.md` |
+| `kforge sch render` | run the SKiDL circuit and draw the schematic | `schematic.md` |
+| `kforge board sync` | build or update the board from the schematic | `board.md` |
+| `kforge board stackup` | set finish, copper weight and dielectrics | `board.md` |
+| `kforge board rules` | raise design rules to the fab house's floor | `board.md` |
+| `kforge board place` | pack two-pad parts beside the pins they serve | `board.md` |
+| `kforge board route` | autoroute with Freerouting | `routing.md` |
+| `kforge board fanout`, `stitch`, `join`, `fixvias`, `widen`, `clean`, `unroute` | prepare for the router and finish after it; each takes `--dry-run` | `routing.md` |
+| `kforge board labels` | place reference labels clear of pads and the edge | `notes-fab.md` |
+| `kforge board step` | write the fitted board as STEP | `notes-fab.md` |
+| `kforge board fab` | write the fab house's package | `fab.md` |
+| `kforge board diff`, `kforge bom diff` | what changed between two revisions | `fab.md` |
+| `kforge bom html` | one page with the BOM beside the board | `fab.md` |
+| `kforge ampacity check` | the current a net's real copper carries from its source | `fab.md` |
 
-## Sourcing
+## After upgrading kforge
 
-`kforge source search "4.7uF 50V X7R 1206"` or `kforge source search C132170 --json`.
-Is it in JLCPCB's catalogue, how many on the shelf, Basic or Extended.
-Print with the date; re-run before ordering.
-
-## Schematic text editing
-
-Allowed, and validated by SCH-SUBUNIT. The one rule: parent is
-`(symbol "Lib:Name")`, sub-units are `(symbol "Name_0_1")` with no
-library prefix. Prefixed sub-units fail to load with no diagnostic; a
-bare parent loads with silent pin loss - and ERC still passes. ERC
-passing does not prove connectivity: SCH-NETCHECK asserts the netlist.
-
-## Drawing the schematic from the circuit
-
-`kforge sch render --circuit circuits/board.py --out sch/ [--sym-lib
-NAME=PATH] [--build build/]` runs a SKiDL circuit and draws what it
-describes. The script runs with kforge's own Python (install
-`kicad-forge[skidl]`) in a new empty folder, so SKiDL's log files never
-land in the repo, and `KICAD10_SYMBOL_DIR` is set for it when nothing
-else has. End the script with a plain `generate_netlist()`: it leaves
-`<script>.net` in that folder, and the one netlist there is what gets
-drawn. A file name of your own puts the netlist where kforge cannot see
-it, and the render refuses. A script that exits non-zero (an open-pin
-check, say) stops the render. `--build` keeps the netlist and SKiDL's
-log; without it neither is kept. Have a netlist already? Use
-`--netlist board.net` in place of `--circuit`.
-
-Either way it draws .kicad_sch files: one sheet per sheet
-path, each pin on a short stub ending in a label, unused pins flagged
-no-connect. It then exports the drawing's netlist with kicad-cli and
-refuses unless connectivity and net names match the input. The output is
-generated: change the circuit and re-render; kforge will not overwrite a
-sheet it did not draw. A sheet you rename or drop in the circuit is
-cleaned up: render deletes the sheets an earlier render of the same
-netlist drew and this one does not, and names each. It never deletes a
-hand-drawn sheet, or one drawn from a different netlist. A `power:PWR_FLAG` part is drawn as a flag and left
-out of the round trip; any other power symbol is refused.
-
-## Building a board from the schematic
-
-`kforge board sync --sch root.kicad_sch --pcb board.kicad_pcb [--outline
-board.dxf --layer OUTLINE=Edge.Cuts --layer KEEPOUT=User.1 ...] [--place
-place.toml] [--copper-layers 4 --thickness 0.8]` is the headless "Update
-PCB from Schematic": it adds, replaces and removes footprints, sets every
-pad's net (KiCad's unconnected-(...) nets included, so its parity check is
-clean), and copies each part's fields. With `--sch` it also links each
-footprint to its schematic symbol, as KiCad's own update does, so
-cross-probing works and Update PCB from Schematic in KiCad matches the
-parts it finds. A netlist passed with `--netlist` links them only if
-KiCad wrote it: SKiDL's cannot say which drawn symbol a part is, and a
-footprint keeps the link it has. Parts keep their positions unless
-the placement file names them. A footprint locked in KiCad is never moved:
-a placement that would move one stops the sync before anything is written
-(unlock it, or take it out of the file), a replaced footprint keeps its
-lock, and `board place` packs around a locked part as an anchor. The DXF (LINE, ARC and CIRCLE only, in millimetres;
-one that declares inches is scaled, any other unit or a tilted entity is
-refused) is redrawn onto the mapped layers each run, and placements are written in the
-DXF's own frame, mm with y up: `[place.U1] x = 12.0, y = 8.5, rot = 90,
-side = "F"`. That frame is stored as the board's aux origin. Stackup
-options apply only when the board is created. `--refresh` reloads every
-footprint from its library in place; use it after a library fix instead of
-deleting the board, which would lose what only the board holds (its
-stackup, which pcbnew's Python API cannot set). This is the only board
-mutation kforge performs, through `kforge/board/_swig39.py` under KiCad's
-bundled Python.
-
-`kforge board sync` also pours planes and blocks copper: `--zone GND=In1.Cu`
-fills a net over the whole outline on one layer (or several: `GND=F.Cu,B.Cu`), and `--keepout DXF_LAYER`
-makes that layer's extent a no-copper rule area on every copper layer. Both
-are named `kforge:...` and replaced on each sync. `--power-layer In1.Cu` types
-a plane layer as power, which the Specctra export marks `(type power)`: without
-it Freerouting routes signals across the planes and cuts them into islands.
-
-`kforge board rules --pcb board.kicad_pcb [--fab HOUSE] [--dry-run]` raises
-every design rule in the board's `.kicad_pro` that is under the fab
-house's floor up to it, for the board's own layer count and copper
-weight, and never loosens one: a stricter minimum someone chose stays.
-KiCad's own defaults leave `min_clearance` and `min_connection` at zero,
-which switches those checks off, so a board made outside `kforge new`
-needs this before its DRC means anything. Run it after `board stackup`
-(the floors depend on the copper weight) and again when the stackup or
-the house changes; PCB-ARMED and FAB-DFM name it when a rule is unset or
-under the floor. Then run the layout gate: stricter rules can find
-violations the old ones let through.
-
-## Placing the main parts
-
-kforge packs the two-pad parts (next section). The parts they are packed
-around are placed by you and the person, in `place.toml`, in this order:
-
-1. **What the mechanics fix.** Connectors, switches, LEDs, mounting holes
-   and anything a case or a mating board locates go where the drawing
-   puts them, before anything else. Take the positions from the
-   mechanical source, not by eye, and ask for it if there is none.
-2. **One group for each block.** Each schematic sheet or SKiDL module is
-   a group: its IC, then the crystal, inductor or connector the IC's
-   datasheet wants close. Put a group beside the block it talks to, and
-   lay the power tree out in the order the current flows, so no rail
-   doubles back across the board.
-3. **Turn each IC for its routes.** The pins of a bus should face the
-   part the bus goes to. A switching converter's inductor, input and
-   output capacitors make its hot loop: keep that loop on one side with
-   room for all three at the pins, before any other part takes the space.
-4. **Leave room at every pin that needs a capacitor.** `kforge facts
-   show parts` lists what each part's fact asks for, pin by pin. Each
-   capacitor needs a spot within 3 mm of its pin; aim the packer at the
-   pin with `board place --pin C9=U4:9`.
-
-Then sync, pack the passives, and run `kforge gate --stage layout`
-**before routing**. Read these and ignore the unrouted nets for now:
-
-- **PCB-PLACE**: each capacitor a part fact asks for stands within 3 mm
-  of the pin it serves, measured between the two pads' copper, edge to
-  edge. Every request needs a capacitor of its own in reach, so four
-  supply pins that each ask for 100 nF need four capacitors, each by its
-  pin. A capacitor on the back under its pin counts. The finding names
-  the nearest capacitor and how far off it is; its key ends in that
-  distance in whole mm (`U4:8:cap@4mm`), so an accept for 4 mm does not
-  cover the same pin at 15. `[board] cap_distance_mm` in `kforge.toml`
-  sets another reach for a board. Move the capacitor; accept only with
-  the reason it cannot be nearer.
-- **PCB-DRC** for `courtyards_overlap` and parts in a keep-out,
-  **PCB-OUTLINE** for anything off the board, **FAB-PANEL** for parts in
-  the edge band.
-
-Moving a part after routing costs its routes (`board unroute --net`), so
-settle these first. kforge has no automatic placer for main parts.
-
-## Packing passives
-
-Place the anchors (ICs, connectors, crystals, anything with a reason to be
-where it is) by hand in `place.toml` and sync, then
-`kforge board place --pcb board.kicad_pcb --anchors place.toml --out
-pack.toml [--side B] [--pin C9=U4:9 ...] [--first ANT ...]` packs every
-other two-pad part at the legal spot and quarter-turn nearest the anchor
-pins on its nets, and `kforge board sync ... --place place.toml --place
-pack.toml` puts them there. Most constrained parts go first (a divider on
-a lone FB pin before a rail's bulk caps); `--pin` aims a decoupling cap at
-the one pin it serves on a rail with many; `--first` packs a chain such as
-an RF match before anything takes its ground. Legal means inside the
-outline by `--edge`, clear of courtyards and pads by `--gap`, and out of
-footprint rule areas on that side (`sync --parts-keepout`); vias count
-only on a side they reach. A keep-out that only steers the packer, such as
-an LED field its parts must stay out of, goes in as `--keepout
-outline.dxf:LAYER`: a rule area there would be a DRC rule too, and flag
-every part already inside it. It knows no height zones: a tall part under a
-cover is still yours to keep out with a rule area.
-
-## Autorouting
-
-`kforge board route --pcb board.kicad_pcb [--passes 20]` exports a Specctra
-DSN, routes it with Freerouting 2.4 headless (Java 25: set KFORGE_JAVA, jar
-from KFORGE_FREEROUTING_JAR or ~/.cache/kforge/freerouting-2.4.1.jar), imports
-the session and refills the zones. It replaces all existing routing. Set
-net classes (track width, clearance) in the .kicad_pro first: the router
-takes widths from them. Review power loops and fine-pitch escapes by hand.
-
-`kforge board fixvias --pcb board.kicad_pcb [--plane-net GND]` sizes every via
-to the Default net class and moves any via in an SMD pad, or that DRC names in
-a spacing finding, to the nearest spot clear of other copper whose hole clears
-every SMD pad, re-joining its tracks. DRC decides which vias are wrong, never
-kforge's own single clearance (that moved 83 good vias once). A stuck via on a
-plane net is removed and re-stitched. Stitch also joins a stranded pad or track
-end straight to nearby same-net copper before placing a new via.
-
-`kforge board widen --pcb board.kicad_pcb --net VBAT --width 1.0` takes a
-routed power net's tracks as wide as they fit, up to the width asked: each
-track gets the widest 0.05 mm step that clears other nets, the edge and
-no-track areas, and the stretch into each pad stays no wider than the pad.
-KiCad's DRC has the last word (a track it flags steps down again), pours are
-refilled, and it exits non-zero on any finding or lost connection left.
-
-`kforge board clean --pcb board.kicad_pcb` deletes every via DRC reports as
-dangling, locked fanout vias included (KiCad's own cleanup skips locked ones).
-`kforge board route` also tells Freerouting `(control (via_at_smd off))`, which
-KiCad's export leaves unset, so it no longer drops vias inside SMD pads.
-
-`kforge board fanout --pcb board.kicad_pcb --ref U2 [--net VBUS] [--no-via]`
-does before routing what a person does for a tight part: a thin locked stub
-off each pad along its escape direction, ending in a via of its net class's
-size, from the project file beside the board. Freerouting keeps locked
-copper, `kforge board unroute` and `route --fresh` leave it.
-
-Stitch and fanout hold everything they add to KiCad's own DRC: a via or
-track a spacing finding lands on is taken out again and reported.
-
-The commands that write into the board they are given (`stitch`,
-`fanout`, `join`, `unroute`, `clean`, `fixvias`, `widen`, `labels`) each
-print what they changed and take `--dry-run`: the whole run, KiCad's DRC
-included, on a copy that is thrown away, so it reports what the real run
-would do and the board is not written. Use it before `unroute` or `clean`
-on a board with routing you would not want to redo. `unroute` prints what
-it removed and what it left: plain `unroute` keeps locked copper,
-`--all` takes it too, and `--net` takes that net's, locked or not.
-A `--net`, `--ref`, `--from` or `--to` the board does not have is
-refused before anything runs: net names are matched exactly, sheet path
-included (`/power/VBUS`, not `VBUS`).
-
-`kforge board stitch --pcb board.kicad_pcb --net GND --net 3V3` finishes what
-a router leaves: routers treat a plane net as connected by its plane and
-never drop the via. For every unconnected pad and track end KiCad's DRC
-names on those nets, it places a via as near as it fits (clear of other
-nets on every layer, the board edge and no-via rule areas) with a short
-track, then a via in every outer pour island that has none, and refills.
-It exits non-zero and names any target with no clear spot. DRC never names
-a pad that is connected but far from the plane, such as a converter's ground
-return reaching it through centimetres of pour: `--pad C13:2` gives such a
-pad its own via beside it, and every other pad with that number too, such as
-a U.FL's two ground pads (skipped if one is within `--have` mm), and
-`--in-pad U1:41` puts a via at the centre of every pad with that number, an
-exposed pad's thermal vias, on plugged and capped boards only.
-
-## Fab package
-
-`kforge board fab --pcb board.kicad_pcb --out fab/ [--fab pcbway]` writes
-gerbers.zip, bom.csv and cpl.csv for the house kforge.toml's `fab` names
-(JLCPCB when none). JLCPCB's CPL adds measured rotation facts, on both
-sides: a bottom part's angle is 180 minus KiCad's plus the correction, as
-kicad-jlcpcb-tools writes it, and its EasyEDA origin goes through the
-reflection (checked to the micron against KiCad's own pads). No JLCPCB order
-has confirmed the bottom angle yet, so check bottom parts in its assembly
-preview. PCBWay's covers both sides at KiCad's own angle, exactly
-as `kicad-cli pcb export pos` writes it, and its BOM is one line per MPN.
-NextPCB's (`fab = "nextpcb"`) has the same BOM under NextPCB's column names,
-also as bom.xlsx and cpl.xlsx; a part with no Manufacturer field takes its
-maker from LCSC when LCSC's part number for its code is its MPN, and any
-still unknown is printed. Its CPL is as NextPCB's own KiCad plugin writes
-it: KiCad's angle on top, 180 minus it on the bottom; NextPCB calls the rotation reference only and checks
-it; Diptynch Rev A's NextPCB assembly confirmed it, with no part placed
-rotated or offset (2026-11-03). FAB-ROT is NA for both. A board with laser microvias, blind or buried vias
-is held to the house's `[hdi]` process by FAB-DFM automatically, and fails
-at a house that declares none.
+`kforge harness sync` rewrites the block kforge keeps in the repo's
+`CLAUDE.md` and its `kforge:*` tasks in `mise.toml`, between their
+markers, and leaves everything outside them alone. HARNESS-SYNC fails
+the fab gate while the block is from another version than the kforge
+that is running. Run it after every upgrade, then run the gates: a new
+version can refuse what the last one passed.
 
 ## Hard rules (the plugin's hook enforces these)
 
@@ -419,26 +223,22 @@ at a house that declares none.
 - Never `kicad-cli pcb export gerbers` without `--layers`.
 - Never change a Value without LCSC/MPN in the same edit.
 
-## References
-
-- `references/idea-to-schematic.md`: the stages before the board, each
-  with its check.
-- `references/field-notes.md`: see below.
-
 ## Field notes
 
-Hard-won lessons kforge doesn't enforce yet: datasheet hosts, untrustworthy
-EasyEDA footprints, bottom-side reflection, rules living in `.kicad_pro`,
-headless KiCad 10 editing, fab output and routing. Read `references/field-notes.md` before
-sourcing parts, trusting a footprint, deriving rotations, editing, routing or
-plotting.
+Hard-won lessons kforge does not enforce yet: datasheet hosts,
+untrustworthy EasyEDA footprints, bottom-side reflection, rules living in
+`.kicad_pro`, headless KiCad 10 editing, routing and fab output. They are
+kept by topic in `references/notes-parts.md`, `notes-kicad.md`,
+`notes-routing.md` and `notes-fab.md`; `references/field-notes.md` says
+which to read when. Read the one for the stage before you start it.
 
 ## Improving kforge
 
 Every hardware session should leave kforge a little better.
 
-- **New gotcha?** Add it to `references/field-notes.md`: the symptom, the
-  cause, the fix, and a concrete measured example.
+- **New gotcha?** Add it to the notes file for its topic
+  (`references/notes-*.md`): the symptom, the cause, the fix, and a
+  concrete measured example.
 - **A mistake a check could catch?** Open an issue on the kicad-forge repo
   proposing a gate or command. A gate beats a note.
 - **A note now enforced?** Shorten it to a pointer at the gate.

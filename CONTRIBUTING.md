@@ -110,10 +110,16 @@ Volatile data (stock, price, lead time) is never stored as a fact.
 
 ## Field notes
 
-`skills/kicad-forge/references/field-notes.md` records gotchas that no
-check enforces yet. Each note gives the symptom, the cause, the fix, a
-concrete measured example and the date. When a check comes to cover a
+The `notes-*.md` files in `skills/kicad-forge/references/` record
+gotchas that no check enforces yet, by topic; `field-notes.md` beside
+them says which file holds what. Each note gives the symptom, the cause,
+the fix, a concrete measured example and the date. When a check comes to cover a
 note, shorten the note to a pointer at the check.
+
+A new command, or a renamed option, goes into the skill in the same
+change: `tests/test_docs_commands.py` checks every `kforge` command the
+docs show against the real parser, and that the skill names every
+command.
 
 ## Issues
 

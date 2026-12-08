@@ -1,0 +1,97 @@
+# Fab package, facts, sourcing and reports
+
+The package a fab house is sent, the measured facts it depends on, live
+stock, and the reports that compare or show a board. Notes from real
+orders are in `notes-fab.md`: read them before plotting or ordering.
+
+## Fab package
+
+`kforge board fab --pcb board.kicad_pcb --out fab/ [--fab pcbway]` writes
+gerbers.zip, bom.csv and cpl.csv for the house kforge.toml's `fab` names
+(JLCPCB when none). JLCPCB's CPL adds measured rotation facts, on both
+sides: a bottom part's angle is 180 minus KiCad's plus the correction, as
+kicad-jlcpcb-tools writes it, and its EasyEDA origin goes through the
+reflection (checked to the micron against KiCad's own pads). No JLCPCB order
+has confirmed the bottom angle yet, so check bottom parts in its assembly
+preview. PCBWay's covers both sides at KiCad's own angle, exactly
+as `kicad-cli pcb export pos` writes it, and its BOM is one line per MPN.
+NextPCB's (`fab = "nextpcb"`) has the same BOM under NextPCB's column names,
+also as bom.xlsx and cpl.xlsx; a part with no Manufacturer field takes its
+maker from LCSC when LCSC's part number for its code is its MPN, and any
+still unknown is printed. Its CPL is as NextPCB's own KiCad plugin writes
+it: KiCad's angle on top, 180 minus it on the bottom; NextPCB calls the rotation reference only and checks
+it; Diptynch Rev A's NextPCB assembly confirmed it, with no part placed
+rotated or offset (2026-11-03). FAB-ROT is NA for both. A board with laser microvias, blind or buried vias
+is held to the house's `[hdi]` process by FAB-DFM automatically, and fails
+at a house that declares none.
+
+## Facts
+
+Measured properties of PARTS (rotations, land patterns) live in kforge's
+facts store with provenance. Volatile numbers (stock, price) are never
+stored - SRC-LIVE re-fetches at gate time.
+
+- Look up: `kforge facts show rotations`
+- Measure a rotation: `kforge facts verify-rotation U3`. Add `--record`
+  to write what it measured as the part's fact: angle, origin, footprint
+  and where each pad sits. Nothing is pasted.
+- A rotation holds on the footprint it was measured on and no other. A
+  part moved to another footprint is measured again; a fact for the old
+  one fails FAB-ROT, and so does one for a footprint of the same name
+  whose pads sit elsewhere. KiCad's own chip footprints (`Resistor_SMD`,
+  `Capacitor_SMD`, `Inductor_SMD`) need no fact; a project footprint with
+  the same name does.
+- Rotations key on LCSC number, never package name: two SOT-23-6 parts
+  measure ninety degrees apart (C205990 = 270, C58756 = 180).
+- Which parts still need one: `kforge facts coverage --pcb board.kicad_pcb`
+  prints how many of the board's placed parts have a measured rotation
+  and names the rest.
+- A rotation measured some other way (a fab's own assembly preview, a
+  first article) goes in with `kforge facts add-rotation C25804
+  --rotation 90 --measured-by "who and how" --residual 0.02 --footprint
+  LIB:NAME`. Prefer `verify-rotation --record`, which measures and writes
+  in one step.
+- A land pattern read from a datasheet drawing: `kforge facts add-land
+  MPN --footprint LIB:NAME --pad X,Y,SX,SY ... --source "datasheet, page"`,
+  one `--pad` for each pad. For a two-pad chip part, `kforge facts
+  generate-land` derives the pads from the datasheet's dimensions and
+  writes them only if its own check passes. FAB-LAND holds the board's
+  footprint to the fact.
+- What each part's datasheet asks for around it: `kforge facts show
+  parts`. `kforge facts show lands` and `kforge facts show fab` list the
+  land patterns and each fab house's limits.
+- Facts written from a board repo go to its own `kforge.facts/`, which
+  overlays what kforge ships.
+
+## Sourcing
+
+`kforge source search "4.7uF 50V X7R 1206"` or `kforge source search C132170 --json`.
+Is it in JLCPCB's catalogue, how many on the shelf, Basic or Extended.
+Print with the date; re-run before ordering.
+
+## Reports and comparing revisions
+
+These read boards and write nothing into them.
+
+- `kforge bom diff old.kicad_pcb new.kicad_pcb` lists the parts added,
+  removed and changed between two revisions of a board, or says there
+  are none. Use it before re-ordering a board that "only had a small
+  change".
+- `kforge bom html [board.kicad_pcb] [--out bom.html]` writes one
+  self-contained page: the BOM table beside front and back views of the
+  board, linked, so pointing at a line shows where its parts sit. It
+  needs no network and opens from a file. It is for the person
+  assembling or checking a board by hand.
+- `kforge board diff old.kicad_pcb new.kicad_pcb [--layers F.Cu,B.Cu]
+  [--out board-diff]` plots both revisions and writes a picture for each
+  layer with what changed, and prints the changed area of each in mm2.
+  A layer at 0.00 mm2 did not change. Use it to show the person what a
+  routing or placement step did.
+- `kforge ampacity check --net VBUS --source J1 --steady 2 --fault 4`
+  measures the copper a net really has around its source connector:
+  it sweeps circles out from the source, finds the narrowest total
+  cross-section on the way, and prints the current that carries at the
+  temperature rise (`--dt`, kelvin) with the margin over the steady and
+  fault currents given. KiCad's own width check is pairwise and cannot
+  add up several paths in parallel. Read "ampacity" in
+  `notes-routing.md` before trusting a low figure.

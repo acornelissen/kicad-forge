@@ -1,0 +1,115 @@
+# The board: building, rules and placement
+
+From a schematic to a placed board: `board sync`, `board stackup`,
+`board rules`, placing the main parts, and `board place` for the rest.
+Run `kforge gate --stage layout` when the parts are down, before routing.
+
+## Building a board from the schematic
+
+`kforge board sync --sch root.kicad_sch --pcb board.kicad_pcb [--outline
+board.dxf --layer OUTLINE=Edge.Cuts --layer KEEPOUT=User.1 ...] [--place
+place.toml] [--copper-layers 4 --thickness 0.8]` is the headless "Update
+PCB from Schematic": it adds, replaces and removes footprints, sets every
+pad's net (KiCad's unconnected-(...) nets included, so its parity check is
+clean), and copies each part's fields. With `--sch` it also links each
+footprint to its schematic symbol, as KiCad's own update does, so
+cross-probing works and Update PCB from Schematic in KiCad matches the
+parts it finds. A netlist passed with `--netlist` links them only if
+KiCad wrote it: SKiDL's cannot say which drawn symbol a part is, and a
+footprint keeps the link it has. Parts keep their positions unless
+the placement file names them. A footprint locked in KiCad is never moved:
+a placement that would move one stops the sync before anything is written
+(unlock it, or take it out of the file), a replaced footprint keeps its
+lock, and `board place` packs around a locked part as an anchor. The DXF (LINE, ARC and CIRCLE only, in millimetres;
+one that declares inches is scaled, any other unit or a tilted entity is
+refused) is redrawn onto the mapped layers each run, and placements are written in the
+DXF's own frame, mm with y up: `[place.U1] x = 12.0, y = 8.5, rot = 90,
+side = "F"`. That frame is stored as the board's aux origin. Stackup
+options apply only when the board is created. `--refresh` reloads every
+footprint from its library in place; use it after a library fix instead of
+deleting the board, which would lose what only the board holds (its
+stackup, which pcbnew's Python API cannot set). This is the only board
+mutation kforge performs, through `kforge/board/_swig39.py` under KiCad's
+bundled Python.
+
+`kforge board sync` also pours planes and blocks copper: `--zone GND=In1.Cu`
+fills a net over the whole outline on one layer (or several: `GND=F.Cu,B.Cu`), and `--keepout DXF_LAYER`
+makes that layer's extent a no-copper rule area on every copper layer. Both
+are named `kforge:...` and replaced on each sync. `--power-layer In1.Cu` types
+a plane layer as power, which the Specctra export marks `(type power)`: without
+it Freerouting routes signals across the planes and cuts them into islands.
+
+`kforge board rules --pcb board.kicad_pcb [--fab HOUSE] [--dry-run]` raises
+every design rule in the board's `.kicad_pro` that is under the fab
+house's floor up to it, for the board's own layer count and copper
+weight, and never loosens one: a stricter minimum someone chose stays.
+KiCad's own defaults leave `min_clearance` and `min_connection` at zero,
+which switches those checks off, so a board made outside `kforge new`
+needs this before its DRC means anything. Run it after `board stackup`
+(the floors depend on the copper weight) and again when the stackup or
+the house changes; PCB-ARMED and FAB-DFM name it when a rule is unset or
+under the floor. Then run the layout gate: stricter rules can find
+violations the old ones let through.
+
+## Placing the main parts
+
+kforge packs the two-pad parts (next section). The parts they are packed
+around are placed by you and the person, in `place.toml`, in this order:
+
+1. **What the mechanics fix.** Connectors, switches, LEDs, mounting holes
+   and anything a case or a mating board locates go where the drawing
+   puts them, before anything else. Take the positions from the
+   mechanical source, not by eye, and ask for it if there is none.
+2. **One group for each block.** Each schematic sheet or SKiDL module is
+   a group: its IC, then the crystal, inductor or connector the IC's
+   datasheet wants close. Put a group beside the block it talks to, and
+   lay the power tree out in the order the current flows, so no rail
+   doubles back across the board.
+3. **Turn each IC for its routes.** The pins of a bus should face the
+   part the bus goes to. A switching converter's inductor, input and
+   output capacitors make its hot loop: keep that loop on one side with
+   room for all three at the pins, before any other part takes the space.
+4. **Leave room at every pin that needs a capacitor.** `kforge facts
+   show parts` lists what each part's fact asks for, pin by pin. Each
+   capacitor needs a spot within 3 mm of its pin; aim the packer at the
+   pin with `board place --pin C9=U4:9`.
+
+Then sync, pack the passives, and run `kforge gate --stage layout`
+**before routing**. Read these and ignore the unrouted nets for now:
+
+- **PCB-PLACE**: each capacitor a part fact asks for stands within 3 mm
+  of the pin it serves, measured between the two pads' copper, edge to
+  edge. Every request needs a capacitor of its own in reach, so four
+  supply pins that each ask for 100 nF need four capacitors, each by its
+  pin. A capacitor on the back under its pin counts. The finding names
+  the nearest capacitor and how far off it is; its key ends in that
+  distance in whole mm (`U4:8:cap@4mm`), so an accept for 4 mm does not
+  cover the same pin at 15. `[board] cap_distance_mm` in `kforge.toml`
+  sets another reach for a board. Move the capacitor; accept only with
+  the reason it cannot be nearer.
+- **PCB-DRC** for `courtyards_overlap` and parts in a keep-out,
+  **PCB-OUTLINE** for anything off the board, **FAB-PANEL** for parts in
+  the edge band.
+
+Moving a part after routing costs its routes (`board unroute --net`), so
+settle these first. kforge has no automatic placer for main parts.
+
+## Packing passives
+
+Place the anchors (ICs, connectors, crystals, anything with a reason to be
+where it is) by hand in `place.toml` and sync, then
+`kforge board place --pcb board.kicad_pcb --anchors place.toml --out
+pack.toml [--side B] [--pin C9=U4:9 ...] [--first ANT ...]` packs every
+other two-pad part at the legal spot and quarter-turn nearest the anchor
+pins on its nets, and `kforge board sync ... --place place.toml --place
+pack.toml` puts them there. Most constrained parts go first (a divider on
+a lone FB pin before a rail's bulk caps); `--pin` aims a decoupling cap at
+the one pin it serves on a rail with many; `--first` packs a chain such as
+an RF match before anything takes its ground. Legal means inside the
+outline by `--edge`, clear of courtyards and pads by `--gap`, and out of
+footprint rule areas on that side (`sync --parts-keepout`); vias count
+only on a side they reach. A keep-out that only steers the packer, such as
+an LED field its parts must stay out of, goes in as `--keepout
+outline.dxf:LAYER`: a rule area there would be a DRC rule too, and flag
+every part already inside it. It knows no height zones: a tall part under a
+cover is still yours to keep out with a rule area.

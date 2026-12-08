@@ -56,7 +56,7 @@ For each block, choose the part, then record it in `decisions.md` with
 its reason.
 
 - **Read the datasheet, the real one.** Download it into `datasheets/`
-  named by LCSC number. "Datasheets" in the field notes says which hosts
+  named by LCSC number. "Datasheets" in `notes-parts.md` says which hosts
   work and which lie. If it cannot be fetched, stop and ask the person
   for it. Read the pin table, the recommended circuit, the absolute
   maximum ratings and the land pattern.
@@ -76,7 +76,7 @@ its reason.
   `source` with the page, and `[pins]` with a type and name per number),
   then `kforge lib pins --lib lib/board.kicad_sym --spec pins/U3.toml`.
   Take a land pattern from the datasheet drawing, not from an EasyEDA
-  import: see "Footprints and land patterns" in the field notes, and
+  import: see "Footprints and land patterns" in `notes-parts.md`, and
   `kforge facts generate-land` for two-pad chip parts.
 
 - **Write the part's requirements as a fact** while the datasheet is
@@ -191,7 +191,7 @@ exists and lists nets for the board.
 
 ## 5. The circuit, in SKiDL
 
-Read "SKiDL circuits" in the field notes first: each line there cost
+Read "SKiDL circuits" in `notes-kicad.md` first: each line there cost
 someone a debugging session.
 
 Layout that has worked on real boards:
