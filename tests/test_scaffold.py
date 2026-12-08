@@ -182,8 +182,19 @@ def test_doctor_passes_a_new_board_and_says_it_is_not_drawn_yet(repo):
     assert checks["harness sync"].ok
 
 
-def test_next_starts_at_the_circuit_with_one_command(repo):
+def test_next_starts_at_the_brief_then_the_circuit_with_one_command(repo):
     (state,) = survey(repo)
+    assert state.next.id == "brief"
+    # Once the Brief is the board's own, the golden netlist the starter
+    # ships covers its circuit, so the circuit is next.
+    decisions = repo / "decisions.md"
+    decisions.write_text(
+        decisions.read_text().replace(
+            "Replace this paragraph.", "A lamp that shows 5 V is present."
+        )
+    )
+    (state,) = survey(repo)
+    assert [s.status for s in state.stages[:2]] == ["done", "done"]
     assert state.next.id == "circuit"
     assert state.next.run == [
         "kforge sch render --circuit circuits/board.py --out . --name blinky"

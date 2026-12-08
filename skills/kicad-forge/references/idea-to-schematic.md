@@ -30,6 +30,8 @@ with its reason. Never renumber a row: other notes refer to it.
 **Check:** `kforge decisions lint decisions.md` (numbering, and every
 open question says where its answer will live). It checks the form, not
 the content, so the person reads the Brief before you go on.
+`kforge next` stays at `brief` while the Brief is the one `kforge new`
+wrote, and moves on once it is replaced.
 
 ## 2. Blocks and the power tree
 
@@ -165,6 +167,8 @@ boot straps, bus pull-ups, feedback dividers, and every connector pin.
 was never listed for is a short and fails at once. A net not yet whole is
 partial, which is progress while you capture sheet by sheet; FAB-GOLDEN
 refuses anything still partial or missing before fab.
+`kforge next` stays at `golden` until the file `kforge.toml` names
+exists and lists nets for the board.
 
 ## 5. The circuit, in SKiDL
 

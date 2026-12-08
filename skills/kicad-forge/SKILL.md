@@ -28,6 +28,14 @@ after a break, and whenever you are unsure what comes next. It only
 reads files, so it is always safe. It shows where the board is, not
 whether it is right: the gate it names decides that.
 
+The ladder is brief, golden, circuit, schematic, board, placement,
+routing, fab. The first stage not done is the next one and nothing after
+it is shown. A Brief in `decisions.md` that is still the starter's, or a
+golden netlist `kforge.toml` names that is not there, holds a board at
+that stage however far its files have got. A board with no
+`decisions.md` or no golden netlist at all is not sent back: the stage
+reads done and says the file is absent.
+
 ## Starting a board
 
 `kforge new <folder> [--name NAME] [--fab jlcpcb|pcbway|nextpcb]` writes a
@@ -36,8 +44,10 @@ starter repo into a new or empty folder: a SKiDL circuit
 `kforge.toml`, a `.kicad_pro` holding the house's design rules,
 `decisions.md`, and `mise.toml` with a task per step (`setup`, `capture`,
 `board`, `route`, `fab`). It only writes files. The starter passes every
-gate as written, so build it once end to end before changing it: a
-failure after that is from your change, not the setup.
+gate as written, so build it once end to end before changing it
+(`mise run capture`, `board`, `route`, `fab`): a failure after that is
+from your change, not the setup. `kforge next` says `brief` throughout,
+because the starter's Brief is not yet the user's.
 
 Then make it the user's board, in this order: write what it must do in
 `decisions.md`, state the connections in `golden.yaml`, replace the

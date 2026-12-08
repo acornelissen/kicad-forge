@@ -57,8 +57,10 @@ hand in KiCad works with the gates, sourcing and fab output just the
 same.
 
 `kforge next` reads a repo and says where each board is on this ladder,
-what it found, and the commands and gate for the next stage. It is how
-an agent, or you after a month away, picks the work up again.
+what it found, and the commands and gate for the next stage. It starts at
+the brief: a repo from `kforge new` stays there until `decisions.md` says
+what the board must do. It is how an agent, or you after a month away,
+picks the work up again.
 
 ## Built on
 

@@ -59,14 +59,154 @@ def _status(repo) -> dict:
     return {s.id: s.status for s in state.stages}
 
 
-def test_an_empty_repo_starts_at_the_circuit(tmp_path):
-    step = _next(tmp_path)
+def _written(repo, brief="A board that lights a lamp from 5 V."):
+    """The two files that come before the circuit, both done."""
+    (repo / "decisions.md").write_text(
+        f"# b\n\n## Brief\n\n{brief}\n\n## Decisions\n\n"
+        "| # | Decision | Reasoning |\n| --- | --- | --- |\n"
+        "| 1 | Red LED | Cheap |\n| 2 | 1k | 2.7 mA |\n"
+    )
+    (repo / "golden.yaml").write_text(
+        "version: 1\nboards:\n  b:\n    nets:\n      VIN: [J1:1, R1:1]\n"
+    )
+    (repo / "kforge.toml").write_text('[golden]\nfile = "golden.yaml"\n')
+    return repo
+
+
+def test_an_empty_repo_starts_at_the_brief(tmp_path):
+    (state,) = survey(tmp_path)
+    step = state.next
+    assert step.id == "brief"
+    assert step.tool == "decisions.md"
+    assert step.you == "say what the board must do"
+    assert "no decisions.md" in step.evidence
+    assert any("## Brief" in line for line in step.run)
+    # Strict: nothing after the next rung is shown.
+    assert [s.status for s in state.stages[1:]] == ["later"] * 7
+    assert all(not s.evidence and not s.run for s in state.stages[1:])
+
+
+def test_the_starters_brief_holds_a_board_wherever_it_is(tmp_path):
+    from kforge.cli.next import STARTER_BRIEF
+
+    repo = _written(_repo(tmp_path, pcb=_pcb(*ROUTED)), brief=STARTER_BRIEF + " Say.")
+    (state,) = survey(repo)
+    assert state.next.id == "brief"
+    assert state.next.evidence == "decisions.md still has the starter's Brief"
+    assert state.next.check == "kforge decisions lint decisions.md"
+    assert [s.status for s in state.stages[1:]] == ["later"] * 7
+
+
+def test_the_starter_kforge_new_writes_starts_at_its_brief(tmp_path):
+    """The words next looks for are the ones the scaffold writes."""
+    assert main(["new", str(tmp_path / "blinky")]) == 0
+    (state,) = survey(tmp_path / "blinky")
+    assert state.next.id == "brief"
+    assert "starter's Brief" in state.next.evidence
+
+
+def test_an_empty_brief_section_is_not_a_brief(tmp_path):
+    step = _next(_written(tmp_path, brief=""))
+    assert step.id == "brief"
+    assert step.evidence == "the Brief section of decisions.md is empty"
+
+
+def test_a_written_brief_is_done_and_the_golden_netlist_is_next(tmp_path):
+    _written(tmp_path)
+    (tmp_path / "golden.yaml").unlink()
+    (tmp_path / "kforge.toml").write_text("")
+    (state,) = survey(tmp_path)
+    brief, golden = state.stages[:2]
+    assert brief.status == "done"
+    assert brief.evidence == "2 decisions in decisions.md"
+    assert state.next is golden
+    assert golden.evidence == "kforge.toml names no golden netlist"
+    assert golden.tool == "the datasheets"
+    assert any("[golden]" in line for line in golden.run)
+
+
+def test_with_both_written_the_circuit_is_next(tmp_path):
+    (state,) = survey(_written(tmp_path))
+    assert [s.status for s in state.stages[:3]] == ["done", "done", "next"]
+    assert state.stages[1].evidence == "1 nets for b in golden.yaml"
+    step = state.next
     assert step.id == "circuit"
     assert step.tool == "SKiDL"
     assert any("kforge sch render" in cmd for cmd in step.run)
 
 
+def test_a_decisions_file_in_docs_is_found(tmp_path):
+    _written(tmp_path)
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "decisions.md").rename(tmp_path / "docs" / "decisions.md")
+    (state,) = survey(tmp_path)
+    assert state.stages[0].evidence == "2 decisions in docs/decisions.md"
+    assert state.stages[0].check == "kforge decisions lint docs/decisions.md"
+
+
+def test_a_decisions_file_with_no_brief_section_is_taken_as_written(tmp_path):
+    # A log kept before `kforge new` existed has its brief in its own words.
+    _written(tmp_path)
+    (tmp_path / "decisions.md").write_text("# Log\n\n| 1 | LED | Cheap |\n")
+    (state,) = survey(tmp_path)
+    assert state.stages[0].status == "done"
+    assert "it has no Brief section" in state.stages[0].evidence
+
+
+def test_a_board_with_neither_file_is_not_sent_back_to_the_start(tmp_path):
+    """A board drawn by hand enters the ladder where it is."""
+    (state,) = survey(_repo(tmp_path))
+    brief, golden = state.stages[:2]
+    assert (brief.status, golden.status) == ("done", "done")
+    assert brief.evidence == "this repo has no decisions.md"
+    assert "names no golden netlist" in golden.evidence
+    assert state.next.id == "board"
+
+
+def test_a_golden_netlist_named_and_missing_holds_a_board_wherever_it_is(tmp_path):
+    # SCH-GOLDEN refuses a repo in this state.
+    repo = _written(_repo(tmp_path, pcb=_pcb(*ROUTED)))
+    (repo / "golden.yaml").unlink()
+    step = _next(repo)
+    assert step.id == "golden"
+    assert step.evidence == "golden.yaml is named in kforge.toml and is not there"
+
+
+def test_a_golden_netlist_that_cannot_be_read_is_next(tmp_path):
+    repo = _written(tmp_path)
+    (repo / "golden.yaml").write_text("version: 7\n")
+    step = _next(repo)
+    assert step.id == "golden"
+    assert "version 7" in step.evidence
+
+
+def test_a_golden_netlist_with_no_nets_for_the_board(tmp_path):
+    repo = _written(tmp_path)
+    (repo / "golden.yaml").write_text("version: 1\nboards:\n  b:\n    nets: {}\n")
+    step = _next(repo)
+    assert step.id == "golden"
+    assert "lists no nets" in step.evidence
+    # Once the circuit exists the gate decides, not next.
+    _repo(repo)
+    (state,) = survey(repo)
+    assert state.stages[1].status == "done"
+    assert state.next.id == "board"
+
+
+def test_the_golden_board_is_found_by_the_name_the_config_gives_it(tmp_path):
+    repo = _written(_repo(tmp_path))
+    (repo / "golden.yaml").write_text(
+        "version: 1\nboards:\n  amp:\n    nets:\n      A: [R1:1]\n      B: [R1:2]\n"
+    )
+    (repo / "kforge.toml").write_text(
+        '[golden]\nfile = "golden.yaml"\n[golden.boards]\n"b.kicad_sch" = "amp"\n'
+    )
+    (state,) = survey(repo)
+    assert state.stages[1].evidence == "2 nets for amp in golden.yaml"
+
+
 def test_a_skidl_circuit_not_yet_drawn_is_rendered_next(tmp_path):
+    _written(tmp_path)
     (tmp_path / "circuits").mkdir()
     # The entry point writes the netlist; a module it imports does not.
     (tmp_path / "circuits" / "a_parts.py").write_text("from skidl import Part\n")
@@ -85,7 +225,7 @@ def test_a_netlist_with_no_schematic_is_rendered_next(tmp_path):
     (state,) = survey(tmp_path)
     assert state.next.id == "schematic"
     assert state.next.run == ["kforge sch render --netlist build/b.net --out ."]
-    assert state.stages[0].status == "done"
+    assert state.stages[2].status == "done"
 
 
 def test_a_schematic_with_no_board_is_synced_next(tmp_path):
@@ -183,6 +323,8 @@ def test_a_package_on_disk_still_ends_at_the_fab_gate(tmp_path):
 def test_only_one_stage_is_next_and_the_rest_keep_their_order(tmp_path):
     pcb = _pcb(OUTLINE, _part("R1", 5, 5), _part("R2", 9, 5))
     assert _status(_repo(tmp_path, pcb=pcb)) == {
+        "brief": "done",
+        "golden": "done",
         "circuit": "done",
         "schematic": "done",
         "board": "done",
@@ -257,6 +399,8 @@ def test_json_output_is_the_same_ladder(tmp_path, capsys):
     (board,) = data["boards"]
     assert board["name"] == "b" and board["next"] == "routing"
     assert [s["id"] for s in board["stages"]] == [
+        "brief",
+        "golden",
         "circuit",
         "schematic",
         "board",
@@ -264,7 +408,7 @@ def test_json_output_is_the_same_ladder(tmp_path, capsys):
         "routing",
         "fab",
     ]
-    routing = board["stages"][4]
+    routing = board["stages"][6]
     assert routing["status"] == "next" and routing["tool"] == "Freerouting"
 
 

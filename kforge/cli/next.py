@@ -1,9 +1,10 @@
 """kforge next [repo]: where each board is, and what to do next.
 
-The pipeline is a ladder: circuit, schematic, board, placement, routing,
-fab. This reads the repo and says, for each board, which rungs are done
-(with what it found), which one is next, the commands that take it, the
-gate that checks it, the tool behind it and what is the person's call.
+The pipeline is a ladder: brief, golden netlist, circuit, schematic,
+board, placement, routing, fab. This reads the repo and says, for each
+board, which rungs are done (with what it found), which one is next, the
+commands that take it, the gate that checks it, the tool behind it and
+what is the person's call.
 
 It is the agent's "where am I": an agent that has lost its context, or a
 person opening the repo cold, runs this instead of guessing from prose.
@@ -16,6 +17,13 @@ Three rules keep it honest:
   a fresh clone gives every file the same age.
 - It measures position, not correctness. "Every net has copper" is not
   "the board is routed"; the gate it names decides that.
+
+The first rung not done is the next one, and nothing after it is shown.
+The two rungs before the circuit hold a board back only by what the repo
+says of itself: a Brief still the starter's, or a golden netlist that
+kforge.toml names and that is not there. A board with no decisions.md or
+no golden netlist at all is one that entered the ladder further up, and
+its rung says so instead of sending it back to the start.
 """
 
 from __future__ import annotations
@@ -25,14 +33,18 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from kforge import ForgeError
-from kforge.config import CONFIG, load_repo_toml
+from kforge.cli.decisions import lint_decisions
+from kforge.config import CONFIG, board_names, load_repo_toml
+from kforge.golden import load_golden
 from kforge.harness.mise_stubs import _NOT_BOARDS, boards
 from kforge.model.from_pcb import load_pcb
 from kforge.sch.read import load_hierarchy, to_design
 
 # id, the tool the stage stands on, and what stays the person's decision.
 STAGES = (
-    ("circuit", "SKiDL", "say what the board must do; approve the parts"),
+    ("brief", "decisions.md", "say what the board must do"),
+    ("golden", "the datasheets", "approve the blocks and the parts"),
+    ("circuit", "SKiDL", "review the circuit against the datasheets"),
     ("schematic", "KiCad (kicad-cli)", "read the drawn schematic"),
     ("board", "KiCad (pcbnew)", "draw the outline as DXF"),
     ("placement", "KiCad (pcbnew)", "place or approve the anchor parts"),
@@ -78,6 +90,12 @@ def _some(names) -> str:
     return ", ".join(names[:_SHOWN]) + more
 
 
+# The first words of the Brief `kforge new` writes. A Brief that still has
+# them is the starter's, whatever else the repo holds.
+STARTER_BRIEF = "Replace this paragraph."
+_NOTHING_YET = "no circuit, netlist or schematic in this repo"
+_BRIEF_HOLDS = "purpose, connections, power, size, quantity, cost"
+
 # A netlist is an output, and build/ is where a SKiDL run usually leaves it.
 _NOT_NETLISTS = _NOT_BOARDS - {"build"}
 
@@ -113,6 +131,120 @@ def _found_boards(repo: Path) -> list[tuple[str, Path | None, Path | None]]:
     ]
 
 
+def _section(text: str, heading: str) -> str | None:
+    """The body under a `## heading`, up to the next heading of that level
+    or above, or None when the file has no such heading."""
+    body: list[str] | None = None
+    for line in text.splitlines():
+        if body is None:
+            if line.strip().lower() == f"## {heading}".lower():
+                body = []
+        elif line.startswith(("# ", "## ")):
+            break
+        else:
+            body.append(line)
+    return None if body is None else "\n".join(body).strip()
+
+
+def _brief(repo: Path, brief: Stage, started: bool) -> None:
+    found = sorted(_kept(repo, "decisions.md"), key=lambda p: len(p.parts))
+    if not found:
+        if started:
+            brief.status = "done"
+            brief.evidence = "this repo has no decisions.md"
+            return
+        brief.status = "next"
+        brief.evidence = "no decisions.md, and nothing built yet"
+        brief.run = [
+            f"write decisions.md with a `## Brief` section: {_BRIEF_HOLDS}",
+            "or `kforge new <folder>` for a starter repo that has one",
+        ]
+        return
+    path = found[0]
+    lint = f"kforge decisions lint {_q(path)}"
+    try:
+        text = (repo / path).read_text(errors="replace")
+    except OSError as e:
+        brief.status = "next"
+        brief.evidence = f"could not read {path}: {e.strerror or e}"
+        return
+    body = _section(text, "Brief")
+    if body is not None and (not body or STARTER_BRIEF in body):
+        brief.status = "next"
+        brief.evidence = (
+            f"{path} still has the starter's Brief"
+            if body
+            else f"the Brief section of {path} is empty"
+        )
+        brief.run = [f"write the Brief in {_q(path)}: {_BRIEF_HOLDS}"]
+        brief.check = lint
+        return
+    rows = len(lint_decisions(text).numbers)
+    brief.status = "done"
+    brief.evidence = f"{rows} decisions in {path}" + (
+        "" if body is not None else " (it has no Brief section)"
+    )
+    brief.check = lint
+
+
+def _golden_names(repo: Path, cfg: dict, sch: Path | None, pcb: Path | None):
+    """The names this board may go by in the golden file, as SCH-GOLDEN
+    works them out: the one `[golden.boards]` gives its schematic, or else
+    the names its project folder answers to."""
+    for path, name in cfg.get("boards", {}).items():
+        if sch is not None and Path(path) == sch:
+            return (name,)
+    own = pcb or sch
+    return board_names(repo, repo / own) if own else ()
+
+
+def _golden(repo: Path, name: str, sch, pcb, golden: Stage, started: bool) -> None:
+    cfg = load_repo_toml(repo, CONFIG).get("golden", {})
+    configured = cfg.get("file")
+    write = "each net the datasheets dictate, as REF:PIN, never from the circuit"
+    if not configured:
+        if started:
+            golden.status = "done"
+            golden.evidence = "kforge.toml names no golden netlist"
+            return
+        golden.status = "next"
+        golden.evidence = "kforge.toml names no golden netlist"
+        golden.run = [
+            f"write golden.yaml: {write}",
+            'name it in kforge.toml: [golden] file = "golden.yaml"',
+        ]
+        return
+    path = Path(configured)
+    if not (repo / path).exists():
+        # SCH-GOLDEN refuses this, so it holds a board wherever it is.
+        golden.status = "next"
+        golden.evidence = f"{path} is named in kforge.toml and is not there"
+        golden.run = [f"write {_q(path)}: {write}"]
+        return
+    try:
+        boards_in_file = load_golden(repo / path).boards
+    except ForgeError as e:
+        golden.status = "next"
+        golden.evidence = f"could not read the golden netlist: {e}"
+        golden.run = [f"fix {_q(path)}"]
+        return
+    names = _golden_names(repo, cfg, sch, pcb)
+    covered = [boards_in_file[n] for n in names if n in boards_in_file]
+    if not names:  # no board file yet to take a name from
+        covered = [b for b in boards_in_file.values() if b.nets]
+    nets = len(covered[0].nets) if covered else 0
+    if nets:
+        golden.status = "done"
+        golden.evidence = f"{nets} nets for {covered[0].name} in {path}"
+    elif started:
+        golden.status = "done"
+        golden.evidence = f"{path} lists no nets for this board"
+    else:
+        golden.status = "next"
+        golden.evidence = f"{path} lists no nets for {(names or (name,))[0]}"
+        golden.run = [f"write the board's nets in {_q(path)}: {write}"]
+
+
 def _circuit_and_schematic(repo: Path, sch: Path | None, circuit, schematic):
     """Returns the schematic's part references, or None without one."""
     if sch is None or not (repo / sch).exists():
@@ -143,7 +275,7 @@ def _circuit_and_schematic(repo: Path, sch: Path | None, circuit, schematic):
             ]
         else:
             circuit.status = "next"
-            circuit.evidence = "no circuit, netlist or schematic in this repo"
+            circuit.evidence = _NOTHING_YET
             circuit.run = [
                 "write the circuit in SKiDL, ending in generate_netlist()",
                 f"kforge sch render --circuit <circuit>.py --out {_q(out)}",
@@ -282,7 +414,8 @@ def _board_stages(repo: Path, sch, pcb, sch_refs, board, placement, routing, fab
 
 def board_state(repo: Path, name: str, sch: Path | None, pcb: Path | None):
     stages = [Stage(id=i, tool=tool, you=you) for i, tool, you in STAGES]
-    circuit, schematic, board, placement, routing, fab = stages
+    brief, golden, circuit, schematic, board, placement, routing, fab = stages
+    build = stages[2:]
     try:
         sch_refs = _circuit_and_schematic(repo, sch, circuit, schematic)
         if schematic.status == "done":
@@ -297,10 +430,19 @@ def board_state(repo: Path, name: str, sch: Path | None, pcb: Path | None):
             _board_stages(repo, None, pcb, None, board, placement, routing, fab)
     except (ForgeError, OSError, ValueError) as e:
         # One unreadable board must not hide the others.
-        stuck = next((s for s in stages if s.status != "done"), stages[-1])
+        stuck = next((s for s in build if s.status != "done"), build[-1])
         stuck.status = "next"
         stuck.evidence = f"could not read this board's files: {e}"
         stuck.run = ["kforge doctor"]
+    started = circuit.evidence != _NOTHING_YET
+    _brief(repo, brief, started)
+    _golden(repo, name, sch, pcb, golden, started)
+    # One next: a rung not done hides everything after it.
+    held = next((i for i, s in enumerate(stages) if s.status == "next"), None)
+    if held is not None:
+        for i in range(held + 1, len(stages)):
+            if stages[i].status != "later":
+                stages[i] = Stage(*STAGES[i])
     return BoardState(
         name=name,
         sch=str(sch) if sch else None,
