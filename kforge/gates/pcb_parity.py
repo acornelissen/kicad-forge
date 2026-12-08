@@ -34,7 +34,7 @@ from collections import Counter
 
 from kforge import ForgeError
 from kforge.gates.base import Context, Finding, finish, na, unchecked
-from kforge.gates.drc_types import finding_key, violation_digest
+from kforge.gates.drc_types import finding_key, placed, violation_digest
 from kforge.kicad import drc_violation_cap, parity_json
 
 _OWNER_RE = re.compile(r"^Footprint\s+(\S+)")
@@ -140,6 +140,7 @@ class PcbParity:
                 Finding(
                     key=finding_key(vtype, owner or "", digest),
                     detail=v.get("description", "")[:120],
+                    at=placed(v),
                 )
             )
 

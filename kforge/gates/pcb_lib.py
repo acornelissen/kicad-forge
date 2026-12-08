@@ -28,7 +28,7 @@ from collections import defaultdict
 
 from kforge import ForgeError
 from kforge.gates.base import Context, Finding, finish, na, unchecked
-from kforge.gates.drc_types import owned_by
+from kforge.gates.drc_types import owned_by, placed
 
 _TRACKED_TYPES = tuple(sorted(owned_by("PCB-LIB")))
 _MISMATCH_RE = re.compile(
@@ -94,6 +94,7 @@ class PcbLib:
                         "footprint from the library, or the library from the "
                         "board, so the two say the same thing"
                     ),
+                    at=tuple(point for v in violations for point in placed(v)),
                 )
             )
 

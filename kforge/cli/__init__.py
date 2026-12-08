@@ -122,6 +122,10 @@ def _cmd_gate(args: argparse.Namespace) -> int:
         print(f"{tag}  {r.gate_id:<13} {r.evidence}")
         for line in _finding_lines(r.findings, args.all):
             print(f"        {line}")
+        # A note explains findings, so one with nothing left to explain
+        # (every finding accepted, or none) is not printed.
+        for note in r.notes if r.findings else ():
+            print(f"        note: {note}")
         if r.accepted:
             print(f"        accepted overrides: {', '.join(f.key for f in r.accepted)}")
         if r.status == "fail":
@@ -160,10 +164,14 @@ def _finding_lines(findings, show_all: bool) -> list[str]:
     is written once with its count, and a long list is cut, with what is
     left counted, unless every one is asked for. --json has them all."""
     counts: dict[tuple[str, str], int] = {}
+    places: dict[tuple[str, str], list[tuple[float, float]]] = {}
     for f in findings:
         counts[(f.key, f.detail)] = counts.get((f.key, f.detail), 0) + 1
+        places.setdefault((f.key, f.detail), []).extend(f.at)
     lines = [
-        f"[{key}] {detail}" + (f" (x{n})" if n > 1 else "")
+        f"[{key}] {detail}"
+        + (f" (x{n})" if n > 1 else "")
+        + _places(places[(key, detail)], show_all)
         for (key, detail), n in counts.items()
     ]
     if show_all or len(lines) <= FINDINGS_SHOWN:
@@ -173,6 +181,25 @@ def _finding_lines(findings, show_all: bool) -> list[str]:
         *lines[:FINDINGS_SHOWN],
         f"... and {more} more finding(s); --all prints every one",
     ]
+
+
+# How many places one line names before the rest are counted.
+PLACES_SHOWN = 4
+
+
+def _places(at: list[tuple[float, float]], show_all: bool) -> str:
+    """Where a finding is, to end its line: millimetres on the page, as
+    KiCad's editor shows them."""
+    if not at:
+        return ""
+    shown = at if show_all else at[:PLACES_SHOWN]
+    more = len(at) - len(shown)
+    return (
+        ", at "
+        + ", ".join(f"({x:.2f}, {y:.2f})" for x, y in shown)
+        + " mm"
+        + (f" and {more} more" if more else "")
+    )
 
 
 def _gate_json(stage, repo, board, sch, pcb, results, skipped, notes, warnings, ok):
@@ -189,7 +216,11 @@ def _gate_json(stage, repo, board, sch, pcb, results, skipped, notes, warnings, 
             return str(path)
 
     def listed(findings):
-        return [{"key": f.key, "detail": f.detail} for f in findings]
+        return [
+            {"key": f.key, "detail": f.detail}
+            | ({"at": [list(point) for point in f.at]} if f.at else {})
+            for f in findings
+        ]
 
     return json.dumps(
         {
@@ -207,6 +238,7 @@ def _gate_json(stage, repo, board, sch, pcb, results, skipped, notes, warnings, 
                     "findings": listed(r.findings),
                     "accepted": listed(r.accepted),
                 }
+                | ({"notes": r.notes} if r.notes else {})
                 for r in results
             ],
             "not_applied": skipped,

@@ -17,7 +17,7 @@ from collections import Counter
 
 from kforge import ForgeError
 from kforge.gates.base import Context, Finding, finish, na, unchecked
-from kforge.gates.drc_types import finding_key, owned_by, violation_digest
+from kforge.gates.drc_types import finding_key, owned_by, placed, violation_digest
 from kforge.kicad import drc_violation_cap
 
 # Owned categories come from the registry, not a private tuple here: an
@@ -40,18 +40,13 @@ def _same_footprint(v) -> bool:
 
 
 def _detail(v) -> str:
-    """What was violated, and where to go and look at it. KiCad's own
-    description carries the numbers - "edge clearance 0.5000 mm; actual
-    0.3200 mm" - and its items carry the board position, so a reader can
-    open the board at the spot instead of hunting the layer for it. Cut at
-    140 rather than 90: the old cut landed one character before the number
-    that decides whether the violation matters."""
-    detail = v.get("description", "")[:140]
-    for item in v.get("items", []):
-        pos = item.get("pos")
-        if pos and "x" in pos and "y" in pos:
-            return f"{detail} at ({pos['x']:g}, {pos['y']:g})"
-    return detail
+    """What was violated. KiCad's own description carries the numbers -
+    "edge clearance 0.5000 mm; actual 0.3200 mm". Cut at 140 rather than
+    90: the old cut landed one character before the number that decides
+    whether the violation matters. Where to go and look at it is the
+    finding's `at`, so a reader can open the board at the spot instead of
+    hunting the layer for it."""
+    return v.get("description", "")[:140]
 
 
 class PcbSilk:
@@ -111,7 +106,7 @@ class PcbSilk:
             )
             digest = violation_digest(vtype, v)
             key = finding_key(vtype, "+".join(owners), digest)
-            findings.append(Finding(key=key, detail=_detail(v)))
+            findings.append(Finding(key=key, detail=_detail(v), at=placed(v)))
 
         # Name the types rather than totalling them: this gate tracks
         # copper_edge_clearance as well as the two silk types, and ICARUS

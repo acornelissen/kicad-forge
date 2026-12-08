@@ -96,11 +96,16 @@ one blocks.
 Exit 0 = SHIPPABLE. Exit 1 = NOT SHIPPABLE, findings listed with keys. A
 finding that repeats word for word is one line with its count, and a gate
 shows its first 20 different findings and counts the rest: `--all` prints
-every one.
+every one. A finding KiCad's DRC located ends with where it is, `at (x, y)
+mm`: millimetres on the page, as the board editor's status bar shows them,
+and the position of the first item KiCad names. A repeated finding lists
+its first four places. A `note:` line under a gate's findings says once
+what applies to several of them.
 
 Add `--json` to read a run instead of scraping it: one document with
 `shippable`, and for each gate its `status`, `evidence`, `findings` and
-`accepted` (each a `key` and a `detail`), plus `not_applied` and
+`accepted` (each a `key` and a `detail`, and an `at` list of `[x, y]`
+when the place is known), `notes` when it has any, plus `not_applied` and
 `warnings`. The exit code is the same. `kforge doctor --json` lists each
 check as `ok`, `fail` or `miss`.
 

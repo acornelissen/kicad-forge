@@ -41,7 +41,7 @@ from collections import Counter
 
 from kforge import ForgeError
 from kforge.gates.base import Context, Finding, finish, na, unchecked
-from kforge.gates.drc_types import finding_key, owned_by, violation_digest
+from kforge.gates.drc_types import finding_key, owned_by, placed, violation_digest
 from kforge.kicad import drc_violation_cap
 
 # Owned categories come from the registry, not a private tuple here. This
@@ -118,6 +118,7 @@ def _unrouted_findings(unrouted: list[dict]) -> list[Finding]:
                 Finding(
                     key=finding_key(v["type"], "", violation_digest(v["type"], v)),
                     detail=v.get("description", "")[:120],
+                    at=placed(v),
                 )
             )
     for net, group in sorted(by_net.items()):
@@ -126,7 +127,10 @@ def _unrouted_findings(unrouted: list[dict]) -> list[Finding]:
         detail = f"{n} missing connection{'' if n == 1 else 's'} on {net}"
         if ends:
             detail += f"; KiCad names, for one: {ends}"
-        findings.append(Finding(key=f"unconnected_items:{net}", detail=detail[:240]))
+        at = tuple(point for v in group for point in placed(v))
+        findings.append(
+            Finding(key=f"unconnected_items:{net}", detail=detail[:240], at=at)
+        )
     return findings
 
 
@@ -192,10 +196,13 @@ class PcbDrc:
             vtype = v["type"]
             nets = _nets(v)
             digest = violation_digest(vtype, v)
+            # A neck KiCad's own search located is said in the words; the
+            # item's position would only be where its track starts.
             findings.append(
                 Finding(
                     key=finding_key(vtype, "+".join(nets), digest),
                     detail=v.get("description", "")[:120] + places.get(i, ""),
+                    at=() if i in places else placed(v),
                 )
             )
 

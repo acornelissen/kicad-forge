@@ -33,18 +33,19 @@ from kforge.gates.drc_types import (
     KICAD_IGNORES_BY_DEFAULT,
     OWNED,
     ignored_in,
+    placed,
     violation_digest,
 )
 
 
-def _detail(vtype: str, v) -> str:
-    description = v.get("description", "")[:140]
+def _note(vtype: str) -> str:
+    """Why findings of this category are here, said once for all of them."""
     reason = DEFERRED.get(vtype)
     if reason:
-        return f"{description} - no gate owns this category yet: {reason}"
+        return f"{vtype}: no gate owns this category yet: {reason}"
     return (
-        f"{description} - KiCad reports this category and no kforge gate has "
-        "ever heard of it. Reported rather than dropped; triage it into "
+        f"{vtype}: KiCad reports this category and no kforge gate has ever "
+        "heard of it. Reported rather than dropped; triage it into "
         "kforge.gates.drc_types"
     )
 
@@ -72,7 +73,8 @@ class PcbDrcOther:
         findings = [
             Finding(
                 key=f"{v.get('type')}:{violation_digest(v.get('type', ''), v)}",
-                detail=_detail(v.get("type", ""), v),
+                detail=v.get("description", "")[:140],
+                at=placed(v),
             )
             for v in unclaimed
         ]
@@ -100,4 +102,5 @@ class PcbDrcOther:
             ctx,
             findings,
             breakdown or "no violations outside the categories kforge's gates own",
+            notes=[_note(vtype) for vtype in sorted(counts)],
         )

@@ -97,13 +97,15 @@ def test_other_reports_a_category_no_gate_claims(tmp_path, monkeypatch):
     r = PcbDrcOther().run(Context(repo=tmp_path, pcb=_board(tmp_path)))
     assert r.status == "fail"
     assert r.findings[0].key.startswith("a_category_kicad_has_not_invented_yet:")
-    assert "no kforge gate has ever heard of it" in r.findings[0].detail
-    assert "drc_types" in r.findings[0].detail  # where to triage it
+    (note,) = r.notes  # said once for the category, not on each finding
+    assert note.startswith("a_category_kicad_has_not_invented_yet: ")
+    assert "no kforge gate has ever heard of it" in note
+    assert "drc_types" in note  # where to triage it
 
 
 def test_other_reports_a_deferred_category_with_its_reason(tmp_path, monkeypatch):
     """Deferred means kforge has no opinion yet, never that kforge ignores it.
-    The finding carries the reason so the reader can judge it."""
+    The result carries the reason, once, so the reader can judge it."""
     report = {
         "violations": [
             {
@@ -117,7 +119,9 @@ def test_other_reports_a_deferred_category_with_its_reason(tmp_path, monkeypatch
     _patch(monkeypatch, report)
     r = PcbDrcOther().run(Context(repo=tmp_path, pcb=_board(tmp_path)))
     assert r.status == "fail"
-    assert "PCB-OUTLINE" in r.findings[0].detail
+    assert r.findings[0].detail == "Board has malformed outline"
+    (note,) = r.notes
+    assert note.startswith("invalid_outline: ") and "PCB-OUTLINE" in note
 
 
 def test_other_stays_quiet_about_categories_that_have_an_owner(tmp_path, monkeypatch):

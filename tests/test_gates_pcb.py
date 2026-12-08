@@ -332,7 +332,9 @@ def test_silk_finding_says_where_to_look(tmp_path, monkeypatch):
     r = PcbSilk().run(Context(repo=tmp_path, pcb=tmp_path / "b.kicad_pcb"))
     assert r.status == "fail"
     assert "actual 0.3200 mm" in r.findings[0].detail
-    assert "(148.5, 92.25)" in r.findings[0].detail
+    # The place is the finding's own field, so it is printed the same way
+    # for every gate and a program need not pick it out of the words.
+    assert r.findings[0].at == ((148.5, 92.25),)
 
 
 def test_silk_evidence_counts_only_violations_that_still_stand(tmp_path, monkeypatch):

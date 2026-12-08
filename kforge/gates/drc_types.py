@@ -181,6 +181,18 @@ def owner(violation_type: str) -> str | None:
     return OWNED.get(violation_type)
 
 
+def placed(v: dict) -> tuple[tuple[float, float], ...]:
+    """Where KiCad puts the first item a violation names that has a place,
+    for a finding's `at`: millimetres on the page, the numbers the board
+    file itself holds. Empty when the violation names no such item, as
+    copper_sliver does not."""
+    for item in v.get("items", []):
+        pos = item.get("pos")
+        if isinstance(pos, dict) and "x" in pos and "y" in pos:
+            return ((float(pos["x"]), float(pos["y"])),)
+    return ()
+
+
 def finding_key(vtype: str, about: str, digest: str) -> str:
     """The key a DRC finding is recorded and accepted under: its category,
     the nets or part its text names when it names any, and a fingerprint of

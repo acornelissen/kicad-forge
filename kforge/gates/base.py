@@ -10,6 +10,7 @@ still printed, just no longer blocking.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -29,6 +30,10 @@ Status = Literal["pass", "fail", "na"]
 class Finding:
     key: str  # stable override key: a ref, a net, "type:refs", a file:line
     detail: str
+    # Where on the board it is, when the gate knows: (x, y) in millimetres
+    # on the page, as KiCad's editor shows them. Kept out of `detail`, so
+    # the same defect in 22 places is still one line with 22 places.
+    at: tuple[tuple[float, float], ...] = ()
 
 
 @dataclass
@@ -39,6 +44,9 @@ class CheckResult:
     evidence: str
     findings: list[Finding] = field(default_factory=list)  # unaccepted
     accepted: list[Finding] = field(default_factory=list)  # overridden
+    # What a reader needs once to make sense of several findings. Said on
+    # every finding it buried them; said here it is one line.
+    notes: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -159,7 +167,11 @@ def current_key(key: str) -> str:
 
 
 def finish(
-    gate: Gate, ctx: Context, findings: list[Finding], evidence: str
+    gate: Gate,
+    ctx: Context,
+    findings: list[Finding],
+    evidence: str,
+    notes: Sequence[str] = (),
 ) -> CheckResult:
     """Split findings into accepted/unaccepted against ctx.overrides.
 
@@ -176,6 +188,7 @@ def finish(
         evidence=evidence,
         findings=open_,
         accepted=accepted,
+        notes=list(notes),
     )
 
 
