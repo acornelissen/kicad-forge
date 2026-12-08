@@ -135,7 +135,7 @@ Run `kforge doctor` in a board repo:
 $ kforge doctor
 OK    board files  sch=qwiic-power.kicad_sch, pcb=qwiic-power.kicad_pcb
 OK    kicad-cli    /Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli
-OK    harness sync v0.2.1
+OK    harness sync v0.2.2
 OK    skidl        SKiDL 2.3.0
 OK    symbols      /Applications/KiCad/KiCad.app/Contents/SharedSupport/symbols
 OK    footprints   /Applications/KiCad/KiCad.app/Contents/SharedSupport/footprints
