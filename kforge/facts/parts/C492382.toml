@@ -1,22 +1,29 @@
 lcsc = "C492382"
 mpn = "LTR-308ALS-01"
-source = "Lite-On LTR-308ALS-01 Product Data Sheet, Spec No. DS86-2016-0027, Revision -, effective 04/19/2016 (BNS-OD-FC002/A4)"
-verified_on = "2026-12-06"
+source = "Lite-On LTR-308ALS-01 Product Data Sheet, Spec No. DS86-2016-0027, Revision C, effective 09/14/2024 (BNS-OD-FC002/A4)"
+verified_on = "2026-12-08"
 
-# 6-pin chipled, Outline Dimensions (p2/29) and I/O Pins Configuration Table
-# (p4/29): 1 VDD, 2 NC, 3 GND, 4 SCL, 5 INT, 6 SDA. Pages are the printed
-# "n/29" numbers; in the copy LCSC serves, PDF page = printed page + 1.
-# Not encoded: the pull-ups Rp1-Rp3 (1 k to 10 k) on SDA, SCL and INT go to
-# the host's bus rail (Vbus in the Application Circuit, p3/29), not to a pin
-# of this part; C1 0.1 uF and C2 4.7 uF on VDD are given only as
-# "Recommended Value" (p4/29), with no text calling them required.
+# 6-pin chipled, Outline Dimensions and I/O Pins Configuration Table
+# (p2/31): 1 VDD, 2 NC, 3 GND, 4 SCL, 5 INT, 6 SDA. Pages are the printed
+# "n/31" numbers; PDF page = printed page + 1. The first issue of this
+# spec (Revision -, 04/19/2016, 29 pages, the copy LCSC serves) has the
+# same table on p4/29 and was read on 2026-12-06.
+# Not encoded:
+# - pin 2. The table says "No connection to this pin" and the Application
+#   Circuit (section 6, p19/31) draws it unconnected, but nothing says it
+#   must not be connected, so a board that grounds it is not refused.
+# - the pull-ups Rp1-Rp3 (1 k to 10 k) on SDA, SCL and INT, which go to the
+#   host's bus rail (Vbus in the Application Circuit, p19/31), not to a pin
+#   of this part.
+# - C1 0.1 uF and C2 4.7 uF on VDD, given only as "Recommended Value"
+#   (p19/31), with no text calling them required.
 
 [[require]]
 pins = ["1"]
 connected = true
-why = "VDD, the power supply, 1.7 V to 3.6 V: I/O Pins Configuration Table p4/29, Recommended Operating Conditions section 4.2 p5/29"
+why = "VDD, the power supply, 1.7 V to 3.6 V: I/O Pins Configuration Table p2/31, Recommended Operating Conditions section 3.2 p4/31"
 
 [[require]]
 pins = ["3"]
 connected = true
-why = "GND, ground: I/O Pins Configuration Table p4/29"
+why = "GND, ground: I/O Pins Configuration Table p2/31"
