@@ -2156,3 +2156,55 @@ def test_a_net_or_part_the_board_lacks_is_refused_before_anything_runs(
     err = capsys.readouterr().err
     assert f"t.kicad_pcb has {names}" in err
     assert pcb.read_text() == _TINY
+
+
+# --- a step that cannot run says why in a sentence
+
+
+@pytest.mark.kicad
+def test_labels_on_a_board_with_no_outline_says_so(tmp_path):
+    """pcbnew crashed looking for an outline that is not there, and the
+    error was "killed by signal 11"."""
+    from kforge.board import labels
+
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(SMALL, pcb)
+    before = pcb.read_bytes()
+    with pytest.raises(ForgeError, match="no closed outline on Edge.Cuts"):
+        labels(pcb)
+    assert pcb.read_bytes() == before
+
+
+def test_join_needs_two_parts(tmp_path, capsys):
+    from kforge.cli import main
+
+    pcb = tmp_path / "t.kicad_pcb"
+    pcb.write_text(_TINY)
+    assert main(["board", "join", "--from", "R1", "--to", "R1", "--pcb", str(pcb)]) == 2
+    assert "join needs two parts; R1 was given as both" in capsys.readouterr().err
+
+
+@pytest.mark.kicad
+def test_join_between_parts_on_one_spot_says_so(tmp_path):
+    """Two parts a sync has just added sit on the same spot. join divided
+    by the distance between them and ended in a ZeroDivisionError."""
+    from kforge.board import join
+
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(SMALL, pcb)  # nothing placed: every part is at the origin
+    with pytest.raises(ForgeError, match="R1 and R2 are on the same spot"):
+        join(pcb, "R1", "R2", mirror=True, pads=["2"])  # both on /DISCH
+
+
+@pytest.mark.kicad
+def test_a_file_kicad_cannot_open_as_a_board_is_one_line(tmp_path):
+    """pcbnew hands back nothing for a board it cannot read, and every
+    step then failed on None with a traceback."""
+    from kforge.board import unroute
+
+    pcb = tmp_path / "t.kicad_pcb"
+    pcb.write_text(_TINY)  # readable by kforge, too little for KiCad
+    with pytest.raises(
+        ForgeError, match="^KiCad could not open t.kicad_pcb as a board$"
+    ):
+        unroute(pcb)

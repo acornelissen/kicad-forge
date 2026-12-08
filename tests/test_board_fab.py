@@ -806,3 +806,15 @@ def test_numbers_and_ordinary_text_are_not_formulas(tmp_path):
         {"Designator": "C1, C2", "Mid X": "1.0", "Mid Y": "2.0", "Rotation": "0"},
     ]
     assert checked_rows("cpl.csv", rows) is rows
+
+
+def test_a_stiffener_layer_that_did_not_plot_is_named(tmp_path):
+    """It ended in "not enough values to unpack": kforge.toml named a layer
+    the board has nothing on, and the export said nothing a person could
+    act on."""
+    from kforge.board.fab import stiffener_plot
+
+    with pytest.raises(ForgeError, match=r"User\.3.*kforge\.toml"):
+        stiffener_plot(tmp_path, "User.3")
+    (tmp_path / "b-User_3.gbr").write_text("")
+    assert stiffener_plot(tmp_path, "User.3") == tmp_path / "b-User_3.gbr"

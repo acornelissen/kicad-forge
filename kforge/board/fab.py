@@ -576,6 +576,23 @@ def unplaced_notes(design) -> list[str]:
     ]
 
 
+def stiffener_plot(plots: Path, layer: str) -> Path:
+    """The one file kicad-cli plotted for the stiffener layer. It plots
+    nothing for a layer the board does not have, and says nothing."""
+    found = sorted(plots.glob(f"*-{layer.replace('.', '_')}.*"))
+    if len(found) != 1:
+        raise ForgeError(
+            f"{layer}, the stiffener layer kforge.toml names, "
+            + (
+                "did not plot: the board has no such layer"
+                if not found
+                else f"plotted as {len(found)} files, where one was expected: "
+                + ", ".join(p.name for p in found)
+            )
+        )
+    return found[0]
+
+
 def export_fab(
     pcb: Path,
     out: Path,
@@ -636,7 +653,7 @@ def export_fab(
         if stiffener:
             # kicad-cli names a user layer's plot by the layer (User_3); the
             # fab reads the file name, so say what it is.
-            (plot,) = plots.glob(f"*-{stiffener.replace('.', '_')}.*")
+            plot = stiffener_plot(plots, stiffener)
             new = plot.with_name(f"{pcb.stem}-{STIFFENER_NAME}.gbr")
             plot.rename(new)
             renamed[plot.name] = new.name

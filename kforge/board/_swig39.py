@@ -72,6 +72,17 @@ def _own_exclusions(comp, cache):
     return cache[key][:2]
 
 
+def _open(path):
+    """The board, or one sentence: pcbnew hands back nothing for a file it
+    cannot read, and the next line then failed on None."""
+    board = pcbnew.LoadBoard(path)
+    if board is None:
+        raise SystemExit(
+            "KiCad could not open " + os.path.basename(path) + " as a board"
+        )
+    return board
+
+
 def _describe(fp, comp, own):
     fp.SetReference(comp["ref"])
     fp.SetValue(comp["value"])
@@ -236,7 +247,7 @@ def main(plan_path, report_path):
         plan = json.load(f)
     path = plan["pcb"]
     created = not os.path.exists(path)
-    board = _new_board(plan["create"]) if created else pcbnew.LoadBoard(path)
+    board = _new_board(plan["create"]) if created else _open(path)
     origin = _frame(board, plan, created)
     report = {"added": [], "replaced": [], "removed": [], "placed": []}
 
@@ -353,7 +364,7 @@ def pour(plan_path, report_path):
     second board in one process."""
     with open(plan_path) as f:
         plan = json.load(f)
-    board = pcbnew.LoadBoard(plan["pcb"])
+    board = _open(plan["pcb"])
     _areas(board, plan, _frame(board, plan, False))
     pcbnew.SaveBoard(plan["pcb"], board)
     with open(report_path, "w") as f:
@@ -376,7 +387,7 @@ def dsn(plan_path, report_path):
     board on disk with no routing."""
     with open(plan_path) as f:
         plan = json.load(f)
-    board = pcbnew.LoadBoard(plan["pcb"])
+    board = _open(plan["pcb"])
     if plan.get("fresh"):
         _strip_loose_routing(board)
     if not pcbnew.ExportSpecctraDSN(board, plan["dsn"]):
@@ -421,7 +432,7 @@ def ses(plan_path, report_path):
     the zones so the planes clear the new copper."""
     with open(plan_path) as f:
         plan = json.load(f)
-    board = pcbnew.LoadBoard(plan["pcb"])
+    board = _open(plan["pcb"])
     if plan.get("fresh"):
         # The same board the router was given. This is the one save, and it
         # happens only once the router has answered.
@@ -715,7 +726,7 @@ def _stitch_named(board, pl, target, plan, width, unplaced):
 def stitch(plan_path, report_path):
     with open(plan_path) as f:
         plan = json.load(f)
-    board = pcbnew.LoadBoard(plan["pcb"])
+    board = _open(plan["pcb"])
     pl = _Placer(board, plan)
     width = MM(plan["track_mm"])
     unplaced = []
@@ -892,7 +903,7 @@ def _outward(fp, pad):
 def fanout(plan_path, report_path):
     with open(plan_path) as f:
         plan = json.load(f)
-    board = pcbnew.LoadBoard(plan["pcb"])
+    board = _open(plan["pcb"])
     pl = _Placer(board, plan)
     width = MM(plan["width_mm"])
     default_via = (plan["via_pad_mm"], plan["via_drill_mm"])
@@ -973,7 +984,7 @@ def fixvias(plan_path, report_path):
     in or touched, are joined to it again."""
     with open(plan_path) as f:
         plan = json.load(f)
-    board = pcbnew.LoadBoard(plan["pcb"])
+    board = _open(plan["pcb"])
     pl = _Placer(board, plan)
     smd = _smd_pads(board)
     mask = MM(0.05)
@@ -1171,7 +1182,7 @@ def widen(plan_path, report_path):
     are given, only those tracks are touched."""
     with open(plan_path) as f:
         plan = json.load(f)
-    board = pcbnew.LoadBoard(plan["pcb"])
+    board = _open(plan["pcb"])
     nets = set(plan["nets"])
     target = MM(plan["width_mm"])
     step = MM(plan["step_mm"])
@@ -1249,7 +1260,7 @@ def unroute(plan_path, report_path):
     or not."""
     with open(plan_path) as f:
         plan = json.load(f)
-    board = pcbnew.LoadBoard(plan["pcb"])
+    board = _open(plan["pcb"])
     nets = set(plan.get("nets") or [])
     removed = {"PCB_VIA": 0, "PCB_TRACK": 0}
     for t in list(board.GetTracks()):
@@ -1298,7 +1309,7 @@ def remove(plan_path, report_path):
     pad open on a board every command then reports as fine."""
     with open(plan_path) as f:
         plan = json.load(f)
-    board = pcbnew.LoadBoard(plan["pcb"])
+    board = _open(plan["pcb"])
     keep_ties = bool(plan.get("keep_ties"))
     before = _open_count(board) if keep_ties else 0
     taken = []
@@ -1469,7 +1480,7 @@ def copper(plan_path, report_path):
     arc error, which set how narrow a neck KiCad flags."""
     with open(plan_path) as f:
         plan = json.load(f)
-    board = pcbnew.LoadBoard(plan["pcb"])
+    board = _open(plan["pcb"])
     ds = board.GetDesignSettings()
     arc = 5000  # ARC_HIGH_DEF: 0.005 mm, as the DRC converts each item
     sets = []
@@ -1510,7 +1521,7 @@ def layout(plan_path, report_path):
     footprint's pads and courtyard (two-pad parts also at every turn)."""
     with open(plan_path) as f:
         plan = json.load(f)
-    board = pcbnew.LoadBoard(plan["pcb"])
+    board = _open(plan["pcb"])
     if board is None:
         raise SystemExit("cannot load " + plan["pcb"])
     pt, box = _frame_of(board)
@@ -1599,12 +1610,19 @@ def layout(plan_path, report_path):
 def labels(plan_path, report_path):
     with open(plan_path) as f:
         plan = json.load(f)
-    board = pcbnew.LoadBoard(plan["pcb"])
+    board = _open(plan["pcb"])
     height = MM(plan["height_mm"])
     gap = MM(plan["gap_mm"])
     edge = MM(plan["edge_mm"])
     outline = pcbnew.SHAPE_POLY_SET()
     board.GetBoardPolygonOutlines(outline, False)
+    if outline.OutlineCount() == 0:
+        # COutline(0) on an empty set takes pcbnew down with it.
+        raise SystemExit(
+            os.path.basename(plan["pcb"])
+            + " has no closed outline on Edge.Cuts, and a label is kept inside"
+            " the outline. Draw it first: kforge board sync --outline"
+        )
     rim = outline.COutline(0)
     mask = board.GetDesignSettings().m_SolderMaskExpansion
 
@@ -1730,7 +1748,7 @@ def join(plan_path, report_path):
     """Pad n of src to pad n (or N+1-n) of dst: out, across, in."""
     with open(plan_path) as f:
         plan = json.load(f)
-    board = pcbnew.LoadBoard(plan["pcb"])
+    board = _open(plan["pcb"])
     src = board.FindFootprintByReference(plan["src"])
     dst = board.FindFootprintByReference(plan["dst"])
     report = {"vias": 0, "tracks": 0, "unplaced": [], "error": ""}
@@ -1767,6 +1785,11 @@ def join(plan_path, report_path):
         sa, sb = src.GetPosition(), dst.GetPosition()
         dx, dy = sb.x - sa.x, sb.y - sa.y
         d = math.hypot(dx, dy)
+        if d == 0:
+            raise SystemExit(
+                plan["src"] + " and " + plan["dst"] + " are on the same spot,"
+                " so there is no way from one to the other. Place them first"
+            )
         ux, uy = dx / d, dy / d
         for pa, pb in pairs:
             ca, cb = pa.GetPosition(), pb.GetPosition()

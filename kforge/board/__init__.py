@@ -893,6 +893,8 @@ def join(
     src, for a part whose other pads belong to a pour (a coaxial
     receptacle's ground)."""
     pcb = Path(pcb).resolve()
+    if src == dst:
+        raise ForgeError(f"join needs two parts; {src} was given as both")
     _require(pcb, refs=(src, dst))
     plan = {
         "pcb": str(pcb),
