@@ -38,6 +38,7 @@ _MAX_WORKERS = 8
 
 class SrcLive:
     id = "SRC-LIVE"
+    what = "every part to be bought is in stock at JLCPCB right now"
     stages = frozenset({"fab"})
     origin = "IS31FL3741A: 93 units to 85 in two days"
 

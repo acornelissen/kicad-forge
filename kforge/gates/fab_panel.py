@@ -97,6 +97,7 @@ def _edge_gap_mm(design: Design, part: Part) -> float | None:
 
 class FabPanel:
     id = "FAB-PANEL"
+    what = "nothing sits in the band along the edge that depaneling needs"
     stages = frozenset({"layout", "fab"})
     origin = (
         "A part 1mm off the edge is on the board, passes "

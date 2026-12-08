@@ -148,8 +148,9 @@ class Context:
 
 class Gate(Protocol):
     id: str
+    what: str  # what a pass means, in a line
     stages: frozenset[str]
-    origin: str
+    origin: str  # the failure that made the gate exist
 
     def run(self, ctx: Context) -> CheckResult: ...
 

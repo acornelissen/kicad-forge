@@ -14,7 +14,7 @@ from kforge.model import (
     lcsc_number,
     pick,
 )
-from kforge.sexpr import parse
+from kforge.sexpr import parse_file
 
 
 @dataclass(frozen=True)
@@ -38,7 +38,7 @@ class SchDocument:
 
 
 def load_sch(path: Path) -> SchDocument:
-    root = parse(path.read_text())
+    root = parse_file(path)
     libs: list[LibSymbol] = []
     lib_node = root.first("lib_symbols")
     if lib_node is not None:
@@ -73,7 +73,7 @@ def load_hierarchy(path: Path) -> list[SchDocument]:
             continue
         seen.add(p)
         docs.append(load_sch(p))
-        for sheet in parse(p.read_text()).all("sheet"):
+        for sheet in parse_file(p).all("sheet"):
             child = sheet.properties().get("Sheetfile")
             if child:
                 todo.append(p.parent / child)

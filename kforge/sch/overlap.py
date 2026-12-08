@@ -21,7 +21,7 @@ from pathlib import Path
 
 from kforge.sch.geometry import Box, to_sheet
 from kforge.sch.symbols import _read
-from kforge.sexpr import Node, parse
+from kforge.sexpr import Node, parse_file
 
 CHAR_W = 1.0  # times font size, per character
 LINE_H = 1.25  # times font size
@@ -210,7 +210,7 @@ def _sheet_items(sheet: Node) -> list[Item]:
 
 def sheet_items(path: Path) -> list[Item]:
     """Every visible text item and body on one sheet, in sheet coordinates."""
-    root = parse(path.read_text())
+    root = parse_file(path)
     libs = {}
     lib_node = root.first("lib_symbols")
     if lib_node is not None:
@@ -269,7 +269,7 @@ def overlaps(path: Path) -> list[str]:
 
 def frame(path: Path) -> tuple[Box, Box]:
     """The drawing area inside the border, and the title block within it."""
-    root = parse(path.read_text())
+    root = parse_file(path)
     paper = root.first("paper").atom()
     if paper not in PAPER:
         raise ValueError(f"{path.name}: paper {paper!r} is not one of {list(PAPER)}")
@@ -282,7 +282,7 @@ def frame(path: Path) -> tuple[Box, Box]:
 def outside_frame(path: Path) -> list[str]:
     """Anything drawn past the border or on top of the title block."""
     inner, title = frame(path)
-    root = parse(path.read_text())
+    root = parse_file(path)
     boxes = [(i.what, i.box) for i in sheet_items(path)]
     for w in root.all("wire"):
         pts = [(_f(p, 0), _f(p, 1)) for p in w.first("pts").all("xy")]

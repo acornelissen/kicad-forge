@@ -136,6 +136,7 @@ def _unrouted_findings(unrouted: list[dict]) -> list[Finding]:
 
 class PcbDrc:
     id = "PCB-DRC"
+    what = "no shorts, clearance or width violations, dangling vias or unrouted connections"
     stages = frozenset({"layout", "fab"})
     origin = (
         "2026-08-16: a board passed PCB-SILK with 0 while KiCad DRC reported "

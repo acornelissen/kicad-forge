@@ -58,6 +58,7 @@ def _named_elsewhere(ctx: Context) -> bool:
 
 class PcbParity:
     id = "PCB-PARITY"
+    what = "the board has the parts, footprints and nets its schematic says"
     stages = frozenset({"layout", "fab"})
     origin = (
         "2026-08-16: kforge already ran pcb drc --schematic-parity for every "

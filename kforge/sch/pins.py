@@ -21,11 +21,11 @@ are written; everything else in the library file is kept as it was.
 
 from __future__ import annotations
 
-import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
 from kforge import ForgeError
+from kforge.config import read_toml
 from kforge.sexpr import Quoted, child_span, parse, spans
 
 # KiCad's pin electrical types, less `unspecified`: a spec that says
@@ -55,7 +55,7 @@ class PinSpec:
 
 
 def load_pin_spec(path: Path) -> PinSpec:
-    data = tomllib.loads(Path(path).read_text())
+    data = read_toml(Path(path))
     for key in ("symbol", "source"):
         if not str(data.get(key, "")).strip():
             raise ForgeError(f"{Path(path).name}: no {key!r}; cite the datasheet table")

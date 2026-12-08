@@ -18,6 +18,11 @@ def _cmd_gate(args: argparse.Namespace) -> int:
 
     if args.accept and not args.because:
         args._parser.error("--accept requires --because")
+    if args.list:
+        for gate in gates.all_gates():
+            if args.stage in gate.stages:
+                print(f"{gate.id:<13} {gates.what(gate)}")
+        return 0
     repo = Path(args.repo).resolve()
     notes: list[str] = []  # said before the gates run; kept for either output
 
@@ -251,11 +256,21 @@ def _gate_json(stage, repo, board, sch, pcb, results, skipped, notes, warnings, 
 
 def _add_gate_subcommand(subparsers) -> None:
     gate = subparsers.add_parser("gate", help="run gate checks for a stage")
-    gate.add_argument("--stage", choices=STAGES, required=True)
+    gate.add_argument(
+        "--stage",
+        choices=STAGES,
+        required=True,
+        help="which stage's gates to run: sch after schematic edits, layout "
+        "after placement or routing, fab before ordering; --list names them",
+    )
     gate.add_argument("--repo", default=".")
     gate.add_argument("--sch")
     gate.add_argument("--pcb")
-    gate.add_argument("--export-cmd")
+    gate.add_argument(
+        "--export-cmd",
+        help="a gerber export command for FAB-LAYERS to check for --layers, "
+        "besides those it finds in the repo's task and script files",
+    )
     gate.add_argument(
         "--accept",
         metavar="GATE=KEY",
@@ -263,12 +278,19 @@ def _add_gate_subcommand(subparsers) -> None:
         default=[],
         help="record an override; repeatable, one --because for all",
     )
-    gate.add_argument("--because", metavar="TEXT")
+    gate.add_argument(
+        "--because", metavar="TEXT", help="why each --accept stands; required with it"
+    )
     gate.add_argument(
         "--json",
         action="store_true",
         help="print the run as one JSON document: every gate, its findings "
         "by key, what was accepted and the verdict",
+    )
+    gate.add_argument(
+        "--list",
+        action="store_true",
+        help="name the gates the stage runs and what each checks, and run none",
     )
     gate.add_argument(
         "--all",
@@ -593,7 +615,12 @@ def _add_facts_subcommand(subparsers) -> None:
     facts_sub = facts.add_subparsers(dest="facts_command", required=True)
 
     show = facts_sub.add_parser("show", help="print facts to stdout")
-    show.add_argument("what", choices=["rotations", "lands", "fab"])
+    show.add_argument(
+        "what",
+        choices=["rotations", "lands", "fab"],
+        help="rotations and lands list the facts this repo sees; fab lists each "
+        "fab house's profile",
+    )
     show.add_argument("--repo", default=".")
     show.set_defaults(func=_cmd_facts_show)
 
@@ -613,15 +640,27 @@ def _add_facts_subcommand(subparsers) -> None:
         help="record a rotation measured some other way; "
         "verify-rotation --record writes the one it measures",
     )
-    add_rotation.add_argument("lcsc")
+    add_rotation.add_argument("lcsc", help="the part's LCSC number, like C25804")
     add_rotation.add_argument(
         "--repo",
         default=".",
         help="board repo; facts go to its kforge.facts/ overlay when it has one",
     )
-    add_rotation.add_argument("--rotation", type=int, required=True)
-    add_rotation.add_argument("--measured-by", required=True)
-    add_rotation.add_argument("--residual", type=float, required=True)
+    add_rotation.add_argument(
+        "--rotation",
+        type=int,
+        required=True,
+        help="degrees to add to KiCad's angle for the placement file",
+    )
+    add_rotation.add_argument(
+        "--measured-by", required=True, help="how it was measured: the tool or method"
+    )
+    add_rotation.add_argument(
+        "--residual",
+        type=float,
+        required=True,
+        help="mm: the worst pad mismatch left at that rotation",
+    )
     add_rotation.add_argument(
         "--footprint",
         required=True,
@@ -633,14 +672,18 @@ def _add_facts_subcommand(subparsers) -> None:
         help="DX,DY mm: where EasyEDA's origin sits in the footprint, Y-up, as "
         "verify-rotation measures it; the CPL names that point",
     )  # fmt: skip
-    add_rotation.add_argument("--note", default="")
-    add_rotation.add_argument("--contradicts", default="")
+    add_rotation.add_argument(
+        "--note", default="", help="anything a reader should know"
+    )
+    add_rotation.add_argument(
+        "--contradicts", default="", help="a source this measurement disagrees with"
+    )
     add_rotation.set_defaults(func=_cmd_facts_add_rotation)
 
     add_land = facts_sub.add_parser(
         "add-land", help="record a measured land-pattern fact"
     )
-    add_land.add_argument("mpn")
+    add_land.add_argument("mpn", help="the manufacturer's part number")
     add_land.add_argument(
         "--repo",
         default=".",
@@ -660,8 +703,12 @@ def _add_facts_subcommand(subparsers) -> None:
         "A negative x or y needs --pad=-X,Y,SX,SY (with =), or argparse "
         "reads the leading '-' as a new flag",
     )
-    add_land.add_argument("--source", required=True)
-    add_land.add_argument("--verified-on")
+    add_land.add_argument(
+        "--source", required=True, help="the datasheet and page, or the measurement"
+    )
+    add_land.add_argument(
+        "--verified-on", help="the date it was checked, YYYY-MM-DD (default: today)"
+    )
     add_land.set_defaults(func=_cmd_facts_add_land)
 
     generate_land = facts_sub.add_parser(
@@ -669,7 +716,7 @@ def _add_facts_subcommand(subparsers) -> None:
         help="derive a two-pad chip land from datasheet dimensions, "
         "independently check it, and write it only if the check passes",
     )
-    generate_land.add_argument("mpn")
+    generate_land.add_argument("mpn", help="the manufacturer's part number")
     generate_land.add_argument(
         "--repo",
         default=".",
@@ -680,11 +727,26 @@ def _add_facts_subcommand(subparsers) -> None:
         required=True,
         help="footprint this land is generated for; one MPN can have several",
     )
-    generate_land.add_argument("--pad-w", type=float, required=True, dest="pad_w")
-    generate_land.add_argument("--pad-h", type=float, required=True, dest="pad_h")
-    generate_land.add_argument("--pad-dx", type=float, required=True, dest="pad_dx")
-    generate_land.add_argument("--body-x", type=float, required=True, dest="body_x")
-    generate_land.add_argument("--body-y", type=float, required=True, dest="body_y")
+    generate_land.add_argument(
+        "--pad-w", type=float, required=True, dest="pad_w", metavar="MM",
+        help="pad size along the part's length",
+    )  # fmt: skip
+    generate_land.add_argument(
+        "--pad-h", type=float, required=True, dest="pad_h", metavar="MM",
+        help="pad size across the part",
+    )  # fmt: skip
+    generate_land.add_argument(
+        "--pad-dx", type=float, required=True, dest="pad_dx", metavar="MM",
+        help="from the part's centre to each pad's centre",
+    )  # fmt: skip
+    generate_land.add_argument(
+        "--body-x", type=float, required=True, dest="body_x", metavar="MM",
+        help="the part body's length, from the datasheet",
+    )  # fmt: skip
+    generate_land.add_argument(
+        "--body-y", type=float, required=True, dest="body_y", metavar="MM",
+        help="the part body's width, from the datasheet",
+    )  # fmt: skip
     generate_land.add_argument(
         "--fillet",
         choices=["in", "out"],
@@ -699,9 +761,16 @@ def _add_facts_subcommand(subparsers) -> None:
         help="centre-to-centre spacing to the nearest neighbour using this "
         "land, to check for collision; omit to skip that check",
     )
-    generate_land.add_argument("--min-gap", type=float, default=0.15, dest="min_gap")
-    generate_land.add_argument("--source", required=True)
-    generate_land.add_argument("--verified-on")
+    generate_land.add_argument(
+        "--min-gap", type=float, default=0.15, dest="min_gap", metavar="MM",
+        help="least copper gap to the neighbour at --pitch (default: 0.15)",
+    )  # fmt: skip
+    generate_land.add_argument(
+        "--source", required=True, help="the datasheet and page the dimensions are from"
+    )
+    generate_land.add_argument(
+        "--verified-on", help="the date it was checked, YYYY-MM-DD (default: today)"
+    )
     generate_land.set_defaults(func=_cmd_facts_generate_land)
 
     verify_rotation = facts_sub.add_parser(
@@ -750,8 +819,12 @@ def _add_source_subcommand(subparsers) -> None:
     source_sub = source.add_subparsers(dest="source_command", required=True)
 
     search = source_sub.add_parser("search", help="search JLCPCB's assembly catalogue")
-    search.add_argument("keyword", nargs="+")
-    search.add_argument("--json", action="store_true")
+    search.add_argument(
+        "keyword", nargs="+", help="a part number, value or description to look for"
+    )
+    search.add_argument(
+        "--json", action="store_true", help="print the catalogue's own records as JSON"
+    )
     search.set_defaults(func=_cmd_source_search)
 
 
@@ -812,7 +885,7 @@ def _add_ampacity_subcommand(subparsers) -> None:
     )
     check.add_argument("--repo", default=".")
     check.add_argument("--pcb")
-    check.add_argument("--net", required=True)
+    check.add_argument("--net", required=True, help="the net that carries the current")
     check.add_argument(
         "--source",
         required=True,
@@ -824,9 +897,18 @@ def _add_ampacity_subcommand(subparsers) -> None:
     )
     check.add_argument("--dt", type=float, default=10.0, help="temperature rise, K")
     check.add_argument("--layers", help="comma-separated; default: all copper layers")
-    check.add_argument("--r-max", type=float, default=20.0, dest="r_max", metavar="MM")
-    check.add_argument("--samples", type=int, default=360)
-    check.add_argument("--r-step", type=float, default=0.2, dest="r_step", metavar="MM")
+    check.add_argument(
+        "--r-max", type=float, default=20.0, dest="r_max", metavar="MM",
+        help="how far from the source to look for a narrow place (default: 20)",
+    )  # fmt: skip
+    check.add_argument(
+        "--samples", type=int, default=360,
+        help="points measured round each circle about the source (default: 360)",
+    )  # fmt: skip
+    check.add_argument(
+        "--r-step", type=float, default=0.2, dest="r_step", metavar="MM",
+        help="spacing between one circle and the next (default: 0.2)",
+    )  # fmt: skip
     check.set_defaults(func=_cmd_ampacity_check)
 
 
@@ -852,7 +934,7 @@ def _add_decisions_subcommand(subparsers) -> None:
     lint = decisions_sub.add_parser(
         "lint", help="check sequential numbering and Open-list location cues"
     )
-    lint.add_argument("path")
+    lint.add_argument("path", help="the decisions.md file to check")
     lint.set_defaults(func=_cmd_decisions_lint)
 
 
@@ -996,8 +1078,8 @@ def _add_bom_subcommand(subparsers) -> None:
     diff = bom_sub.add_parser(
         "diff", help="diff parts between two .kicad_pcb revisions"
     )
-    diff.add_argument("pcb_a")
-    diff.add_argument("pcb_b")
+    diff.add_argument("pcb_a", help="the earlier board file (.kicad_pcb)")
+    diff.add_argument("pcb_b", help="the later board file (.kicad_pcb)")
     diff.set_defaults(func=_cmd_bom_diff)
 
     html = bom_sub.add_parser(
@@ -1005,7 +1087,10 @@ def _add_bom_subcommand(subparsers) -> None:
     )
     html.add_argument("pcb", nargs="?", help="defaults to the repo's own .kicad_pcb")
     html.add_argument("--repo", default=".")
-    html.add_argument("-o", "--output", default="bom.html")
+    html.add_argument(
+        "--out", "-o", "--output", dest="output", default="bom.html",
+        help="the HTML file to write (default: bom.html)",
+    )  # fmt: skip
     html.set_defaults(func=_cmd_bom_html)
 
 
@@ -1151,13 +1236,16 @@ def _add_board_subcommand(subparsers) -> None:
     diff = board_sub.add_parser(
         "diff", help="pixel-diff two .kicad_pcb revisions, per layer"
     )
-    diff.add_argument("pcb_a")
-    diff.add_argument("pcb_b")
+    diff.add_argument("pcb_a", help="the earlier board file (.kicad_pcb)")
+    diff.add_argument("pcb_b", help="the later board file (.kicad_pcb)")
     diff.add_argument(
         "--layers",
         help=f"comma-separated layer list (default: {','.join(_DEFAULT_DIFF_LAYERS)})",
     )
-    diff.add_argument("-o", "--output", default="board-diff")
+    diff.add_argument(
+        "--out", "-o", "--output", dest="output", default="board-diff",
+        help="the folder the pictures are written to (default: board-diff)",
+    )  # fmt: skip
     diff.set_defaults(func=_cmd_board_diff)
 
     bsync = board_sub.add_parser(
@@ -1234,7 +1322,10 @@ def _add_board_subcommand(subparsers) -> None:
         "--freerouting",
         help="Freerouting jar (default: KFORGE_FREEROUTING_JAR or ~/.cache/kforge)",
     )
-    broute.add_argument("--passes", type=int, default=20)
+    broute.add_argument(
+        "--passes", type=int, default=20,
+        help="the most passes the router may make (default: 20)",
+    )  # fmt: skip
     broute.add_argument(
         "--fresh", action="store_true", help="delete all tracks and vias before routing"
     )
@@ -1296,7 +1387,9 @@ def _add_board_subcommand(subparsers) -> None:
         "--lead", type=float, default=1.0, help="straight out of each pad, mm"
     )
     bjoin.add_argument("--width", type=float, default=0.25, help="track width, mm")
-    bjoin.add_argument("--layer", default="F.Cu")
+    bjoin.add_argument(
+        "--layer", default="F.Cu", help="the copper layer to draw on (default: F.Cu)"
+    )
     bjoin.add_argument(
         "--pad",
         action="append",
@@ -1405,7 +1498,10 @@ def _add_board_subcommand(subparsers) -> None:
         help="placement TOML(s) of the parts placed by hand; repeatable",
     )
     bplace.add_argument("--out", required=True, help="the placement TOML to write")
-    bplace.add_argument("--side", choices=("F", "B"), default="F")
+    bplace.add_argument(
+        "--side", choices=("F", "B"), default="F",
+        help="the side of the board to pack onto, front or back (default: F)",
+    )  # fmt: skip
     bplace.add_argument(
         "--pin",
         action="append",
@@ -1454,9 +1550,9 @@ def _add_board_subcommand(subparsers) -> None:
 
 
 def _read_placements(path: Path) -> dict:
-    import tomllib
+    from kforge.config import read_toml
 
-    data = tomllib.loads(path.read_text()).get("place", {})
+    data = read_toml(path).get("place", {})
     out = {}
     for ref, v in data.items():
         missing = [k for k in ("x", "y") if k not in v]
@@ -1935,11 +2031,40 @@ def _add_sch_subcommand(subparsers) -> None:
     render.set_defaults(func=_cmd_sch_render, _parser=render)
 
 
+EXIT_CODES = """\
+Exit codes:
+  0  the command did what was asked; for `gate`, the board is shippable
+  1  a check found something: `gate` has findings that stand, `doctor` a
+     missing tool, `decisions lint` a row out of form
+  2  the command could not run as asked: a missing file, a folder that is
+     not there, an argument it does not take
+"""
+
+
+def _shared_help(parser: argparse.ArgumentParser) -> None:
+    """Say what --repo, --pcb and --sch are on every command that takes one
+    and does not say something of its own. They mean the same everywhere,
+    and twenty copies of one sentence is twenty places to let it drift."""
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for sub in action.choices.values():
+                _shared_help(sub)
+        elif not action.help:
+            own = "" if action.required else "; the repo's own when left out"
+            action.help = {
+                "repo": "the board repo's folder (default: the current folder)",
+                "pcb": f"the board file (.kicad_pcb){own}",
+                "sch": f"the schematic (.kicad_sch){own}",
+            }.get(action.dest)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="kforge",
         description="kicad-forge: build and check KiCad boards, from a netlist"
         " to a fab package. Run `kforge doctor` in a board repo to start.",
+        epilog=EXIT_CODES,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p.add_argument("--version", action="store_true", help="print version")
     p.set_defaults(func=None)
@@ -1957,6 +2082,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_ampacity_subcommand(subparsers)
     _add_sch_subcommand(subparsers)
     _add_lib_subcommand(subparsers)
+    _shared_help(p)
     return p
 
 
@@ -1966,14 +2092,50 @@ def main(argv: list[str] | None = None) -> int:
     if args.version:
         print(f"kforge {__version__}")
         return 0
-    if args.func is not None:
-        try:
-            return args.func(args)
-        except ForgeError as e:
-            print(f"error: {e}", file=sys.stderr)
-            return 2
-    parser.print_help()
-    return 2
+    if args.func is None:
+        parser.print_help()
+        return 2
+    try:
+        _repo_is_there(args)
+        return args.func(args)
+    except ForgeError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    except OSError as e:
+        said = _unusable(e)
+        if said is None:
+            raise
+        print(f"error: {said}", file=sys.stderr)
+        return 2
+
+
+def _repo_is_there(args: argparse.Namespace) -> None:
+    """A command given a repo that does not exist used to carry on: `doctor`
+    reported on it, and `facts show` listed the shipped facts as its own."""
+    given = getattr(args, "repo", None) or []
+    for repo in given if isinstance(given, list) else [given]:
+        if Path(repo).is_dir():
+            continue
+        if Path(repo).exists():
+            raise ForgeError(f"{repo} is a file; a board repo is a folder")
+        raise ForgeError(f"no such folder: {repo}")
+
+
+def _unusable(e: OSError) -> str | None:
+    """A file or folder the command was pointed at and could not use, in
+    one line. None for anything else, which is kforge's own fault and keeps
+    its traceback."""
+    if e.filename is None:
+        return None
+    if isinstance(e, FileNotFoundError):
+        return f"no such file: {e.filename}"
+    if isinstance(e, IsADirectoryError):
+        return f"{e.filename} is a folder, where a file was expected"
+    if isinstance(e, NotADirectoryError):
+        return f"{e.filename} is not a folder"
+    if isinstance(e, PermissionError):
+        return f"no permission to open {e.filename}"
+    return None
 
 
 def forge_alias() -> int:

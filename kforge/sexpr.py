@@ -14,6 +14,7 @@ back exactly what it read.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from kforge import ForgeError
 
@@ -130,6 +131,19 @@ def parse(text: str) -> Node:
 
 # An unquoted atom that contains any of these would re-parse differently.
 _NEEDS_QUOTES = set(' \t\r\n()"\\')
+
+
+def parse_file(path: Path) -> Node:
+    """Parse the KiCad file at PATH. What is wrong with it is said with its
+    name: "unbalanced ')'" alone does not say which of a project's files."""
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        raise ForgeError(f"{path} is not a text file, so not a KiCad file") from None
+    try:
+        return parse(text)
+    except ForgeError as e:
+        raise ForgeError(f"{path} could not be read as a KiCad file: {e}") from None
 
 
 def _atom(a: str) -> str:

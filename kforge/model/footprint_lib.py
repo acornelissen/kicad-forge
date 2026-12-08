@@ -16,7 +16,7 @@ from pathlib import Path
 from kforge import ForgeError
 from kforge.config import COPIES
 from kforge.model.from_pcb import _arc_extremes
-from kforge.sexpr import Node, parse
+from kforge.sexpr import Node, parse_file
 
 _ROOTS = ("footprint", "module")
 _COURTYARD_LAYERS = {"F.CrtYd", "B.CrtYd"}
@@ -117,7 +117,7 @@ def _pad_boxes(root: Node):
 
 
 def load_footprint(path: Path) -> LibraryFootprint:
-    root = parse(path.read_text())
+    root = parse_file(path)
     if root.head not in _ROOTS:
         raise ForgeError(f"{path}: not a footprint file (root is {root.head!r})")
 

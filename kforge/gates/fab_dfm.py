@@ -135,6 +135,7 @@ def _closest_holes(design) -> tuple[float, str, str] | None:
 
 class FabDfm:
     id = "FAB-DFM"
+    what = "the board is inside what its fab house says it can make"
     stages = frozenset({"layout", "fab"})
     origin = (
         "DFM thresholds keyed off one implicit vendor's "

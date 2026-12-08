@@ -21,6 +21,7 @@ BLOCKING = frozenset({"short", "ambiguous", "no-connect"})
 
 class SchGolden:
     id = "SCH-GOLDEN"
+    what = "the schematic is wired the way the golden netlist says"
     stages = frozenset({"sch", "layout", "fab"})
     origin = '"a net existing does not prove the right pins are on it"'
 

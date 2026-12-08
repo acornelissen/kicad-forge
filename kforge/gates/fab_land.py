@@ -102,6 +102,7 @@ def _overlay_findings(ctx, kind: str):
 
 class FabLand:
     id = "FAB-LAND"
+    what = "each part's pads match its measured land pattern, where one is on record"
     stages = frozenset({"fab"})
     origin = "EasyEDA pad geometry has been wrong before"
 

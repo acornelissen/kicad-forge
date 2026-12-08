@@ -124,6 +124,9 @@ def _hung_vias(design: Design, layer: str) -> list[Finding]:
 
 class PcbPlane:
     id = "PCB-PLANE"
+    what = (
+        "a layer declared a plane carries only its pour, and its net's vias land in it"
+    )
     stages = frozenset({"layout", "fab"})
     origin = (
         "ICARUS: a full Freerouting run put 169 nets/1578 track segments on "

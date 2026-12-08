@@ -143,8 +143,11 @@ kforge gate --stage fab       # before ordering
 ```
 
 Exit 0 means shippable. Exit 1 means not shippable, with each finding
-listed by key (a reference, a net, a rule) and a detail line that names
-the fix.
+listed by key (a reference, a net, a rule), a detail line that names
+the fix and, where KiCad located it, its place on the board. Exit 2 means
+the command could not run as asked: a missing file, a folder that is not
+there. `kforge gate --stage layout --list` names the gates a stage runs
+and what each checks, without running them.
 
 "n/a" means a check does not apply to this board, and the gates it
 covers are named again just above the verdict. It never means "could not

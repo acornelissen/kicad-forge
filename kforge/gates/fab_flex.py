@@ -73,6 +73,7 @@ def _on_b_cu(design) -> list[str]:
 
 class FabFlex:
     id = "FAB-FLEX"
+    what = "a flex board carries what only a flex order needs: a drawn stiffener, one copper layer kept to"
     stages = frozenset({"layout", "fab"})
     origin = (
         "A hinge flex drew its stiffener as an outline "

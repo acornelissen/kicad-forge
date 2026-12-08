@@ -14,6 +14,7 @@ BLOCKING = frozenset({"missing", "partial"})
 
 class FabGolden:
     id = "FAB-GOLDEN"
+    what = "every net in the golden netlist is complete"
     stages = frozenset({"fab"})
     origin = '"nothing ships half-wired"'
 

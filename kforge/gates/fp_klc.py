@@ -39,6 +39,7 @@ def _pads_outside(fp) -> list[tuple[str, float]]:
 
 class FpKlc:
     id = "FP-KLC"
+    what = "the repo's own footprint libraries follow KiCad's library conventions"
     stages = frozenset({"layout", "fab"})
     origin = "KLC F9.3: real footprints shipped with no 3D model, or an absolute local filesystem model path"
 

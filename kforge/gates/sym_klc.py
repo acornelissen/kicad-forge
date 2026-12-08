@@ -24,6 +24,7 @@ _REQUIRED_FIELDS = ("Reference", "Value", "Footprint", "Datasheet")
 
 class SymKlc:
     id = "SYM-KLC"
+    what = "the repo's own symbol libraries follow KiCad's library conventions"
     stages = frozenset({"sch"})
     origin = "KLC S5.2/S6.2: real easyeda2kicad-imported symbols shipped with no footprint filters at all"
 

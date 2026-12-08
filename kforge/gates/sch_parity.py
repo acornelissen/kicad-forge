@@ -6,6 +6,7 @@ _FIELDS = (("value", "Value"), ("mpn", "MPN"), ("lcsc", "LCSC"))
 
 class SchParity:
     id = "SCH-PARITY"
+    what = "each part's value, MPN and LCSC number agree between schematic and board"
     stages = frozenset({"sch", "layout", "fab"})
     origin = "IDEN45's 4.22R resistors described as 60 mA parts"
 

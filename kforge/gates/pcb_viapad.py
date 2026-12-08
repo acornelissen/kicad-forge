@@ -31,6 +31,7 @@ from kforge.model.vias import vias_in_pads, vias_touching_pads
 
 class PcbViapad:
     id = "PCB-VIAPAD"
+    what = "a via inside a pad has its plugging and capping declared"
     stages = frozenset({"layout", "fab"})
     origin = "L45: vias sat inside SMD pads, tented (wrong kind of protection)"
 

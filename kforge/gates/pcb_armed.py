@@ -27,6 +27,7 @@ _MIN_RESOLVED_SPOKES = 2
 
 class PcbArmed:
     id = "PCB-ARMED"
+    what = "the board's design rules are set and switched on, so a clean DRC means something"
     stages = frozenset({"layout", "fab"})
     origin = "T45 passed DRC with min_connection = 0.0 and no vias on 3V3"
 

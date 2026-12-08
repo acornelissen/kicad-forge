@@ -51,6 +51,7 @@ def _detail(v) -> str:
 
 class PcbSilk:
     id = "PCB-SILK"
+    what = "no silkscreen over pads, over other silkscreen or off the board's edge"
     stages = frozenset({"layout", "fab"})
     origin = (
         'the 199: silk-over-copper shipped while an error-only DRC said "0 violations"'

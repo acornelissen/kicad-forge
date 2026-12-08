@@ -21,6 +21,7 @@ def _required_nets(repo) -> list[str]:
 
 class SchNetcheck:
     id = "SCH-NETCHECK"
+    what = "no net is left with one pin, and each net kforge.toml requires exists"
     stages = frozenset({"sch", "layout", "fab"})
     origin = '"ERC passing does not prove connectivity"'
 

@@ -57,6 +57,7 @@ def _refs(violations) -> list[str]:
 
 class PcbLib:
     id = "PCB-LIB"
+    what = "each footprint on the board still matches the library it came from"
     stages = frozenset({"layout", "fab"})
     origin = (
         "257 lib_footprint_mismatch violations across "

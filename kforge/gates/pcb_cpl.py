@@ -25,6 +25,7 @@ from kforge.gates.base import Context, Finding, finish, na
 
 class PcbCpl:
     id = "PCB-CPL"
+    what = "the parts in the BOM and the parts in the placement file are the same parts"
     stages = frozenset({"layout", "fab"})
     origin = (
         "2026-08-16: exclude_from_bom and exclude_from_pos_files are "

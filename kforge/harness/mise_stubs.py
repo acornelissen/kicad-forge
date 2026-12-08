@@ -27,6 +27,7 @@ import tomllib
 from pathlib import Path
 
 from kforge import ForgeError, __version__
+from kforge.config import read_toml
 from kforge.harness.splice import repo_file, splice
 from kforge.toml_write import toml_escape
 
@@ -66,7 +67,7 @@ def _pins_forge(repo: Path) -> bool:
     pyproject = repo / "pyproject.toml"
     if not pyproject.exists():
         return False
-    sources = tomllib.loads(pyproject.read_text()).get("tool", {}).get("uv", {})
+    sources = read_toml(pyproject).get("tool", {}).get("uv", {})
     return "kicad-forge" in sources.get("sources", {})
 
 

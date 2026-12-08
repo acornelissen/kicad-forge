@@ -23,6 +23,7 @@ _THICKNESS_TOLERANCE_MM = 0.05
 
 class FabStackup:
     id = "FAB-STACKUP"
+    what = "the board declares its copper finish, and has the layers and thickness the repo says"
     stages = frozenset({"fab"})
     origin = "IDEN45: no stackup block meant the job file said 'Finish None'"
 

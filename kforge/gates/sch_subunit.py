@@ -7,6 +7,7 @@ from kforge.sch.read import load_hierarchy
 
 class SchSubunit:
     id = "SCH-SUBUNIT"
+    what = "every symbol the schematic carries is named so that KiCad loads all of its pins"
     stages = frozenset({"sch", "layout", "fab"})
     origin = (
         "2026-08-14: prefixed sub-units hard-fail; a bare parent "

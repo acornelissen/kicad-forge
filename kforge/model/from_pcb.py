@@ -28,7 +28,7 @@ from kforge.model import (
     lcsc_number,
     pick,
 )
-from kforge.sexpr import Node, parse
+from kforge.sexpr import Node, parse_file
 
 _COPPER_TYPES = ("signal", "power", "mixed")
 _EDGE_CUTS_GRAPHICS = ("gr_line", "gr_rect", "gr_arc", "gr_poly", "gr_circle")
@@ -687,7 +687,7 @@ def _zone_outlines(root: Node) -> tuple[ZoneOutline, ...]:
 
 
 def load_pcb(path: Path) -> Design:
-    root = parse(path.read_text())
+    root = parse_file(path)
     _check_version(root, path)
     d = Design(source=path, kind="pcb")
     d.stackup = Stackup(

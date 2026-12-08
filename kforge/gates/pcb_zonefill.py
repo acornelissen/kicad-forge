@@ -145,6 +145,7 @@ def _no_comparison(gate, ctx, unpoured: list[Finding], why: str):
 
 class PcbZonefill:
     id = "PCB-ZONEFILL"
+    what = "the copper pours saved in the board file are what a fresh pour gives"
     stages = frozenset({"layout", "fab"})
     origin = (
         "ICARUS field report 2026-08-16: a board edited after its last pour "

@@ -24,7 +24,7 @@ from kforge import ForgeError
 from kforge.config import env
 from kforge.kicad import stock_library_dir
 from kforge.sch.geometry import Box
-from kforge.sexpr import Node, Quoted, parse
+from kforge.sexpr import Node, Quoted, parse_file
 
 BUNDLED_SYMBOLS = Path("/Applications/KiCad/KiCad.app/Contents/SharedSupport/symbols")
 
@@ -194,7 +194,7 @@ class SymbolLibraries:
                     f"symbol library {lib!r} not found at {path}; "
                     f"pass --sym-lib {lib}=PATH"
                 )
-            root = parse(path.read_text())
+            root = parse_file(path)
             self._files[lib] = {s.atom(): s for s in root.all("symbol")}
         return self._files[lib]
 

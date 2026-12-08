@@ -77,6 +77,7 @@ def _run(gate, ctx, refuse):
 
 class SchErc:
     id = "SCH-ERC"
+    what = "KiCad's electrical rules check, allowing only a label whose other end is not drawn yet"
     stages = frozenset({"sch", "layout", "fab"})
     origin = '"a board captured sheet by sheet can never pass a plain ERC"'
 
@@ -86,6 +87,7 @@ class SchErc:
 
 class FabErc:
     id = "FAB-ERC"
+    what = "KiCad's electrical rules check, with every net's other end drawn"
     stages = frozenset({"fab"})
     origin = '"nothing ships with a net that goes nowhere"'
 

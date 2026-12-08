@@ -43,6 +43,7 @@ def is_fiducial(part: Part) -> bool:
 
 class FabFiducial:
     id = "FAB-FIDUCIAL"
+    what = "each side with assembled SMD parts has three fiducials"
     stages = frozenset({"fab"})
     origin = (
         "Diptynch Rev A: NextPCB's DFM found no fiducials on main or half-b, "

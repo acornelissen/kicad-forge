@@ -93,7 +93,11 @@ one blocks.
 2. **After placement or routing:** `kforge gate --stage layout`
 3. **Before ordering anything:** `kforge gate --stage fab`
 
-Exit 0 = SHIPPABLE. Exit 1 = NOT SHIPPABLE, findings listed with keys. A
+Exit 0 = SHIPPABLE. Exit 1 = NOT SHIPPABLE, findings listed with keys.
+Exit 2 = the command could not run as asked (a missing file, a folder
+that is not there, a bad argument): read the `error:` line on stderr, it
+is not a verdict on the board. `kforge gate --stage layout --list` names
+the stage's gates and what each checks. A
 finding that repeats word for word is one line with its count, and a gate
 shows its first 20 different findings and counts the rest: `--all` prints
 every one. A finding KiCad's DRC located ends with where it is, `at (x, y)

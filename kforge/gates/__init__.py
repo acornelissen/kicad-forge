@@ -88,6 +88,12 @@ def all_gates() -> list:
     ]
 
 
+def what(gate) -> str:
+    """What a gate checks, in a line, for `kforge gate --list`. Its origin
+    says why it exists; this says what a pass means."""
+    return gate.what
+
+
 def run_stage(ctx: Context, stage: str) -> list[CheckResult]:
     if stage not in STAGES:
         raise ForgeError(f"unknown stage {stage!r}; stages are {STAGES}")

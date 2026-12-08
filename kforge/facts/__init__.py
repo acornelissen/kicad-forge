@@ -46,7 +46,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from kforge import ForgeError
-from kforge.config import CONFIG, FACTS_DIR, repo_path
+from kforge.config import CONFIG, FACTS_DIR, read_toml, repo_path
 from kforge.model import Design, lcsc_number, library_basename, same_land
 from kforge.toml_write import toml_escape
 
@@ -244,7 +244,7 @@ def _rotations_from(rotations_dir) -> dict[tuple[str, str], RotationFact]:
     for entry in sorted(rotations_dir.iterdir(), key=lambda p: p.name):
         if not entry.name.endswith(".toml") or entry.name == "nonpolar.toml":
             continue
-        data = tomllib.loads(entry.read_text())
+        data = read_toml(entry)
         for name in _ROTATION_PROVENANCE_FIELDS:
             if name not in data:
                 raise ForgeError(
@@ -414,7 +414,7 @@ def _lands_from(lands_dir) -> dict[tuple[str, str], LandFact]:
     for entry in sorted(lands_dir.iterdir(), key=lambda p: p.name):
         if not entry.name.endswith(".toml"):
             continue
-        data = tomllib.loads(entry.read_text())
+        data = read_toml(entry)
         pads = tuple(sorted(tuple(p) for p in data["pads"]))
         mpn = data.get("mpn", entry.name.removesuffix(".toml"))
         footprint = library_basename(data.get("footprint", ""))
@@ -566,7 +566,7 @@ def load_fab(name: str = "jlcpcb") -> dict:
     """Fab-specific facts, including deliberately open questions (`status =
     "open"`) that have not been resolved yet."""
     f = _root() / "fab" / f"{name}.toml"
-    return tomllib.loads(f.read_text())
+    return read_toml(f)
 
 
 def render_rotation_toml(fact: RotationFact) -> str:
@@ -682,13 +682,13 @@ def write_rotation_fact(
     if dest.exists():
         before = dest
     elif old_name.exists() and same_land(
-        tomllib.loads(old_name.read_text()).get("footprint", ""), footprint
+        read_toml(old_name).get("footprint", ""), footprint
     ):
         before = old_name
     if not note and before is not None:
         # Recording again must not lose what the note says about the part:
         # it was dropped unless typed in again.
-        kept = tomllib.loads(before.read_text()).get("note", "")
+        kept = read_toml(before).get("note", "")
         fact = dataclasses.replace(fact, note=str(kept))
     dest.write_text(render_rotation_toml(fact))
     if before is not None and before != dest:
@@ -839,7 +839,7 @@ def load_fab_profile(name: str) -> FabProfile:
         raise ForgeError(
             f"unknown fab house {name!r}; kforge/facts/fab/ has no {name}.toml"
         )
-    data = tomllib.loads(f.read_text())
+    data = read_toml(f)
     for field_name in _FAB_PROVENANCE_FIELDS:
         if field_name not in data:
             raise ForgeError(f"{name}.toml: profile missing provenance {field_name!r}")

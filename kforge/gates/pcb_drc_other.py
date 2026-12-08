@@ -52,6 +52,7 @@ def _note(vtype: str) -> str:
 
 class PcbDrcOther:
     id = "PCB-DRC-OTHER"
+    what = "every other category KiCad's DRC reports, so that none is dropped unseen"
     stages = frozenset({"layout", "fab"})
     origin = (
         "Two private allowlists discarded 55 of KiCad's "

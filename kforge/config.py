@@ -77,11 +77,22 @@ def env(name: str) -> str | None:
     return value or None
 
 
+def read_toml(path: Path) -> dict:
+    """The TOML file at PATH. What is wrong with it is said with its name:
+    a parser's "expected ']'" alone does not say which file to open."""
+    try:
+        return tomllib.loads(path.read_text(encoding="utf-8"))
+    except UnicodeDecodeError:
+        raise ForgeError(f"{path} is not a text file, so not TOML") from None
+    except tomllib.TOMLDecodeError as e:
+        raise ForgeError(f"{path} is not valid TOML: {e}") from None
+
+
 def load_repo_toml(repo: Path, filename: str) -> dict:
     f = repo_path(repo, filename)
     if not f.exists():
         return {}
-    return tomllib.loads(f.read_text())
+    return read_toml(f)
 
 
 # Folders a search for boards never enters: tool state and installed code.

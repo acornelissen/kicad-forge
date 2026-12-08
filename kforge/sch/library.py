@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from kforge.config import COPIES
-from kforge.sexpr import parse
+from kforge.sexpr import parse_file
 
 # .history/: editor/backup snapshots. -bak, .autosave: manual/editor
 # backups. Mirrors kforge.cli.discover.EXCLUDE.
@@ -39,7 +39,7 @@ class SymbolLibrary:
 
 
 def load_symbol_library(path: Path) -> SymbolLibrary:
-    root = parse(path.read_text())
+    root = parse_file(path)
     symbols = [
         LibrarySymbol(
             name=sym.atom(),

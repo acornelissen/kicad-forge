@@ -20,6 +20,7 @@ from kforge.harness.sync import installed_block_version
 
 class HarnessSync:
     id = "HARNESS-SYNC"
+    what = "the rules kforge generated into CLAUDE.md and mise.toml are this version's"
     stages = frozenset({"fab"})
     origin = "a wrong rule sat unchallenged in ICARUS's CLAUDE.md for months"
 

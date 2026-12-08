@@ -260,6 +260,7 @@ def _plots_gerbers(cmd: str) -> bool:
 
 class FabLayers:
     id = "FAB-LAYERS"
+    what = "each gerber export names its layers, whatever a KiCad session has enabled"
     stages = frozenset({"fab"})
     origin = "kicad-cli plots every enabled layer without --layers"
 

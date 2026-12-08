@@ -83,6 +83,7 @@ _REFUSALS = {
 
 class FabRot:
     id = "FAB-ROT"
+    what = "every part to be placed has a measured rotation for the placement file"
     stages = frozenset({"fab"})
     origin = "the SOT-23-6 pair ninety degrees apart: C205990 vs C58756"
 

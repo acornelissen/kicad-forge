@@ -16,6 +16,7 @@ from kforge.gates.base import Context, Finding, finish, na
 
 class PcbOutline:
     id = "PCB-OUTLINE"
+    what = "nothing is built outside the board outline"
     stages = frozenset({"layout", "fab"})
     origin = "T45: four mounting holes sat 37-53mm outside the board profile"
 

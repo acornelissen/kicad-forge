@@ -113,6 +113,7 @@ def _checked(ref: str, circuit: _Circuit) -> bool:
 
 class SchDatasheet:
     id = "SCH-DATASHEET"
+    what = "the circuit round each part is what its datasheet asks for"
     stages = frozenset({"sch", "layout", "fab"})
     origin = (
         "each finding cites the datasheet requirement it enforces; a circuit "
