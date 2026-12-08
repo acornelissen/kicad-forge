@@ -9,19 +9,19 @@ on: [pull_request]
 
 jobs:
   sch:
-    uses: acornelissen/kicad-forge/.github/workflows/gate.yml@v0.2.3
+    uses: acornelissen/kicad-forge/.github/workflows/gate.yml@v0.2.4
     with:
       stage: sch
-      kforge-ref: v0.2.3
+      kforge-ref: v0.2.4
   # Turn these on once qwiic-power.kicad_pcb is committed. Before that they
   # refuse, correctly: there is no board to check.
   # layout:
-  #   uses: acornelissen/kicad-forge/.github/workflows/gate.yml@v0.2.3
+  #   uses: acornelissen/kicad-forge/.github/workflows/gate.yml@v0.2.4
   #   with:
   #     stage: layout
-  #     kforge-ref: v0.2.3
+  #     kforge-ref: v0.2.4
   # fab:
-  #   uses: acornelissen/kicad-forge/.github/workflows/gate.yml@v0.2.3
+  #   uses: acornelissen/kicad-forge/.github/workflows/gate.yml@v0.2.4
   #   with:
   #     stage: fab
-  #     kforge-ref: v0.2.3
+  #     kforge-ref: v0.2.4
