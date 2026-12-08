@@ -23,6 +23,7 @@ from collections.abc import Callable
 
 from kforge import ForgeError
 from kforge.model import lcsc_number
+from kforge.source.reply import not_json, shown
 
 API = "https://easyeda.com/api/products/{lcsc}/components"
 
@@ -94,15 +95,16 @@ def component_pads(
     try:
         d = json.loads(text)
     except json.JSONDecodeError:
-        raise SourceError(f"not JSON, first 300 bytes:\n{text[:300]}") from None
+        raise SourceError(not_json(text)) from None
     if not d.get("success"):
         raise SourceError(
-            f"{lcsc}: EasyEDA returned {d.get('code')}: {d.get('message')}"
+            f"{lcsc}: EasyEDA returned {shown(d.get('code'))}: "
+            f"{shown(d.get('message'))}"
         )
     try:
         shape = d["result"]["packageDetail"]["dataStr"]["shape"]
     except KeyError as e:
-        raise SourceError(f"missing key {e} in response: {text[:300]}") from None
+        raise SourceError(f"missing key {e} in reply: {shown(text)}") from None
 
     # The footprint's origin: JLCPCB places this point at the CPL
     # coordinate. Absent in trimmed fixtures, where the canvas origin stands.

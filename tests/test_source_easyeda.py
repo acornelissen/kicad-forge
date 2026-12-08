@@ -54,6 +54,23 @@ def test_component_pads_not_json_raises():
         component_pads("C2286", fetch=_fetch_returning("<html>not json</html>"))
 
 
+def test_component_pads_never_prints_a_reply_as_it_arrived():
+    page = "<!DOCTYPE html>\n<html>\n<head>\x1b[2J" + "x" * 900
+    with pytest.raises(SourceError) as e:
+        component_pads("C2286", fetch=_fetch_returning(page))
+    said = str(e.value)
+    assert said.isprintable()
+    assert "<" not in said
+    assert len(said) < 200
+
+
+def test_component_pads_keeps_a_refusal_printable():
+    body = json.dumps({"success": False, "code": 500, "message": "a\x1b[2J\nb"})
+    with pytest.raises(SourceError) as e:
+        component_pads("C1", fetch=_fetch_returning(body))
+    assert str(e.value).isprintable()
+
+
 def test_component_pads_transport_failure_raises_source_error():
     def broken_fetch(url: str) -> str:
         raise ConnectionError("no route to host")

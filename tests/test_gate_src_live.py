@@ -158,6 +158,22 @@ def test_a_part_that_could_not_be_checked_says_so(tmp_path):
     assert all("could not check" in f.detail for f in r.findings), r.findings
 
 
+def test_a_web_page_for_an_answer_is_one_line_a_part(tmp_path):
+    """The service limiting requests answers with its web page. Each part
+    says so in a line; none of the page reaches the gate's output."""
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(PCB)
+
+    def fetch(url, body):
+        return '<!DOCTYPE html>\n<html lang="en">\n<head><script>x</script>'
+
+    r = SrcLive().run(Context(repo=tmp_path, pcb=pcb, extras={FETCH_KEY: fetch}))
+    assert r.status == "fail"
+    for f in r.findings:
+        assert "could not check" in f.detail
+        assert "\n" not in f.detail and "<" not in f.detail, f.detail
+
+
 # --- the house a board goes to decides where stock is checked
 
 MPN_PCB = """(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal))

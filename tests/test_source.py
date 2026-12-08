@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from kforge.source.jlcpcb import API, SourceError, search, stock
+from kforge.source.jlcpcb import API, SourceError, row, search, stock
 
 
 def _ok_response(items):
@@ -38,6 +38,50 @@ def test_search_loud_on_bad_code():
 def test_search_loud_on_non_json():
     with pytest.raises(SourceError):
         search("x", fetch=lambda u, b: "<html>akamai says no</html>")
+
+
+# A reply is somebody else's text. On 2026-12-08 JLCPCB answered a run of
+# stock lookups with its web page, and every part's finding carried 300
+# bytes of that page across four lines of the gate's output.
+PAGE = (
+    '<!DOCTYPE html>\n<html lang="en">\n<head><script>(function(w,i,g)'
+    "{w[g]=w[g]||[]})(window,'GTM-0000000','tags');</script>\n<title>x</title>"
+)
+
+
+def test_a_web_page_in_place_of_data_is_said_in_one_line():
+    with pytest.raises(SourceError) as e:
+        search("x", fetch=lambda u, b: PAGE)
+    said = str(e.value)
+    assert "\n" not in said
+    assert "<" not in said
+    assert "web page" in said
+    assert "again" in said
+
+
+def test_a_reply_is_never_printed_as_it_arrived():
+    """A terminal acts on an escape sequence, wherever it came from."""
+    with pytest.raises(SourceError) as e:
+        search("x", fetch=lambda u, b: "\x1b]0;owned\x07 not\r\njson " + "A" * 900)
+    said = str(e.value)
+    assert said.isprintable()
+    assert len(said) < 200
+
+
+def test_a_refusal_that_names_its_reason_keeps_it_printable():
+    reply = json.dumps({"code": 403, "message": "no\x1b[2J\nsecond line"})
+    with pytest.raises(SourceError) as e:
+        search("x", fetch=lambda u, b: reply)
+    assert str(e.value).isprintable()
+
+
+def test_a_reply_of_the_wrong_shape_is_shown_on_one_line():
+    reply = json.dumps({"code": 200, "data": {"note": "x\ny" * 200}})
+    with pytest.raises(SourceError) as e:
+        search("x", fetch=lambda u, b: reply)
+    said = str(e.value)
+    assert said.isprintable()
+    assert len(said) < 200
 
 
 def test_stock_exact_match_only():
@@ -118,3 +162,17 @@ def test_curl_names_why_it_failed(monkeypatch):
     ):
         jlcpcb._curl_fetch("https://x", "{}")
     assert "-sS" in curl.calls[0]
+
+
+def test_a_catalogue_row_is_printable_whatever_the_supplier_wrote():
+    hit = {
+        "componentCode": "C1",
+        "stockCount": 5,
+        "componentLibraryType": "base",
+        "componentBrandEn": "ACME\x1b[2J",
+        "componentModelEn": "X1",
+        "describe": "10k\r\n\x1b]0;title\x07 resistor",
+    }
+    line = row(hit)
+    assert line.isprintable()
+    assert line.startswith("C1 ") and "resistor" in line

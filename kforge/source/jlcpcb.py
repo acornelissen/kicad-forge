@@ -33,6 +33,7 @@ from dataclasses import dataclass
 
 from kforge import ForgeError
 from kforge.source.easyeda import CURL
+from kforge.source.reply import not_json, printable, shown
 
 API = (
     "https://jlcpcb.com/api/overseas-pcb-order/v1"
@@ -129,13 +130,15 @@ def search(
     try:
         d = json.loads(text)
     except json.JSONDecodeError:
-        raise SourceError(f"not JSON, first 300 bytes:\n{text[:300]}") from None
+        raise SourceError(not_json(text)) from None
     if d.get("code") != 200:
-        raise SourceError(f"API returned {d.get('code')}: {d.get('message')}")
+        raise SourceError(
+            f"API returned {shown(d.get('code'))}: {shown(d.get('message'))}"
+        )
     try:
         return d["data"]["componentPageInfo"]["list"]
     except KeyError as e:
-        raise SourceError(f"missing key {e} in response: {text[:300]}") from None
+        raise SourceError(f"missing key {e} in reply: {shown(text)}") from None
 
 
 @dataclass(frozen=True)
@@ -179,7 +182,8 @@ def row(c: dict) -> str:
     lib = {"base": "BASIC", "expand": "extended"}.get(
         c.get("componentLibraryType"), c.get("componentLibraryType") or "?"
     )
-    return (
+    # The catalogue's text is the supplier's, and goes to a terminal.
+    return printable(
         f"{c['componentCode']:<10} {lib:<8} {c['stockCount']:>8,}  "
         f"{price:>8}  {c.get('componentBrandEn', '')[:18]:<18} "
         f"{c.get('componentModelEn', '')[:26]:<26} {c.get('describe', '')[:60]}"
