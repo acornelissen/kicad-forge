@@ -97,6 +97,39 @@ def _nets(v) -> list[str]:
     return sorted({m.lstrip("/") for m in _NET_RE.findall(text)})
 
 
+def _unrouted_findings(unrouted: list[dict]) -> list[Finding]:
+    """One finding for each net with a connection missing, keyed on the net.
+
+    KiCad names a different pair of items for the same missing connection
+    from one run to the next, and on a half-routed board even their number
+    moves: three runs of one unchanged board reported 319, 312 and 307. The
+    net is what stays put, so it is the key, and the count is in the words
+    only. A fingerprint of the items, which every other category is keyed
+    on, gave an unrouted connection a new key on every run.
+    """
+    by_net: dict[str, list[dict]] = {}
+    findings = []
+    for v in unrouted:
+        nets = _nets(v)
+        if nets:
+            by_net.setdefault("+".join(nets), []).append(v)
+        else:  # nothing to key on but what KiCad wrote
+            findings.append(
+                Finding(
+                    key=finding_key(v["type"], "", violation_digest(v["type"], v)),
+                    detail=v.get("description", "")[:120],
+                )
+            )
+    for net, group in sorted(by_net.items()):
+        n = len(group)
+        ends = " and ".join(i.get("description", "") for i in group[0].get("items", []))
+        detail = f"{n} missing connection{'' if n == 1 else 's'} on {net}"
+        if ends:
+            detail += f"; KiCad names, for one: {ends}"
+        findings.append(Finding(key=f"unconnected_items:{net}", detail=detail[:240]))
+    return findings
+
+
 class PcbDrc:
     id = "PCB-DRC"
     stages = frozenset({"layout", "fab"})
@@ -118,7 +151,8 @@ class PcbDrc:
         violations = [
             v for v in report.get("violations", []) if v.get("type") in _TRACKED_TYPES
         ]
-        items = violations + report.get("unconnected_items", [])
+        unrouted = report.get("unconnected_items", [])
+        items = violations + unrouted
 
         findings = []
 
@@ -153,8 +187,8 @@ class PcbDrc:
                     )
                 )
 
-        places = _neck_places(ctx.pcb, items)
-        for i, v in enumerate(items):
+        places = _neck_places(ctx.pcb, violations)
+        for i, v in enumerate(violations):
             vtype = v["type"]
             nets = _nets(v)
             digest = violation_digest(vtype, v)
@@ -165,11 +199,11 @@ class PcbDrc:
                 )
             )
 
-        unconnected_count = len(items) - len(violations)
+        findings += _unrouted_findings(unrouted)
         return finish(
             self,
             ctx,
             findings,
             f"{len(violations)} short/clearance/via/width violation(s), "
-            f"{unconnected_count} unconnected item(s)",
+            f"{len(unrouted)} unconnected item(s)",
         )

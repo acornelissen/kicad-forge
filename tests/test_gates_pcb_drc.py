@@ -154,6 +154,82 @@ def test_flags_unconnected_items(tmp_path, monkeypatch):
     assert r.findings[0].key.startswith("unconnected_items:")
 
 
+def _unrouted(*pairs):
+    """A DRC report of unrouted connections, each a pair of item texts."""
+    return {
+        "violations": [],
+        "unconnected_items": [
+            {
+                "type": "unconnected_items",
+                "description": "Missing connection between items",
+                "items": [{"description": a}, {"description": b}],
+            }
+            for a, b in pairs
+        ],
+    }
+
+
+# KiCad 10.0.8 names a different pair of items for the same unrouted
+# connection from one run to the next. Three runs of ICARUS's mono coupon
+# gave 68 of them over 45 nets every time, and three different sets of keys.
+RUN_1 = _unrouted(
+    ("Track [/B_SW8] on In2.Cu, length 1.1 mm", "Pad 2 [/B_SW8] of D7 on F.Cu"),
+    ("Via [/B_SW8] on F.Cu - B.Cu", "Pad 1 [/B_SW8] of D9 on F.Cu"),
+    ("Pad 2 [/C_CS24] of D3 on F.Cu", "Track [/C_CS24] on F.Cu, length 0.3 mm"),
+)
+RUN_2 = _unrouted(
+    ("Pad 2 [/C_CS24] of D3 on F.Cu", "Track [/C_CS24] on In2.Cu, length 2.0 mm"),
+    ("Track [/B_SW8] on F.Cu, length 0.4 mm", "Pad 2 [/B_SW8] of D8 on F.Cu"),
+    ("Pad 1 [/B_SW8] of D9 on F.Cu", "Track [/B_SW8] on In1.Cu, length 3.2 mm"),
+)
+
+
+def _drc_of(tmp_path, monkeypatch, report, overrides=()):
+    from kforge.gates import base
+
+    monkeypatch.setattr(base, "drc_json", lambda pcb: report)
+    ctx = Context(repo=tmp_path, pcb=_board(tmp_path), overrides=list(overrides))
+    return PcbDrc().run(ctx)
+
+
+def test_an_unrouted_net_is_one_finding_keyed_on_the_net(tmp_path, monkeypatch):
+    r = _drc_of(tmp_path, monkeypatch, RUN_1)
+    assert [f.key for f in r.findings] == [
+        "unconnected_items:B_SW8",
+        "unconnected_items:C_CS24",
+    ]
+    assert "2 missing connections on B_SW8" in r.findings[0].detail
+    assert "1 missing connection on C_CS24" in r.findings[1].detail
+    assert "3 unconnected item(s)" in r.evidence
+
+
+def test_an_unrouted_net_keeps_its_key_from_run_to_run(tmp_path, monkeypatch):
+    first = _drc_of(tmp_path, monkeypatch, RUN_1)
+    second = _drc_of(tmp_path, monkeypatch, RUN_2)
+    assert [f.key for f in first.findings] == [f.key for f in second.findings]
+
+
+def test_an_accepted_unrouted_net_stays_accepted(tmp_path, monkeypatch):
+    from kforge.gates.overrides import Override
+
+    why = [
+        Override(gate="PCB-DRC", key=k, because="joined on the mating board", date="2026-12-08")
+        for k in ("unconnected_items:B_SW8", "unconnected_items:C_CS24")
+    ]  # fmt: skip
+    for report in (RUN_1, RUN_2):
+        r = _drc_of(tmp_path, monkeypatch, report, overrides=why)
+        assert r.status == "pass", r.findings
+
+
+def test_an_unrouted_connection_that_names_no_net_is_still_reported(
+    tmp_path, monkeypatch
+):
+    report = _unrouted(("Pad 1 of H1 on F.Cu", "Pad 1 of H2 on F.Cu"))
+    r = _drc_of(tmp_path, monkeypatch, report)
+    assert r.status == "fail" and len(r.findings) == 1
+    assert r.findings[0].key.startswith("unconnected_items:")
+
+
 def test_distinct_violations_same_nets_get_different_keys(tmp_path, monkeypatch):
     from kforge.gates import base
 
