@@ -1,3 +1,5 @@
+import pytest
+
 from kforge import __version__
 from kforge.harness.mise_stubs import installed_block_version, sync_repo
 
@@ -259,7 +261,7 @@ def test_sync_is_silent_about_a_block_an_older_kforge_wrote(tmp_path, capsys):
         'run = "uv run kforge gate --stage sch --sch hw/main.kicad_sch --pcb hw/main.kicad_pcb"\n\n'
         '[tasks."kforge:gate-sch"]\n'
         'run = ["uv run kforge gate --stage sch --sch hw/main.kicad_sch --pcb hw/main.kicad_pcb", '
-        "\"kforge gate --stage sch --pcb 'hw/my board.kicad_pcb'\"]\n\n"
+        "\"kforge gate --stage sch --pcb 'hw/my board (rev 2).kicad_pcb'\"]\n\n"
         '[tasks."forge:gate-layout"]\n'
         'run = "forge gate --stage layout"\n\n'
         '[tasks."kforge:harness-sync"]\n'
@@ -268,6 +270,40 @@ def test_sync_is_silent_about_a_block_an_older_kforge_wrote(tmp_path, capsys):
     )
     status, said = _sync_said(tmp_path, capsys, old)
     assert (status, said) == ("updated", "")
+
+
+# kforge 0.1.0 wrote a path with a space in it unquoted. Moving IDEN45 to
+# 0.2.1 listed every task of its old block as hand-written, 40 lines of it.
+SPACED = (
+    "# forge:begin v0.1.0\n"
+    '[tasks."forge:gate-fab:LED Sourcev3"]\n'
+    'run = "kforge gate --stage fab --sch KiCAD files/L45 LED/v3/LED Sourcev3.kicad_sch '
+    '--pcb KiCAD files/L45 LED/v3/LED Sourcev3.kicad_pcb"\n'
+    "# forge:end\n"
+)
+
+
+def test_sync_is_silent_about_an_old_block_with_a_space_in_a_path(tmp_path, capsys):
+    status, said = _sync_said(tmp_path, capsys, SPACED)
+    assert (status, said) == ("updated", "")
+
+
+@pytest.mark.parametrize(
+    "added",
+    [
+        "; echo done",
+        "&& make fab",
+        "| tee KiCAD files/log.kicad_pcb",
+        "extra.txt",
+        "$(make fab) x.kicad_pcb",
+    ],
+)
+def test_a_command_added_after_a_spaced_path_is_still_named(tmp_path, capsys, added):
+    text = SPACED.replace('LED Sourcev3.kicad_pcb"', f'LED Sourcev3.kicad_pcb {added}"')
+    assert added in text
+    status, said = _sync_said(tmp_path, capsys, text)
+    assert status == "updated"
+    assert "forge:gate-fab:LED Sourcev3: run = " in said
 
 
 def test_sync_names_a_task_with_a_setting_kforge_never_writes(tmp_path, capsys):

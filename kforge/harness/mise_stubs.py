@@ -209,11 +209,35 @@ def _generated(run: str) -> bool:
         ["fab"],
     ):
         return False
-    paths = rest[3:]
-    for flag in ("--sch", "--pcb"):
-        if paths[:1] == [flag] and len(paths) >= 2:
-            paths = paths[2:]
-    return not paths
+    left = rest[3:]
+    for flag, suffix in (("--sch", ".kicad_sch"), ("--pcb", ".kicad_pcb")):
+        if left[:1] == [flag]:
+            taken = _path_words(left[1:], suffix)
+            if not taken:
+                return False
+            left = left[1 + taken :]
+    return not left
+
+
+# What a shell acts on. A word holding one is a command, not part of a path.
+_SHELL = set(";|&$<>`()")
+
+
+def _path_words(words: list[str], suffix: str) -> int:
+    """How many of WORDS make up one board path ending in SUFFIX, or 0.
+
+    A quoted path is one word. kforge 0.1.0 wrote a path with a space in it
+    unquoted, so an old block's path runs over several words; it ends at
+    the first that carries the file's suffix.
+    """
+    if words[:1] and words[0].endswith(suffix):
+        return 1
+    for n, word in enumerate(words, start=1):
+        if word.startswith("-") or _SHELL & set(word):
+            return 0
+        if word.endswith(suffix):
+            return n
+    return 0
 
 
 def hand_written(block: str) -> list[str]:
