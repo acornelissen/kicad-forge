@@ -28,7 +28,7 @@ import datetime
 from concurrent.futures import ThreadPoolExecutor
 
 from kforge.facts import load_fab_profile
-from kforge.gates.base import Context, Finding, finish, na
+from kforge.gates.base import UNCHECKED_KEY, Context, Finding, finish, na
 from kforge.source.jlcpcb import SourceError, stock
 
 FETCH_KEY = "fetch"  # ctx.extra(FETCH_KEY): injectable jlcpcb.stock() fetch, test seam
@@ -64,7 +64,12 @@ class SrcLive:
             try:
                 s = stock(lcsc, fetch=fetch)
             except SourceError as e:
-                return Finding(key=lcsc, detail=f"{lcsc}: could not check stock: {e}")
+                # Not a stock answer, so not under the part's own key: an
+                # accept for "none on the shelf" must not cover "never asked".
+                return Finding(
+                    key=f"{UNCHECKED_KEY}:{lcsc}",
+                    detail=f"{lcsc}: could not check stock: {e}",
+                )
             if s is None:
                 return Finding(key=lcsc, detail=f"{lcsc}: not in JLCPCB catalogue")
             if s.stock == 0:

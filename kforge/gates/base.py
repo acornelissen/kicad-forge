@@ -180,8 +180,10 @@ def finish(
     Status is "fail" iff any unaccepted findings remain.
     """
     keys = {(o.gate, current_key(o.key)) for o in ctx.overrides}
-    accepted = [f for f in findings if (gate.id, f.key) in keys]
-    open_ = [f for f in findings if (gate.id, f.key) not in keys]
+    accepted, open_ = [], []
+    for f in findings:
+        settled = (gate.id, f.key) in keys and not could_not_check(f.key)
+        (accepted if settled else open_).append(f)
     return CheckResult(
         gate_id=gate.id,
         status="fail" if open_ else "pass",
@@ -197,6 +199,15 @@ def finish(
 # one finding it carries.
 UNCHECKED = "could not check"
 UNCHECKED_KEY = "unchecked"
+
+
+def could_not_check(key: str) -> bool:
+    """The key of something a gate could not look at: the whole check
+    (`unchecked`), or one thing among those it did check (`unchecked:C123`,
+    a part whose stock lookup failed). No override settles either. The
+    finding is about the run, and an accept would pass whatever the gate
+    would have found there on every later run."""
+    return key == UNCHECKED_KEY or key.startswith(UNCHECKED_KEY + ":")
 
 
 def unchecked(gate: Gate, why: str) -> CheckResult:

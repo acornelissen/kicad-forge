@@ -33,7 +33,7 @@ from dataclasses import dataclass
 
 from kforge import ForgeError
 from kforge.source.easyeda import CURL
-from kforge.source.reply import not_json, printable, shown
+from kforge.source.reply import is_web_page, not_json, printable, shown
 
 API = (
     "https://jlcpcb.com/api/overseas-pcb-order/v1"
@@ -59,6 +59,8 @@ class SourceError(ForgeError):
 # so a real "not found" or bad response still fails the first time.
 _ATTEMPTS = 3
 _BACKOFF_S = 1.0
+# How long to leave the service alone when it answers with its web page.
+_THROTTLED_WAIT_S = 3.0
 
 
 def _curl_fetch(url: str, body: str) -> str:
@@ -118,6 +120,11 @@ def search(
     )
     try:
         text = fetch(API, body)
+        if is_web_page(text):
+            # The service limiting requests. It answers a moment later,
+            # so ask once more; a second page is the error it reports.
+            time.sleep(_THROTTLED_WAIT_S)
+            text = fetch(API, body)
     except SourceError:
         raise
     except Exception as e:

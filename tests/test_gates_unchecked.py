@@ -368,6 +368,32 @@ def test_a_run_with_a_finding_and_a_refusal_says_which_is_which(
     )
 
 
+def test_a_gate_that_checked_some_and_not_all_says_so(tmp_path, capsys, monkeypatch):
+    """SRC-LIVE reaches the catalogue for most parts and not for one. The
+    part out of stock can be accepted; the one never checked cannot."""
+    from kforge import gates
+    from kforge.gates.base import Finding, finish
+
+    class Partly:
+        id, stages, origin = "PARTLY", frozenset({"sch"}), "a lookup that failed"
+
+        def run(self, ctx):
+            found = [
+                Finding(key="C1", detail="C1: 0 in stock"),
+                Finding(key="unchecked:C2", detail="C2: could not check stock"),
+            ]
+            return finish(self, ctx, found, "2 parts")
+
+    monkeypatch.setattr(gates, "all_gates", lambda: [Partly()])
+    _, lines = _gate_lines(tmp_path, capsys)
+    assert lines[-4] == "1 gate(s) failed: PARTLY"
+    assert lines[-3].startswith("fix each finding, or record why it stands")
+    assert lines[-2] == (
+        "could not check all of: PARTLY. No accept settles a finding keyed "
+        "unchecked; its line above says what stopped it"
+    )
+
+
 def test_json_is_never_cut_or_grouped(tmp_path, capsys, monkeypatch):
     import json
 

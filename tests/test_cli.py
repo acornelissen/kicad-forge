@@ -899,7 +899,7 @@ def test_a_malformed_accept_records_nothing(tmp_path, monkeypatch):
     assert load_overrides(tmp_path) == []
 
 
-@pytest.mark.parametrize("key", ["unchecked", "error"])
+@pytest.mark.parametrize("key", ["unchecked", "error", "unchecked:C404"])
 def test_a_refusal_cannot_be_accepted(tmp_path, capsys, monkeypatch, key):
     """A gate that could not check takes no override, by design. --accept
     still wrote one for it, said nothing, and the gate went on failing: an

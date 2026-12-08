@@ -22,10 +22,15 @@ def shown(text: object, limit: int = _SHOWN) -> str:
     return printable(flat[:limit]) + ("..." if len(flat) > limit else "")
 
 
+def is_web_page(text: str) -> bool:
+    """A page for a browser where an API's data should be: what a service
+    sends when it is limiting requests, or has put a challenge in the way."""
+    return text.lstrip()[:20].lower().startswith(("<!doctype", "<html"))
+
+
 def not_json(text: str) -> str:
     """Why TEXT, which should have been JSON, could not be read as it."""
-    start = text.lstrip()[:20].lower()
-    if start.startswith(("<!doctype", "<html")):
+    if is_web_page(text):
         return (
             "not JSON: the service sent a web page where its data should be. "
             "It may be limiting requests; wait a minute and run this again"

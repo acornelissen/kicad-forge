@@ -59,6 +59,39 @@ def test_a_web_page_in_place_of_data_is_said_in_one_line():
     assert "again" in said
 
 
+def _replies(monkeypatch, *replies):
+    """A fetch that answers with each of REPLIES in turn, and the waits the
+    client made between them."""
+    from kforge.source import jlcpcb
+
+    waits, left = [], list(replies)
+    monkeypatch.setattr(jlcpcb.time, "sleep", waits.append)
+    return (lambda url, body: left.pop(0)), waits, left
+
+
+def test_a_web_page_is_asked_again_once(monkeypatch):
+    """The page is the service limiting requests, and a moment later it
+    answers. Eleven boards gated in a row failed on it part after part."""
+    good = _ok_response([{"componentCode": "C1", "stockCount": 5}])
+    fetch, waits, left = _replies(monkeypatch, PAGE, good)
+    assert search("C1", fetch=fetch)[0]["componentCode"] == "C1"
+    assert len(waits) == 1 and waits[0] > 0 and left == []
+
+
+def test_a_web_page_twice_is_the_error(monkeypatch):
+    fetch, waits, left = _replies(monkeypatch, PAGE, PAGE, PAGE)
+    with pytest.raises(SourceError, match="web page"):
+        search("C1", fetch=fetch)
+    assert len(waits) == 1 and len(left) == 1  # asked twice, not three times
+
+
+def test_any_other_bad_reply_is_not_asked_again(monkeypatch):
+    fetch, waits, left = _replies(monkeypatch, "garbage", "never read")
+    with pytest.raises(SourceError):
+        search("C1", fetch=fetch)
+    assert waits == [] and left == ["never read"]
+
+
 def test_a_reply_is_never_printed_as_it_arrived():
     """A terminal acts on an escape sequence, wherever it came from."""
     with pytest.raises(SourceError) as e:

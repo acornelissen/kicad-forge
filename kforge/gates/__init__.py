@@ -5,6 +5,7 @@ from kforge.gates.base import (
     CheckResult,
     Context,
     Finding,
+    could_not_check,
     current_key,
 )
 from kforge.gates.overrides import Override
@@ -14,9 +15,6 @@ STAGES = ("sch", "layout", "fab")
 # The evidence of a gate that raised instead of finishing its check.
 RAISED = "gate raised an error"
 RAISED_KEY = "error"
-# The keys of a refusal: the gate did not look, so there is no finding about
-# the board to accept.
-REFUSAL_KEYS = (UNCHECKED_KEY, RAISED_KEY)
 
 
 def all_gates() -> list:
@@ -125,6 +123,12 @@ def refused(result: CheckResult) -> bool:
     return result.evidence in (RAISED, UNCHECKED)
 
 
+def is_refusal_key(key: str) -> bool:
+    """A key no accept can be recorded against: a gate that raised, could
+    not check, or could not check one thing among those it did."""
+    return key == RAISED_KEY or could_not_check(key)
+
+
 def shippable(results: list[CheckResult]) -> bool:
     """Nothing refused, and something was checked. A stage where every gate
     was n/a looked at nothing, and has no verdict to give."""
@@ -149,6 +153,13 @@ def dead_overrides(
     """
     ran = {r.gate_id for r in results if r.status != "na" and not refused(r)}
     matched = {(r.gate_id, f.key) for r in results for f in r.accepted}
+    # An accept for a thing this run could not check has proved nothing.
+    matched |= {
+        (r.gate_id, f.key.removeprefix(UNCHECKED_KEY + ":"))
+        for r in results
+        for f in r.findings
+        if could_not_check(f.key)
+    }
     return [
         o
         for o in overrides

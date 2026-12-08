@@ -121,7 +121,10 @@ names every NA gate: read it, because an NA you did not expect is often a
 missing `kforge.toml` setting. A gate that could not look at all, because
 `kicad-cli` would not run or a file it was told to read is missing, fails
 with the key `unchecked`; fix the tool or the file, it cannot be accepted
-away. A stage with no schematic or board to check prints no verdict.
+away. A gate that checked most things and could not reach one keys that
+one `unchecked:<thing>`: SRC-LIVE reports `unchecked:C25804` when the
+stock lookup for that part failed. It cannot be accepted either; run the
+gate again. A stage with no schematic or board to check prints no verdict.
 
 Each finding has a key (a ref, a net, a rule name) and a detail line.
 The detail names the fix - FAB-ROT failures contain the exact command

@@ -79,7 +79,7 @@ def _cmd_gate(args: argparse.Namespace) -> int:
     bad = [g for g, _, key in accepts if not key]
     if bad:
         raise ForgeError(f"--accept expects GATE=KEY, got: {', '.join(bad)}")
-    refusals = [f"{g}={key}" for g, _, key in accepts if key in gates.REFUSAL_KEYS]
+    refusals = [f"{g}={key}" for g, _, key in accepts if gates.is_refusal_key(key)]
     if refusals:
         raise ForgeError(
             f"{', '.join(refusals)} cannot be accepted: that is a gate that "
@@ -144,9 +144,15 @@ def _cmd_gate(args: argparse.Namespace) -> int:
     # A gate that could not check has no finding to accept: say so, or the
     # hint below sends its reader to record an override that never applies.
     blind = [r.gate_id for r in failed if gates.refused(r)]
+    # One that looked at most of the board and could not look at all of it.
+    partly = [
+        r.gate_id
+        for r in failed
+        if not gates.refused(r) and any(gates.is_refusal_key(f.key) for f in r.findings)
+    ]
     if failed:
         print(f"{len(failed)} gate(s) failed: {', '.join(r.gate_id for r in failed)}")
-    if len(failed) > len(blind):
+    if any(not gates.is_refusal_key(f.key) for r in failed for f in r.findings):
         print(
             "fix each finding, or record why it stands: kforge gate --stage "
             f'{args.stage} --accept GATE=KEY --because "why"'
@@ -155,6 +161,11 @@ def _cmd_gate(args: argparse.Namespace) -> int:
         print(
             f"could not check: {', '.join(blind)}. No accept settles that; "
             "its line above says what stopped it"
+        )
+    if partly:
+        print(
+            f"could not check all of: {', '.join(partly)}. No accept settles a "
+            "finding keyed unchecked; its line above says what stopped it"
         )
     print("SHIPPABLE" if ok else "NOT SHIPPABLE")
     return 0 if ok else 1

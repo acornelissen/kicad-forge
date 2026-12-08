@@ -142,7 +142,7 @@ def test_src_live_raw_exception_becomes_finding_not_crash(tmp_path):
 
     r = SrcLive().run(Context(repo=tmp_path, pcb=pcb, extras={FETCH_KEY: fetch}))
     assert r.status == "fail"
-    assert {f.key for f in r.findings} == {"C25804", "C404"}
+    assert {f.key for f in r.findings} == {"unchecked:C25804", "unchecked:C404"}
 
 
 def test_a_part_that_could_not_be_checked_says_so(tmp_path):
@@ -172,6 +172,63 @@ def test_a_web_page_for_an_answer_is_one_line_a_part(tmp_path):
     for f in r.findings:
         assert "could not check" in f.detail
         assert "\n" not in f.detail and "<" not in f.detail, f.detail
+
+
+# --- a part that could not be checked is not a part that is out of stock
+#
+# Both were keyed on the part's number, so the accept recorded for a part
+# with none on the shelf also passed every later run that never reached the
+# catalogue for it.
+
+
+def _only_c404_fails(url, body):
+    if json.loads(body)["keyword"] == "C404":
+        raise ConnectionError("reset")
+    return _fetch_factory({"C25804": 0})(url, body)
+
+
+def _accept(key, board=""):
+    from kforge.gates.overrides import Override
+
+    return Override(
+        gate="SRC-LIVE", key=key, because="why", date="2026-12-08", board=board
+    )
+
+
+def _src_live(tmp_path, fetch, overrides=()):
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(PCB)
+    ctx = Context(
+        repo=tmp_path, pcb=pcb, overrides=list(overrides), extras={FETCH_KEY: fetch}
+    )
+    return SrcLive().run(ctx)
+
+
+def test_a_failed_lookup_has_a_key_of_its_own(tmp_path):
+    r = _src_live(tmp_path, _only_c404_fails)
+    assert sorted(f.key for f in r.findings) == ["C25804", "unchecked:C404"]
+
+
+def test_an_accept_for_an_empty_shelf_does_not_cover_a_failed_lookup(tmp_path):
+    r = _src_live(tmp_path, _only_c404_fails, [_accept("C25804"), _accept("C404")])
+    assert r.status == "fail"
+    assert [f.key for f in r.accepted] == ["C25804"]
+    assert [f.key for f in r.findings] == ["unchecked:C404"]
+
+
+def test_a_failed_lookup_cannot_be_accepted_under_its_own_key_either(tmp_path):
+    r = _src_live(tmp_path, _only_c404_fails, [_accept("unchecked:C404")])
+    assert r.status == "fail"
+    assert "unchecked:C404" in [f.key for f in r.findings]
+    assert r.accepted == []
+
+
+def test_an_accept_is_not_called_dead_on_a_run_that_could_not_check_its_part(tmp_path):
+    from kforge.gates import dead_overrides
+
+    waiting, gone = _accept("C404", "."), _accept("C777", ".")
+    r = _src_live(tmp_path, _only_c404_fails, [waiting, gone])
+    assert [o.key for o in dead_overrides([waiting, gone], [r])] == ["C777"]
 
 
 # --- the house a board goes to decides where stock is checked
