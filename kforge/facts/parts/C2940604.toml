@@ -1,0 +1,36 @@
+lcsc = "C2940604"
+mpn = "IS31FL3741A-QFLS4-TR"
+source = "Lumissil IS31FL3741A datasheet Rev. D (11/06/2024)"
+verified_on = "2026-12-06"
+
+# QFN-60, Pin Configuration and Pin Description on p3: 1-6, 26-35, 37-54,
+# 56-60 CS1-CS39, 7 INTB, 8 ADDR, 9 SDA, 10 SCL, 11 SDB, 12 GND (analog),
+# 13 ISET, 14 AVCC, 15 PVCC, 16-24 SW1-SW9, 25 PVCC, 36 and 55 GND (power);
+# the thermal pad is 61 in the symbol. INTB may float when unused (p3).
+# Not encoded: the I2C pull-ups on SDA and SCL (p7) go to the host's I/O
+# rail, not to a pin of this part, so a rule cannot name their net.
+
+[[require]]
+pins = ["14", "15", "25"]
+cap = { min_uf = 0.1, to = "12" }
+why = "each supply pin (AVCC 14, PVCC 15 and 25) has its own decoupling, 1 uF and 0.1 uF in Figure 2 p2, and the VCC (PVCC, AVCC) capacitors need to be close to the chip with their ground side on the chip's GND: Layout item 1 p19. Only the 0.1 uF is checked: the datasheet states no minimum"
+
+[[require]]
+pins = ["13"]
+pull = { to = "12" }
+why = "R_ISET, the external resistor on ISET, sets the output current, and its ground side connects to the chip's GND: Figure 2 p2, p12, Layout item 2 p19"
+
+[[require]]
+pins = ["36", "55", "61"]
+tied = "12"
+why = "the thermal pad needs to connect to the GND pins (12 analog, 36 and 55 power): Pin Description p3, Layout item 3 p19"
+
+[[require]]
+pins = ["8"]
+connected = true
+why = "ADDR selects the I2C address by connecting to GND, VCC, SCL or SDA; it is a logic input with no internal pull (5 nA input current): Table 1 p7, Logic Electrical Characteristics p6"
+
+[[require]]
+pins = ["11"]
+connected = true
+why = "SDB low is hardware shutdown and the chip runs only when SDB is pulled high; it is a logic input with no internal pull (5 nA input current): Hardware Shutdown p19, Logic Electrical Characteristics p6"

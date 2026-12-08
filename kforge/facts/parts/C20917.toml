@@ -1,0 +1,9 @@
+lcsc = "C20917"
+mpn = "AO3400A"
+source = "Alpha & Omega Semiconductor AO3400A 30V N-Channel MOSFET datasheet, Rev 3: Dec 2011"
+verified_on = "2026-12-06"
+
+# SOT-23: 1 G, 2 S, 3 D (the datasheet's p1 drawing labels the leads G, S, D
+# without numbers; numbers are the standard SOT-23 MOSFET order the symbol uses).
+
+nothing_required = "a discrete MOSFET: the datasheet gives ratings and characteristics only, with no external component or connection it requires (pp1-5; ratings and pinout drawing p1)"

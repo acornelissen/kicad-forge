@@ -1,0 +1,31 @@
+lcsc = "C3682423"
+mpn = "BQ25180YBGR"
+source = "TI BQ25180 datasheet SLUSE99C (September 2021, revised January 2023)"
+verified_on = "2026-12-07"
+
+# YBG package (DSBGA-8), Figure 6-1 and Table 6-1 on p4: A1 /INT, A2 IN,
+# B1 SCL, B2 SYS, C1 SDA, C2 BAT, D1 TS/MR, D2 GND.
+# No rule for the I2C pullups on SCL and SDA: p4 says to pull them up to the
+# logic rail, which is not a pin of this part, so no check can name it.
+# No rule for TS/MR: a 10 kohm resistor to ground is required only when the TS
+# function is not used (section 9.2.2.2 p42), so it depends on the design.
+
+[[require]]
+pins = ["A2"]
+cap = { min_uf = 1.0, to = "D2" }
+why = "bypass IN to GND with at least 1 uF of ceramic capacitance: Table 6-1 p4; CIN minimum is 1 uF in Table 9-2 p42, and section 9.2.2.1 p42 says the capacitance after derating must be higher than 1 uF"
+
+[[require]]
+pins = ["C2"]
+cap = { min_uf = 1.0, to = "D2" }
+why = "bypass BAT to GND with at least 1 uF of ceramic capacitance: Table 6-1 p4; CBAT minimum is 1 uF in Table 9-2 p42"
+
+[[require]]
+pins = ["B2"]
+cap = { min_uf = 1.0, to = "D2" }
+why = "Table 6-1 p4 asks for at least 10 uF of ceramic capacitor on SYS, or at least 1 uF of capacitance after DC bias derating; CSYS minimum is 1 uF in Table 9-2 p42, so 1 uF is the effective figure used here"
+
+[[require]]
+pins = ["D2"]
+connected = true
+why = "GND: connect to the ground plane of the circuit: Table 6-1 p4"

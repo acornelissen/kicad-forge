@@ -1,0 +1,26 @@
+lcsc = "C5127802"
+mpn = "RV-3032-C7"
+source = "Micro Crystal RV-3032-C7 Application Manual, Rev. 1.3, May 2023"
+verified_on = "2026-12-07"
+
+# C7 package (SON-8), section 2.1 and Pin Description section 2.2 on p10:
+# 1 VBACKUP, 2 SDA, 3 INT, 4 EVI, 5 VSS, 6 VDD, 7 CLKOUT, 8 SCL.
+# No rule for the 100 nF decoupling capacitor: section 8.1 on p140 shows it
+# in an application circuit ("close to the device") and gives no requirement.
+# No rule for INT: section 2.2 p10 says it "requires pull-up resistor", but
+# section 8.1 p140 says it "can be left open when not used".
+
+[[require]]
+pins = ["2", "8"]
+pull = { to = "6" }
+why = "SDA and SCL: the I2C lines are open-drain and require pull-up resistors to VDD: section 2.2 p10, section 8.1 note 4 p140"
+
+[[require]]
+pins = ["1"]
+connected = true
+why = "VBACKUP is not to be left floating: it takes the backup supply, or is tied to VSS with a 10 kohm resistor when switchover is not needed: section 2.2 p10, section 8.1 note 1 p140"
+
+[[require]]
+pins = ["4"]
+connected = true
+why = "EVI must not be left floating, and is not to be tied to VBACKUP: section 2.2 p10, section 8.1 note 6 p140"

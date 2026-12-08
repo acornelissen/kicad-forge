@@ -1,0 +1,8 @@
+lcsc = "C469327"
+mpn = "Si1308EDL"
+source = "Vishay Siliconix Si1308EDL datasheet, document 63399, S14-1997 Rev. C (06-Oct-14)"
+verified_on = "2026-12-07"
+
+# SOT-323 / SC-70 (3 leads), Top View on p1: 1 G, 2 S, 3 D.
+
+nothing_required = "a discrete N-channel MOSFET: the datasheet asks for no capacitor, pull resistor or pin tie around it. The ratings (VDS 30 V, VGS +/-12 V, ID) are limits on the circuit's voltages and currents, which these checks cannot express: Absolute Maximum Ratings p1, Specifications p2"

@@ -1,0 +1,20 @@
+lcsc = "C138714"
+mpn = "TPD4E05U06DQAR"
+source = "TI TPD1E05U06, TPD4E05U06, TPD6E05U06 datasheet SLVSBO7O (December 2012, revised August 2024)"
+verified_on = "2026-12-07"
+
+# DQA package (10-pin USON), Table 4-2 on p4: 1 D1+, 2 D1-, 3 GND, 4 D2+,
+# 5 D2-, 8 GND, and 6, 7, 9, 10 NC. The NC pins are "not connected; used for
+# optional straight-through routing. Can be left floating or grounded", so
+# no rule covers them. The device is passive and needs no supply (section
+# 7.3 p16).
+
+[[require]]
+pins = ["3"]
+connected = true
+why = "GND: connect to ground: Table 4-2 p4"
+
+[[require]]
+pins = ["8"]
+tied = "3"
+why = "GND: connect to ground, as pin 3: Table 4-2 p4"

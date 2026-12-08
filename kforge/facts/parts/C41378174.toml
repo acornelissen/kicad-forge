@@ -1,0 +1,86 @@
+lcsc = "C41378174"
+mpn = "RP2354A"
+source = "Raspberry Pi Ltd RP2350 Datasheet (build date 01/10/2026, build version 80d627281ed5), and Hardware design with RP2350 (build date 20/08/2026, build version 06a7f75e58a1)"
+verified_on = "2026-12-06"
+
+# QFN-60, the pinout in datasheet section 1.2.1.1 (p15, PDF p16), which
+# section 14.3 (p1327, PDF p1328) says the RP2354A shares with the RP2350A:
+# IOVDD 1, 11, 20, 30, 38, 45; DVDD 6, 23, 39; XIN 21; XOUT 22; RUN 26;
+# ADC_AVDD 44; VREG_AVDD 46; VREG_PGND 47; VREG_LX 48; VREG_VIN 49;
+# VREG_FB 50; USB_DM 51; USB_DP 52; USB_OTP_VDD 53; QSPI_IOVDD 54;
+# QSPI_SS 60; 61 the central exposed GND pad.
+# (Table 1679 on p1334 lists IOVDD as 11, 20, 30, 38, 45, 54; the pinout
+# figure on p15 shows pin 1 as IOVDD and 54 as QSPI_IOVDD.)
+#
+# Page numbers are the printed ones; the PDF page is one more in the
+# datasheet and one more in the hardware design guide.
+#
+# These rules are for the usual circuit, in which the on-chip regulator
+# supplies DVDD (datasheet Figures 22 and 23, p408). A board that powers
+# DVDD from an external 1.1 V supply (Figure 24, p409) needs a different
+# fact.
+
+[[require]]
+pins = ["49"]
+cap = { min_uf = 4.7, to = "47" }
+why = "VREG_VIN, the core regulator input: C_IN of at least 4.7 uF between VREG_VIN and ground, its return at VREG_PGND: datasheet 6.1.6 p401, 6.3.8.2 p412, Figure 25 p410 (section 6.3.8: these guidelines must be strictly followed, p409)"
+
+[[require]]
+pins = ["50"]
+cap = { min_uf = 4.7, to = "47" }
+why = "VREG_FB is fed from the output of C_OUT, and C_OUT must be 4.7 uF +-20%, its return at VREG_PGND: datasheet 6.3.8.1 p412, 6.3.8.2 p412, Figure 25 p410"
+
+[[require]]
+pins = ["6", "23", "39"]
+tied = "50"
+why = "DVDD, the core supply, must be connected externally to the regulator output (or to an external supply, which this fact does not cover), and VREG_FB connects to that filtered output: datasheet Table 2 (1.2.2) p17, Figure 22 p408"
+
+[[require]]
+pins = ["6", "39"]
+cap = { min_uf = 0.1, to = "61" }
+why = "DVDD: with the on-chip regulator, the two DVDD pins closest to it are each decoupled with a 100 nF capacitor: datasheet 6.1.3 p400, Figure 22 p408"
+
+[[require]]
+pins = ["23"]
+cap = { min_uf = 4.7, to = "61" }
+why = "DVDD pin 23, the one furthest from the regulator, is decoupled with a 4.7 uF capacitor: datasheet 6.1.3 p400, 6.3.8.1 p412, Figure 22 p408"
+
+[[require]]
+pins = ["46"]
+cap = { min_uf = 4.7, to = "61" }
+why = "VREG_AVDD, the regulator's analogue supply, is noise sensitive and must be RC filtered as per Figure 25: C_FILT 4.7 uF to ground: datasheet 6.3.8.1 p411, Figure 25 p410; hardware design guide 2.1 p7"
+
+[[require]]
+pins = ["47"]
+tied = "61"
+why = "VREG_PGND, the regulator's power ground, ties to ground externally and must connect to the main GND: datasheet Table 2 (1.2.2) p17; hardware design guide 2.1 p5"
+
+[[require]]
+pins = ["48"]
+connected = true
+why = "VREG_LX, the regulator's switching output, connects to the external 3.3 uH inductor: datasheet Table 2 (1.2.2) p17, Table 1679 p1334, 6.3.8.2 p412"
+
+[[require]]
+pins = ["53"]
+cap = { min_uf = 0.1, to = "61" }
+why = "USB_OTP_VDD must always be provided, even where USB is not used, and is decoupled with a 100 nF capacitor close to the pin: datasheet 6.1.4 pp400-401"
+
+[[require]]
+pins = ["44"]
+cap = { min_uf = 0.1, to = "61" }
+why = "ADC_AVDD, the ADC supply, is decoupled with a 100 nF capacitor close to the pin: datasheet 6.1.5 p401"
+
+[[require]]
+pins = ["1", "11", "20", "30", "38", "45"]
+cap = { min_uf = 0.1, to = "61" }
+why = "IOVDD: the decoupling capacitors required for RP2350 are 100 nF per power pin (the guide's one exception is QSPI_IOVDD 54 sharing USB_OTP_VDD 53's capacitor): hardware design guide 2.2.1 p8"
+
+[[require]]
+pins = ["54"]
+connected = true
+why = "QSPI_IOVDD powers the RP2354's internal flash and must be 3.3 V (2.7 V to 3.6 V): datasheet 14.3 p1328, note in 14.9.5 p1341"
+
+[[require]]
+pins = ["61"]
+connected = true
+why = "GND, the single external ground connection, through the central exposed pad: datasheet Table 2 (1.2.2) p17, Table 1679 p1335"

@@ -1,0 +1,35 @@
+lcsc = "C3013946"
+mpn = "ESP32-S3-WROOM-1U-N16R8"
+source = "Espressif ESP32-S3-WROOM-1 & ESP32-S3-WROOM-1U datasheet, Version 1.8 (2026-03-02)"
+verified_on = "2026-12-07"
+
+# 41 pins, Table 3-1 on p11-12: 1 GND, 2 3V3, 3 EN, 4 IO4, 5 IO5, 6 IO6,
+# 7 IO7, 8 IO15, 9 IO16, 10 IO17, 11 IO18, 12 IO8, 13 IO19, 14 IO20, 15 IO3,
+# 16 IO46, 17 IO9, 18 IO10, 19 IO11, 20 IO12, 21 IO13, 22 IO14, 23 IO21,
+# 24 IO47, 25 IO48, 26 IO45, 27 IO0, 28 IO35, 29 IO36, 30 IO37, 31 IO38,
+# 32 IO39, 33 IO40, 34 IO41, 35 IO42, 36 RXD0, 37 TXD0, 38 IO2, 39 IO1,
+# 40 GND, 41 EPAD (ground).
+#
+# No rule for the EN reset delay: section 9 p41 says an RC delay "is
+# advised", with R = 10 kOhm and C = 1 uF "recommended", which is not a
+# requirement. No rule for the EPAD: section 9 p41 says soldering it to
+# ground "is not a must". No rule for the supply bypass capacitors: Figure
+# 9-1 p41 is a typical circuit, and no table makes a capacitor mandatory.
+# GPIO3 (pin 15) must be driven by a circuit that is not high impedance
+# only when the JTAG source is selected by eFuse (section 4.4 p15), so it
+# is not a requirement of every design.
+
+[[require]]
+pins = ["2"]
+connected = true
+why = "3V3, the power supply, is powered from a 3.0 V to 3.6 V rail (VDD33, Table 6-2 p27): Table 3-1 p11"
+
+[[require]]
+pins = ["1", "40"]
+connected = true
+why = "ground pins: Table 3-1 p11-12"
+
+[[require]]
+pins = ["3"]
+connected = true
+why = "EN is high to enable the chip and low to power it off, and the pin description says not to leave it floating: Table 3-1 p11"

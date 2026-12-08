@@ -1,0 +1,20 @@
+lcsc = "C2681320"
+mpn = "TPS22917DBVR"
+source = "TI TPS22917 datasheet SLVSDW8B (September 2017, revised December 2021)"
+verified_on = "2026-12-07"
+
+# DBV package (SOT-23-6), Figure 6-1 and Table 6-1 on p4: 1 VIN, 2 GND, 3 ON,
+# 4 CT, 5 QOD, 6 VOUT.
+# No rule for an input capacitor: section 11 p19 says 1 uF is "sufficient"
+# in most situations, which is a recommendation, and no table gives a minimum.
+# No rule for CT or QOD: Table 6-1 p4 allows both to be left floating.
+
+[[require]]
+pins = ["2"]
+connected = true
+why = "GND, the device ground: Table 6-1 p4"
+
+[[require]]
+pins = ["3"]
+connected = true
+why = "ON is the switch control input, and Table 6-1 p4 says not to leave it floating"

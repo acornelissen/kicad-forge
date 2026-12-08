@@ -1,0 +1,39 @@
+lcsc = "C81080"
+mpn = "BQ24040DSQR"
+source = "TI BQ2404x datasheet SLUS941H (September 2009, revised February 2021)"
+verified_on = "2026-12-06"
+
+# DSQ package (WSON-10), Figure 6-1 and Table 6-1 on p4-5: 1 IN, 2 ISET,
+# 3 VSS, 4 PRE-TERM, 5 PG, 6 NC, 7 ISET2, 8 CHG, 9 TS, 10 OUT, 11 the
+# thermal pad. PRE-TERM may float (internal 10/20 %, section 8.4.6 p18);
+# ISET2 has a defined float state (Table 6-1 p4).
+
+[[require]]
+pins = ["1"]
+cap = { min_uf = 1.0, to = "3" }
+why = "IN takes bypass capacitors of 1 uF to 10 uF from IN to VSS: Table 6-1 p4; the IC requires a minimum of the listed capacitance external to it, note 3 of section 7.2 p6"
+
+[[require]]
+pins = ["10"]
+cap = { min_uf = 1.0, to = "3" }
+why = "OUT takes bypass capacitors of 1 uF to 10 uF: Table 6-1 p4, minimum recommended values in section 9.2.1.2.2 p23"
+
+[[require]]
+pins = ["2"]
+pull = { to = "3" }
+why = "an external resistor from ISET to VSS sets the fast-charge current, 540 ohm to 10.8 kohm: Table 6-1 p4, R_ISET in section 7.3 p6"
+
+[[require]]
+pins = ["9"]
+connected = true
+why = "TS goes to the 10 k NTC in the pack, or to VSS through a fixed 10 kohm when NTC sensing is not needed; floating TS puts the charger in TTDM, which disables termination and the safety timer: Table 6-1 p4, section 8.4.8 p19, section 8.4.9 p20"
+
+[[require]]
+pins = ["3"]
+connected = true
+why = "the VSS terminal must be connected to ground at all times: Table 6-1 p5"
+
+[[require]]
+pins = ["11"]
+tied = "3"
+why = "the thermal pad must be connected to the same potential as the VSS terminal and the main ground plane: Table 6-1 p5"

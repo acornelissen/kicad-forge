@@ -1,0 +1,31 @@
+lcsc = "C189624"
+mpn = "LIS2DW12TR"
+source = "ST LIS2DW12 datasheet DocID029682 Rev 4 (September 2017)"
+verified_on = "2026-12-06"
+
+# LGA-12, Table 2 on p9: 1 SCL/SPC, 2 CS, 3 SDO/SA0, 4 SDA/SDI/SDO, 5 NC,
+# 6 GND, 7 RES, 8 GND, 9 VDD, 10 VDD_IO, 11 INT2, 12 INT1.
+# Not encoded because they hold only in I2C mode, and the part may equally be
+# wired for SPI: CS tied to VDD_IO, and pull-ups from SCL and SDA to VDD_IO
+# (section 4 p25, section 6 and 6.1 p33). The supply decoupling of section 4
+# p25 is worded "should ... (common design practice)", not as a requirement.
+
+[[require]]
+pins = ["7"]
+tied = "6"
+why = "RES: connect to GND: Table 2 p9, Table 13 p26, Figure 6 p25"
+
+[[require]]
+pins = ["6", "8"]
+connected = true
+why = "GND, the 0 V supply; all voltage and ground supplies must be present for proper behaviour: Table 2 p9, section 4 p25"
+
+[[require]]
+pins = ["9", "10"]
+connected = true
+why = "VDD supplies the core and VDD_IO the I/O pads; all voltage and ground supplies must be present at the same time for proper behaviour: Table 2 p9, section 4 p25"
+
+[[require]]
+pins = ["2"]
+connected = true
+why = "CS selects the interface: it must be tied high to VDD_IO for I2C, or driven by the SPI host: section 4 p25, section 6 p33"

@@ -1,0 +1,35 @@
+lcsc = "C2072359"
+mpn = "TPS610997YFFR"
+source = "TI TPS61099x datasheet SLVSD88M (July 2016, revised August 2026)"
+verified_on = "2026-12-07"
+
+# YFF package (6-ball DSBGA), Table 5-1 on p3: A1 VIN, A2 GND, B1 SW (to the
+# inductor), B2 VOUT, C1 EN, C2 FB. This is the fixed 5.0 V version (Device
+# Comparison Table p3). There is no PowerPAD on the YFF package.
+#
+# Not rules, because none of the four checks can state them: the inductor of
+# 0.7 to 2.86 uH (section 6.3 p4). Section 8.2.2.5 p16 also says the minimal
+# output capacitor is 20 uF nominal for a 1 to 2.2 uH inductor, while section
+# 6.3 p4 gives 10 uF as the minimum; the rule below uses the table's 10 uF.
+# The 10 uF input capacitor is only recommended (section 8.2.2.5 p16), so the
+# input rule uses the 1.0 uF minimum of section 6.3 p4.
+
+[[require]]
+pins = ["A1"]
+cap = { min_uf = 1.0, to = "A2" }
+why = "C_IN, the input capacitor, is 1.0 uF minimum (10 uF nominal): Recommended Operating Conditions section 6.3 p4"
+
+[[require]]
+pins = ["B2"]
+cap = { min_uf = 10.0, to = "A2" }
+why = "C_OUT, the output capacitor, is 10 uF minimum (20 uF nominal): Recommended Operating Conditions section 6.3 p4; section 8.2.2.5 p16 says to allow for DC bias derating"
+
+[[require]]
+pins = ["C1"]
+connected = true
+why = "EN is the enable logic input: high enables, low disables, and the pin must not be left floating: Table 5-1 p3"
+
+[[require]]
+pins = ["C2"]
+tied = "A2"
+why = "FB must be connected to the GND pin for fixed output voltage versions, which the TPS610997 (5.0 V) is: Table 5-1 p3, section 8.2.2.2 p15"

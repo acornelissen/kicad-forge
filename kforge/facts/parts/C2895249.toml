@@ -1,0 +1,56 @@
+lcsc = "C2895249"
+mpn = "NRF52833-QDAA-R7"
+source = "Nordic Semiconductor nRF52833 Product Specification v1.7 (4452_021 v1.7, 2024-06-14)"
+verified_on = "2026-12-06"
+
+# QDAA QFN40, section 7.1.2 on p828-830: 1 DEC1, 2 P0.00/XL1, 3 P0.01/XL2,
+# 8 18 30 40 VDD, 9 VDDH, 10 VBUS, 11 DECUSB, 21 DEC5, 24 ANT, 25 VSS_PA,
+# 26 DEC6, 27 DEC3, 28 XC1, 29 XC2, 37 VSS, 38 DEC4, 39 DCC, and the exposed
+# die pad, 41 in the symbol.
+# Only what holds in every QDAA circuit configuration (Table 69 p836,
+# sections 7.3.7-7.3.12 p848-859) is a rule here. Not encoded:
+# - DECUSB decoupling, C_DECUSB 2.35 uF min (section 5.3.8.6 p151, 5.3.2 p82):
+#   needed only when USB is used; configuration 6 leaves DECUSB open.
+# - the DC/DC LC filter on DCC (section 5.3.1.1 p77): needed only when
+#   DCDCEN is set, and an inductor is not a rule kind.
+# - DEC1 and DEC3 decoupling: every reference configuration fits 100 nF and
+#   100 pF, but the specification gives no minimum or requirement in text.
+# - the 32 MHz crystal and its load capacitors on XC1/XC2 (section 5.4.1.1
+#   p153): values follow from the crystal's CL, and the radio needs the HFXO
+#   only if the radio is used.
+# - DEC5 is not required for build codes Bxx and later (p829).
+
+[[require]]
+pins = ["8"]
+cap = { min_uf = 2.7, to = "37" }
+why = "the VDD supply needs an effective decoupling capacitance C_VDD of 2.7 uF minimum: section 5.3.8.1 Regulator operating conditions, p150. One rule for the VDD net (pins 8, 18, 30, 40): the minimum is for the supply, not per pin"
+
+[[require]]
+pins = ["38"]
+cap = { min_uf = 0.7, to = "37" }
+why = "DEC4 needs an effective decoupling capacitance C_DEC4 of 0.7 uF minimum (1.3 uF maximum): section 5.3.8.1 Regulator operating conditions, p150"
+
+[[require]]
+pins = ["26"]
+tied = "38"
+why = "DEC6 must be connected to DEC4 (pin 38): QFN40 pin assignments, section 7.1.2 p829-830"
+
+[[require]]
+pins = ["41"]
+tied = "37"
+why = "the exposed die pad must be connected to ground (VSS) for proper device operation: QFN40 pin assignments, section 7.1.2 p830"
+
+[[require]]
+pins = ["9"]
+connected = true
+why = "the main supply always connects to VDDH: alone in High Voltage mode, shorted to VDD in Normal Voltage mode: section 5.3.1 p76"
+
+[[require]]
+pins = ["8", "18", "30", "40"]
+connected = true
+why = "VDD power supply pins: QFN40 pin assignments p829-830; VDD is either the supply (Normal Voltage mode) or REG0's output with its C_VDD decoupling (High Voltage mode): section 5.3.1 p76, section 5.3.8.1 p150"
+
+[[require]]
+pins = ["25", "37"]
+connected = true
+why = "ground pins: VSS_PA (radio supply ground) and VSS: QFN40 pin assignments p829-830"

@@ -1,0 +1,73 @@
+lcsc = "C15464"
+mpn = "BQ24075RGTR"
+source = "TI bq24072, bq24073, bq24074, bq24075, bq24079 datasheet SLUS810I (September 2008, revised January 2014)"
+verified_on = "2026-12-06"
+
+# RGT package (VQFN-16), bq24075 column of the pinout and Pin Functions table
+# on pp6-7: 1 TS, 2 BAT, 3 BAT, 4 CE, 5 EN2, 6 EN1, 7 PGOOD, 8 VSS, 9 CHG,
+# 10 OUT, 11 OUT, 12 ILIM, 13 IN, 14 TMR, 15 SYSOFF, 16 ISET, 17 the thermal pad.
+
+[[require]]
+pins = ["13"]
+cap = { min_uf = 1.0, to = "8" }
+why = "connect a 1 uF to 10 uF bypass capacitor from IN to VSS: Pin Functions table p6"
+
+[[require]]
+pins = ["10"]
+cap = { min_uf = 4.7, to = "8" }
+why = "bypass OUT to VSS with a 4.7 uF to 47 uF ceramic capacitor: Pin Functions table p6"
+
+[[require]]
+pins = ["11"]
+tied = "10"
+why = "pins 10 and 11 are both OUT, the system supply output, connected to the system load: Pin Functions table p6"
+
+[[require]]
+pins = ["2"]
+cap = { min_uf = 4.7, to = "8" }
+why = "bypass BAT to VSS with a 4.7 uF to 47 uF ceramic capacitor: Pin Functions table p6"
+
+[[require]]
+pins = ["3"]
+tied = "2"
+why = "pins 2 and 3 are both BAT, connected to the positive battery terminal: Pin Functions table p6"
+
+[[require]]
+pins = ["8"]
+connected = true
+why = "VSS must be connected to ground at all times: Pin Functions table, VSS p6 and thermal pad p7"
+
+[[require]]
+pins = ["17"]
+tied = "8"
+why = "the thermal pad must be connected to the same potential as the VSS pin on the board: Pin Functions table p7"
+
+[[require]]
+pins = ["4"]
+connected = true
+why = "CE, charge enable (active low): do not leave CE unconnected, to ensure proper operation: Pin Functions table p6"
+
+[[require]]
+pins = ["5", "6"]
+connected = true
+why = "EN2 and EN1 set the input current limit: do not leave EN1 or EN2 unconnected, to ensure proper operation: Pin Functions table p6"
+
+[[require]]
+pins = ["15"]
+connected = true
+why = "SYSOFF, system enable: do not leave SYSOFF unconnected, to ensure proper operation: Pin Functions table p7"
+
+[[require]]
+pins = ["1"]
+connected = true
+why = "TS, the thermistor input, connects to the pack's 10 kOhm NTC, or, where TS is not used, to a 10 kOhm fixed resistor to VSS to keep a valid voltage on TS: Pin Functions table p6"
+
+[[require]]
+pins = ["16"]
+pull = { to = "8" }
+why = "ISET: a 590 Ohm to 5.9 kOhm resistor from ISET to VSS programs the fast charge current, and charging is disabled if ISET is left unconnected: Pin Functions table p7, R_ISET in Recommended Operating Conditions p3"
+
+[[require]]
+pins = ["12"]
+pull = { to = "8" }
+why = "ILIM: a 1100 Ohm to 8 kOhm resistor from ILIM to VSS programs the input current limit, and leaving ILIM unconnected disables all charging: Pin Functions table p6, R_ILIM in Recommended Operating Conditions p3"

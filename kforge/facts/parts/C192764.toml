@@ -1,0 +1,17 @@
+lcsc = "C192764"
+mpn = "INA180A2IDBVR"
+source = "TI INA180, INA2180, INA4180 datasheet SBOS741D (April 2017, revised March 2018)"
+verified_on = "2026-12-06"
+
+# DBV package (SOT-23-5), Pinout A, Pin Functions table p4: 1 OUT, 2 GND,
+# 3 IN+, 4 IN-, 5 VS. (Pinout B has the same 2 GND and 5 VS.)
+
+[[require]]
+pins = ["5"]
+cap = { min_uf = 0.1, to = "2" }
+why = "a power-supply bypass capacitor of at least 0.1 uF from VS to ground is required for proper operation: section 9.1.1 p20"
+
+[[require]]
+pins = ["2"]
+connected = true
+why = "ground pin: Pin Functions table p4"

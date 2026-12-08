@@ -1,0 +1,9 @@
+lcsc = "C20625731"
+mpn = "ABM8-272-T3"
+source = "Abracon ABM8-272-T3 Ultra Miniature Ceramic SMD Crystal, drawing 456603, revision IR, issued Nov 16th, 2023"
+verified_on = "2026-12-06"
+
+# 3.2 x 2.5 mm, 4 pads: the crystal sits between pads 1 and 3 (section 5.0
+# drawing, p2). The datasheet gives no function for pads 2 and 4.
+
+nothing_required = "a passive crystal: the datasheet states its load capacitance (CL 10 pF typical, section 1.0 p1), which sets the load capacitors but is a property of the oscillator circuit, not a capacitor from a pin; it requires no connection a netlist could show (pp1-4)"

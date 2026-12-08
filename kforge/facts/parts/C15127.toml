@@ -1,0 +1,9 @@
+lcsc = "C15127"
+mpn = "AO3401A"
+source = "Alpha & Omega Semiconductor AO3401A 30V P-Channel MOSFET datasheet, Rev 3.1: December 2023"
+verified_on = "2026-12-06"
+
+# SOT-23: 1 G, 2 S, 3 D (the datasheet's p1 drawing labels the leads G, S, D
+# without numbers; numbers are the standard SOT-23 MOSFET order the symbol uses).
+
+nothing_required = "a discrete MOSFET: the datasheet gives ratings and characteristics only, with no external component or connection it requires (pp1-5; ratings and pinout drawing p1)"

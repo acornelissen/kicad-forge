@@ -1,0 +1,18 @@
+lcsc = "C140921"
+mpn = "DRV5032FADBZR"
+source = "TI DRV5032 datasheet SLVSDC7H (April 2017, revised December 2024)"
+verified_on = "2026-12-07"
+
+# DBZ package (SOT-23, 3 pins), Figure 5-1 and Table 5-1 on p3: 1 VCC,
+# 2 OUT, 3 GND.
+# The FA version has a push-pull output (Table 4-1 p2, section 7.3.2.3 p13),
+# so it needs no pull-up; only the open-drain versions (FC, AJ, ZE) do.
+
+# The datasheet requires the capacitor and only recommends its value ("at
+# least 0.1 uF", section 8.4 p21 and Table 5-1 p3). A cap rule needs a
+# minimum, so this one is set far below any decoupling capacitor: it asks
+# that one is there, and nothing about its size.
+[[require]]
+pins = ["1"]
+cap = { min_uf = 0.001, to = "3" }
+why = "a decoupling capacitor close to the device must be used; the datasheet recommends at least 0.1 uF and requires no value, so any capacitor from VCC to ground meets this rule: section 8.4 p21"

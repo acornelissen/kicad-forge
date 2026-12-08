@@ -1,0 +1,38 @@
+lcsc = "C919459"
+mpn = "TPS61023DRLR"
+source = "TI TPS61023 datasheet SLVSF14B (September 2019, revised August 2020)"
+verified_on = "2026-12-06"
+
+# DRL package (SOT563), Figure 5-1 and Pin Functions on p3: 1 FB, 2 EN,
+# 3 VIN, 4 GND, 5 SW, 6 VOUT. The capacitances in section 6.3 p4 are
+# effective values, so the nominal capacitor must be at least that large.
+
+[[require]]
+pins = ["3"]
+cap = { min_uf = 1.0, to = "4" }
+why = "VIN needs an input capacitor: effective input capacitance 1.0 uF minimum, C_IN in section 6.3 p4; section 8.2.2.5 p15"
+
+[[require]]
+pins = ["6"]
+cap = { min_uf = 4.0, to = "4" }
+why = "VOUT needs an output capacitor: effective output capacitance 4 uF minimum, C_OUT in section 6.3 p4; below that range the regulator can become unstable, section 8.2.2.3 p14"
+
+[[require]]
+pins = ["1"]
+pull = { to = "6" }
+why = "the output voltage is set by an external resistor divider: R1 from VOUT to FB, section 8.2.2.1 p13 and Equation 10 p15"
+
+[[require]]
+pins = ["1"]
+pull = { to = "4" }
+why = "the output voltage is set by an external resistor divider: R2 from FB to ground, section 8.2.2.1 p13"
+
+[[require]]
+pins = ["2"]
+connected = true
+why = "EN is a logic input with no stated internal pull: the device runs only when EN is pulled above 1.2 V and shuts down below 0.4 V, so it must be driven: Pin Functions p3, section 7.3.2 p9"
+
+[[require]]
+pins = ["4"]
+connected = true
+why = "ground pin of the IC: Pin Functions p3"

@@ -1,0 +1,42 @@
+lcsc = "C324075"
+mpn = "TPS61161DRVR"
+source = "TI TPS61160, TPS61161 datasheet SLVS791E (November 2007, revised July 2016)"
+verified_on = "2026-12-07"
+
+# DRV package (6-pin WSON), Pin Functions on p4: 1 FB, 2 COMP, 3 GND, 4 SW,
+# 5 CTRL, 6 VIN, and the exposed thermal pad, which has no pin number in the
+# datasheet; the symbol numbers it 7.
+# No rule for the output capacitor: its 0.47 uF minimum in section 6.3 p5
+# carries footnote (1), "recommended values ... other values may be
+# acceptable". No rule for COMP's value: section 8.2.1.2.4 p21 says 220 nF
+# is "suitable for most applications".
+
+[[require]]
+pins = ["6"]
+cap = { min_uf = 1.0, to = "3" }
+why = "C_IN, the input capacitor, is 1 uF minimum: Recommended Operating Conditions (section 6.3) p5; VIN pin, Pin Functions p4"
+
+[[require]]
+pins = ["1"]
+pull = { to = "3" }
+why = "FB: connect the sense resistor from FB to GND: Pin Functions p4"
+
+[[require]]
+pins = ["2"]
+connected = true
+why = "COMP: connect an external capacitor to this pin to compensate the converter: Pin Functions p4, section 8.2.1.2.4 p21"
+
+[[require]]
+pins = ["4"]
+connected = true
+why = "SW: connect the inductor between the VIN and SW pins: Pin Functions p4"
+
+[[require]]
+pins = ["3"]
+connected = true
+why = "GND, the ground pin: Pin Functions p4"
+
+[[require]]
+pins = ["7"]
+tied = "3"
+why = "the thermal pad must be soldered to the analog ground on the PCB: Pin Functions p4, section 10.3 p29"

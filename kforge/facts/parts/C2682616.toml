@@ -1,0 +1,37 @@
+lcsc = "C2682616"
+mpn = "MAX17048G+T10"
+source = "Maxim Integrated MAX17048/MAX17049 datasheet 19-6171, Rev 7, 11/16"
+verified_on = "2026-12-06"
+
+# TDFN-8, Pin/Bump Descriptions on p6: 1 CTG, 2 CELL, 3 VDD, 4 GND, 5 ALRT,
+# 6 QSTRT, 7 SCL, 8 SDA, 9 the exposed pad (EP).
+
+[[require]]
+pins = ["3"]
+cap = { min_uf = 0.1, to = "4" }
+why = "VDD, the power-supply input: bypass with 0.1 uF to GND: Pin/Bump Descriptions p6"
+
+[[require]]
+pins = ["4"]
+connected = true
+why = "GND: connect to the negative battery terminal: Pin/Bump Descriptions p6"
+
+[[require]]
+pins = ["1"]
+tied = "4"
+why = "CTG: connect to ground: Pin/Bump Descriptions p6"
+
+[[require]]
+pins = ["9"]
+tied = "4"
+why = "the exposed pad (TDFN only): connect to GND: Pin/Bump Descriptions p6"
+
+[[require]]
+pins = ["2"]
+tied = "3"
+why = "CELL and VDD (the MAX17048's voltage sense input) both connect to the positive battery terminal: Pin/Bump Descriptions p6"
+
+[[require]]
+pins = ["6"]
+connected = true
+why = "QSTRT, the quick-start input: connect to GND if not used, or to a rising-edge reset signal: Pin/Bump Descriptions p6, Table 3 p15"

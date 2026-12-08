@@ -1,0 +1,46 @@
+lcsc = "C2845237"
+mpn = "TPS63802DLAR"
+source = "TI TPS63802 datasheet SLVSEU9D (November 2018, revised January 2021)"
+verified_on = "2026-12-07"
+
+# DLA package (10-pin VSON), Table 7-1 on p4: 1 EN, 2 MODE, 3 AGND, 4 FB,
+# 5 PG, 6 VOUT, 7 L2, 8 GND (power ground), 9 L1, 10 VIN. No exposed pad.
+#
+# Not rules, because none of the four checks can state them: the effective
+# inductance of 0.37 to 0.57 uH (section 8.3 p5); R2 from FB to ground must not
+# exceed 100 kohm (section 10.2.2.5 p19); VI must exceed 1.8 V to start
+# (section 8.3 p5, footnote 1); the layout guidelines in section 12.1 p28.
+# The output capacitor rule uses the 7 uF minimum for VO above 2.3 V; for
+# 1.8 V <= VO <= 2.3 V section 8.3 p5 asks for 10 uF effective.
+# No rule for PG, which Table 7-1 p4 calls an open-drain output and does not
+# ask to be connected.
+
+[[require]]
+pins = ["10"]
+cap = { min_uf = 4.0, to = "8" }
+why = "C_I, the effective capacitance connected to VIN, is 4 uF minimum (5 uF nominal); effective after derating, not nominal: Recommended Operating Conditions section 8.3 p5"
+
+[[require]]
+pins = ["6"]
+cap = { min_uf = 7.0, to = "8" }
+why = "C_O, the effective capacitance connected to VOUT, is 7 uF minimum for VO above 2.3 V (10 uF minimum for VO up to 2.3 V); effective after derating, not nominal: Recommended Operating Conditions section 8.3 p5, section 10.2.2.3 p19"
+
+[[require]]
+pins = ["1"]
+connected = true
+why = "EN must be driven high to enable and low to disable, and must not be left floating: Table 7-1 p4"
+
+[[require]]
+pins = ["2"]
+connected = true
+why = "MODE must be driven low for power save mode or high for forced PWM, and must not be left floating: Table 7-1 p4"
+
+[[require]]
+pins = ["4"]
+pull = { to = "6" }
+why = "the resistor divider that sets the output voltage must be connected between VOUT, FB and GND, so FB needs a resistor to VOUT: section 10.2.2.5 p19"
+
+[[require]]
+pins = ["4"]
+pull = { to = "8" }
+why = "the resistor divider that sets the output voltage must be connected between VOUT, FB and GND, so FB needs a resistor to GND: section 10.2.2.5 p19"

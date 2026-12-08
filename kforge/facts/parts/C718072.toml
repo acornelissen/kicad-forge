@@ -1,0 +1,5 @@
+lcsc = "C718072"
+mpn = "X201632MKB4SI"
+source = "YXC Crystal Unit YSX211SL Small Size datasheet (1 page, no revision or date printed; the datasheet LCSC links for C718072)"
+verified_on = "2026-12-06"
+nothing_required = "the datasheet gives the crystal's own ratings only: load capacitance CL 8, 9 or 12 pF, ESR, drive level and the land pattern, with pins 1 and 3 the crystal and 2 and 4 marked GND (Specifications, Dimensions and Recommended Land Pattern, p1). It states no circuit requirement a netlist can show; the load capacitors that realise CL depend on the oscillator and the board's stray capacitance and belong to the oscillator's fact"
