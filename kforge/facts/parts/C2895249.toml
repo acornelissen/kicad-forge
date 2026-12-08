@@ -22,8 +22,8 @@ verified_on = "2026-12-06"
 
 [[require]]
 pins = ["8"]
-cap = { min_uf = 2.7, to = "37" }
-why = "the VDD supply needs an effective decoupling capacitance C_VDD of 2.7 uF minimum: section 5.3.8.1 Regulator operating conditions, p150. One rule for the VDD net (pins 8, 18, 30, 40): the minimum is for the supply, not per pin"
+cap = { min_uf = 2.7, to = "37", near = ["18", "30", "40"] }
+why = "the VDD supply needs an effective decoupling capacitance C_VDD of 2.7 uF minimum: section 5.3.8.1 Regulator operating conditions, p150. One rule for the VDD net (pins 8, 18, 30, 40): the minimum is for the supply, not per pin, so the capacitor may stand by any of the four"
 
 [[require]]
 pins = ["38"]

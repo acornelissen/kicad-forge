@@ -22,11 +22,18 @@ them (a name several pins share covers each), and one of four checks:
 
   cap = { min_uf = N, to = "PIN" }   a capacitor of at least N uF from each
                                      pin to the net of the part's own PIN
+                                     (near = ["PIN", ...] lists other pins
+                                     it may stand by: see below)
   pull = { to = "PIN" }              a resistor from each pin to the net of
                                      PIN: a pull-up to a supply pin, a
                                      pull-down to a ground pin
   connected = true                   each pin is wired to something
   tied = "PIN"                       each pin is on the same net as PIN
+
+PCB-PLACE holds each such capacitor to within reach of its pin. Where the
+datasheet states a minimum for a whole supply and not for one pin, the rule
+names one of the supply's pins and lists the others in `near`: the one
+capacitor may then stand by any of them.
 
 Nets are named through the part's own pins, never by a board's net names,
 so one fact fits every board. A part whose datasheet asks for nothing
@@ -52,6 +59,10 @@ class Rule:
     why: str  # the datasheet requirement, with its page
     to: str = ""  # cap, pull, tied: the part's own pin whose net is meant
     min_uf: float = 0.0  # cap only
+    # cap only: other pins of the part the capacitor may stand by instead.
+    # A minimum stated for a supply, not for one pin, is met by a capacitor
+    # at any pin of that supply; PCB-PLACE measures to the nearest of them.
+    near: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -112,11 +123,25 @@ def _rule(raw: dict, where: str) -> Rule:
             raise ForgeError(f'{where}: write pull = {{ to = "PIN" }}')
         return Rule(**common, to=value["to"])
     min_uf = value.get("min_uf")
-    if set(value) != {"to", "min_uf"} or isinstance(min_uf, bool):
+    if not {"to", "min_uf"} <= set(value) <= {"to", "min_uf", "near"} or isinstance(
+        min_uf, bool
+    ):
         raise ForgeError(f'{where}: write cap = {{ min_uf = N, to = "PIN" }}')
     if not isinstance(min_uf, (int, float)) or min_uf <= 0:
         raise ForgeError(f"{where}: cap min_uf must be a number above 0")
-    return Rule(**common, to=value["to"], min_uf=float(min_uf))
+    near = value.get("near", [])
+    if (
+        not isinstance(near, list)
+        or not all(isinstance(n, str) and n for n in near)
+        or ("near" in value and not near)
+    ):
+        raise ForgeError(f'{where}: cap near is a list of pins, near = ["PIN", ...]')
+    if near and len(pins) != 1:
+        raise ForgeError(
+            f"{where}: a cap rule with near is one capacitor for a supply, so "
+            "it names one pin; the rest of that supply's pins go in near"
+        )
+    return Rule(**common, to=value["to"], min_uf=float(min_uf), near=tuple(near))
 
 
 def read_part_fact(path: Path) -> PartFact:

@@ -51,8 +51,10 @@ half from schematic to fab that is proven today.
   datasheet requirements, but a part needs a fact first and the store
   starts nearly empty. Facts for the parts the tutorial and reference
   boards use come next.
-- **Placement for main parts:** a written method and a placement gate.
-  An automatic placer is not planned until the gate exists.
+- **Placement for main parts:** the skill has the method, and PCB-PLACE
+  holds each capacitor a datasheet asks for to within reach of its pin.
+  Still to come: thermal pads with no vias and stitching density. An
+  automatic placer is not planned.
 - **Toolchain:** one install path for KiCad's Python, SKiDL, Freerouting
   and Java, all checked by `kforge doctor`.
 - **Distribution:** PyPI, a Claude Code plugin with a marketplace, and

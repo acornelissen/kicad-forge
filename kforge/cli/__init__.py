@@ -367,6 +367,29 @@ def _cmd_facts_show(args: argparse.Namespace) -> int:
         for c in fact_conflicts(Path(args.repo)):
             marker = "redundant" if c.redundant else "OVERRIDES kforge"
             print(f"  [{marker}] {c.detail}")
+    elif args.what == "parts":
+        from kforge.facts.parts import load_part_facts
+
+        for lcsc, fact in sorted(load_part_facts(Path(args.repo)).items()):
+            print(f"{lcsc:<12} {fact.mpn}  ({fact.source})")
+            if fact.nothing_required:
+                print(f"  nothing required: {fact.nothing_required}")
+            for rule in fact.rules:
+                pins = ", ".join(rule.pins)
+                if rule.kind == "cap":
+                    by = (
+                        f"; it may stand by pin {', '.join(rule.near)} instead"
+                        if rule.near
+                        else ""
+                    )
+                    asks = f"a capacitor, at least {rule.min_uf:g} uF, to pin {rule.to}{by}"
+                elif rule.kind == "pull":
+                    asks = f"a resistor to pin {rule.to}"
+                elif rule.kind == "tied":
+                    asks = f"tied to pin {rule.to}"
+                else:
+                    asks = "connected"
+                print(f"  pin {pins}: {asks}")
     elif args.what == "fab":
         for house in fab_houses():
             p = load_fab_profile(house)
@@ -628,9 +651,10 @@ def _add_facts_subcommand(subparsers) -> None:
     show = facts_sub.add_parser("show", help="print facts to stdout")
     show.add_argument(
         "what",
-        choices=["rotations", "lands", "fab"],
-        help="rotations and lands list the facts this repo sees; fab lists each "
-        "fab house's profile",
+        choices=["rotations", "lands", "parts", "fab"],
+        help="rotations, lands and parts list the facts this repo sees (parts:"
+        " what each part's datasheet asks for, pin by pin); fab lists each fab"
+        " house's profile",
     )
     show.add_argument("--repo", default=".")
     show.set_defaults(func=_cmd_facts_show)

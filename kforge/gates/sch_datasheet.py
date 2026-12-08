@@ -8,7 +8,7 @@ A part fact (kforge.facts.parts) writes down what a part's datasheet
 requires around it, and this gate holds every board that uses the part to
 it. It reads the netlist, so it knows what is connected to what, not where
 anything sits: a decoupling capacitor on the right net at the far end of
-the board passes here.
+the board passes here. PCB-PLACE asks where, from the same rules.
 
 Unlike every other gate, its origin is not a bug that shipped. Each finding
 cites the datasheet and the page its rule comes from; that requirement is
@@ -109,6 +109,26 @@ class _Circuit:
 
 def _checked(ref: str, circuit: _Circuit) -> bool:
     return len(circuit.pins.get(ref, ())) > 2 and _prefix(ref) not in _NOT_CHECKED
+
+
+def capacitor_requests(ctx: Context):
+    """Every capacitor a part fact asks for on this board: the circuit, and
+    for each pair of nets the requests for a capacitor between them, each
+    (least uF, part, pin, rule, fact), exactly as this gate gathers them.
+    PCB-PLACE asks where each one sits. Raises ForgeError when the netlist
+    cannot be exported."""
+    parts = to_design(load_hierarchy(ctx.sch)).parts
+    circuit = _Circuit(ctx.netlist().nets, parts)
+    facts = load_part_facts(ctx.repo)
+    wanted: dict[frozenset, list[tuple[float, str, str, Rule, PartFact]]] = {}
+    gate = SchDatasheet()
+    for ref in sorted(r for r in circuit.pins if _checked(r, circuit)):
+        part = parts.get(ref)
+        fact = facts.get(part.lcsc) if part and part.lcsc else None
+        for rule in fact.rules if fact else ():
+            if rule.kind == "cap":
+                gate._one(ref, fact, rule, circuit, wanted)
+    return circuit, wanted
 
 
 class SchDatasheet:

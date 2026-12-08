@@ -113,6 +113,13 @@ its reason.
   - `connected = true`: each pin is wired to something.
   - `tied = "PIN"`: each pin is on the same net as PIN.
 
+  PCB-PLACE later holds each `cap` to within 3 mm of its pin on the
+  board. Where the datasheet states a minimum for a whole supply and not
+  for each pin (a bulk capacitor on a rail with four pins), name one of
+  the supply's pins and list the others: `cap = { min_uf = 2.7, to =
+  "VSS", near = ["18", "30", "40"] }`. That one capacitor may then stand
+  by any of them. Do not use `near` for per-pin decoupling.
+
   `to` and `tied` name a pin of the same part, never a net, so the fact
   fits any board. Every rule carries a `why` with the page. Write only
   what the datasheet states. If it asks for nothing around the part, say
@@ -228,8 +235,8 @@ page:
   arrives, and exactly one pull-up on a shared bus.
 
 Where a capacitor sits is not in a netlist either: SCH-DATASHEET passes
-a decoupling capacitor at the far end of the board. That is a placement
-question, for the layout stage.
+a decoupling capacitor at the far end of the board. PCB-PLACE checks
+that at the layout stage, from the same `cap` rules.
 
 Write what you found as a dated row in `decisions.md`. Anything the
 review adds or changes goes into `golden.yaml` first and then into the

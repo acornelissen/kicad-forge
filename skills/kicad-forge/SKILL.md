@@ -265,6 +265,49 @@ the house changes; PCB-ARMED and FAB-DFM name it when a rule is unset or
 under the floor. Then run the layout gate: stricter rules can find
 violations the old ones let through.
 
+## Placing the main parts
+
+kforge packs the two-pad parts (next section). The parts they are packed
+around are placed by you and the person, in `place.toml`, in this order:
+
+1. **What the mechanics fix.** Connectors, switches, LEDs, mounting holes
+   and anything a case or a mating board locates go where the drawing
+   puts them, before anything else. Take the positions from the
+   mechanical source, not by eye, and ask for it if there is none.
+2. **One group for each block.** Each schematic sheet or SKiDL module is
+   a group: its IC, then the crystal, inductor or connector the IC's
+   datasheet wants close. Put a group beside the block it talks to, and
+   lay the power tree out in the order the current flows, so no rail
+   doubles back across the board.
+3. **Turn each IC for its routes.** The pins of a bus should face the
+   part the bus goes to. A switching converter's inductor, input and
+   output capacitors make its hot loop: keep that loop on one side with
+   room for all three at the pins, before any other part takes the space.
+4. **Leave room at every pin that needs a capacitor.** `kforge facts
+   show parts` lists what each part's fact asks for, pin by pin. Each
+   capacitor needs a spot within 3 mm of its pin; aim the packer at the
+   pin with `board place --pin C9=U4:9`.
+
+Then sync, pack the passives, and run `kforge gate --stage layout`
+**before routing**. Read these and ignore the unrouted nets for now:
+
+- **PCB-PLACE**: each capacitor a part fact asks for stands within 3 mm
+  of the pin it serves, measured between the two pads' copper, edge to
+  edge. Every request needs a capacitor of its own in reach, so four
+  supply pins that each ask for 100 nF need four capacitors, each by its
+  pin. A capacitor on the back under its pin counts. The finding names
+  the nearest capacitor and how far off it is; its key ends in that
+  distance in whole mm (`U4:8:cap@4mm`), so an accept for 4 mm does not
+  cover the same pin at 15. `[board] cap_distance_mm` in `kforge.toml`
+  sets another reach for a board. Move the capacitor; accept only with
+  the reason it cannot be nearer.
+- **PCB-DRC** for `courtyards_overlap` and parts in a keep-out,
+  **PCB-OUTLINE** for anything off the board, **FAB-PANEL** for parts in
+  the edge band.
+
+Moving a part after routing costs its routes (`board unroute --net`), so
+settle these first. kforge has no automatic placer for main parts.
+
 ## Packing passives
 
 Place the anchors (ICs, connectors, crystals, anything with a reason to be

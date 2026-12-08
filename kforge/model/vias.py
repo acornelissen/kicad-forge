@@ -63,6 +63,21 @@ def box_half_extents(land: Land) -> tuple[float, float]:
     return hw * cos_r + hh * sin_r, hw * sin_r + hh * cos_r
 
 
+def pad_gap_mm(part_a: Part, land_a: Land, part_b: Part, land_b: Land) -> float:
+    """The clear distance between two pads, edge to edge, 0.0 when they
+    touch or overlap: the least length of track that could join them. Each
+    pad is taken as its box (box_half_extents), so at an oblique angle the
+    gap can only come out too small, never too large."""
+    (ax, ay), (bx, by) = (
+        absolute_pad_center(part_a, land_a),
+        absolute_pad_center(part_b, land_b),
+    )
+    (aw, ah), (bw, bh) = box_half_extents(land_a), box_half_extents(land_b)
+    return math.hypot(
+        max(0.0, abs(ax - bx) - aw - bw), max(0.0, abs(ay - by) - ah - bh)
+    )
+
+
 def in_pad_frame(land: Land, dx: float, dy: float) -> tuple[float, float]:
     """An offset from a pad's centre, in board space, turned into the pad's
     own axes, where the pad is its plain size_x by size_y. This is how to
