@@ -24,6 +24,7 @@ from __future__ import annotations
 import re
 
 from kforge import ForgeError
+from kforge.facts import fact_conflicts
 from kforge.facts.parts import PartFact, Rule, load_part_facts
 from kforge.gates.base import Context, Finding, finish, na, unchecked
 from kforge.sch.read import load_hierarchy, to_design
@@ -135,7 +136,13 @@ class SchDatasheet:
             )
 
         facts = load_part_facts(ctx.repo)
-        findings: list[Finding] = []
+        # A repo's fact stands in for the shipped one, and says so: a
+        # weaker copy passes a circuit the shipped fact would refuse.
+        findings: list[Finding] = [
+            Finding(key=f"fact:{c.key}", detail=c.detail)
+            for c in fact_conflicts(ctx.repo)
+            if c.kind == "part"
+        ]
         without: dict[str, list[str]] = {}
         with_fact: list[tuple[str, PartFact]] = []
         for ref in refs:

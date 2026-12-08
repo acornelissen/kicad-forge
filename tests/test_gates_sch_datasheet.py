@@ -365,6 +365,75 @@ def test_a_repos_own_fact_replaces_the_shipped_one(tmp_path, monkeypatch):
     assert len(load_part_facts(repo)["C100001"].rules) == 1
 
 
+def _shipped_regulator(tmp_path, monkeypatch):
+    from kforge import facts
+
+    shipped = tmp_path / "shipped"
+    (shipped / "parts").mkdir(parents=True)
+    (shipped / "parts" / "C100001.toml").write_text(REGULATOR)
+    monkeypatch.setattr(facts, "_root", lambda: shipped)
+
+
+WEAKER = (
+    REGULATOR.split("[[require]]")[0].replace("rev C", "rev A")
+    + '[[require]]\npins = ["EN"]\nconnected = true\nwhy = "p12"\n'
+)
+
+
+def test_a_repos_fact_that_asks_for_something_else_is_said(tmp_path, monkeypatch):
+    """The repo's fact wins, but never silently: a weaker copy would pass a
+    circuit the shipped fact refuses, and nothing would say why."""
+    from kforge.facts import fact_conflicts
+
+    _shipped_regulator(tmp_path, monkeypatch)
+    nets, values = _circuit()
+    r = _run(tmp_path, nets, values, facts={"C100001": WEAKER})
+    (conflict,) = fact_conflicts(tmp_path)
+    assert conflict.kind == "part" and not conflict.redundant
+    assert r.status == "fail"
+    (finding,) = r.findings
+    assert finding.key == "fact:C100001"
+    assert "rev A" in finding.detail and "rev C" in finding.detail
+    assert "being used" in finding.detail
+
+    why = Override(
+        gate="SCH-DATASHEET", key="fact:C100001", because="rev A silicon, rev A sheet",
+        date="2026-12-08",
+    )  # fmt: skip
+    r = _run(tmp_path, nets, values, facts={"C100001": WEAKER}, overrides=[why])
+    assert r.status == "pass" and [f.key for f in r.accepted] == ["fact:C100001"]
+
+
+def test_a_repos_copy_of_a_shipped_fact_is_said_too(tmp_path, monkeypatch):
+    """A copy that agrees today stops agreeing the day the shipped fact is
+    corrected, and then it hides the correction."""
+    from kforge.facts import fact_conflicts
+
+    _shipped_regulator(tmp_path, monkeypatch)
+    nets, values = _circuit()
+    reworded = REGULATOR.replace("input capacitor, section 8.1, p19", "C_IN, p19")
+    r = _run(tmp_path, nets, values, facts={"C100001": reworded})
+    (conflict,) = fact_conflicts(tmp_path)
+    assert conflict.kind == "part" and conflict.redundant
+    (finding,) = r.findings
+    assert finding.key == "fact:C100001"
+    assert (
+        "same" in finding.detail and "kforge.facts/parts/C100001.toml" in finding.detail
+    )
+
+
+def test_a_fact_only_the_repo_has_is_no_conflict(tmp_path, monkeypatch):
+    from kforge.facts import fact_conflicts
+
+    _shipped_regulator(tmp_path, monkeypatch)
+    nets, values = _circuit()
+    values["U1"] = ("REG33", "C100002")
+    other = REGULATOR.replace("C100001", "C100002")
+    r = _run(tmp_path, nets, values, facts={"C100002": other})
+    assert fact_conflicts(tmp_path) == ()
+    assert r.status == "pass"
+
+
 def test_every_shipped_part_fact_reads(tmp_path):
     for lcsc, fact in load_part_facts().items():
         assert fact.lcsc == lcsc and fact.source and fact.verified_on

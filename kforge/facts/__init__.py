@@ -151,7 +151,7 @@ class FactConflict:
     rather than duplicated in every repo forever.
     """
 
-    kind: str  # "rotation" | "land"
+    kind: str  # "rotation" | "land" | "part"
     key: str
     detail: str
     redundant: bool
@@ -513,7 +513,53 @@ def fact_conflicts(repo: Path | None) -> tuple[FactConflict, ...]:
                 ),
             )
         )
+    conflicts += _part_conflicts(overlay)
     return tuple(conflicts)
+
+
+def _part_conflicts(overlay: Path) -> list[FactConflict]:
+    """A repo's part fact that kforge also ships a fact for.
+
+    What a fact asks for is its rules without their wording: two people
+    reading one datasheet write `why` differently and ask for the same
+    capacitor.
+    """
+    from kforge.facts.parts import read_part_fact
+
+    def asks(fact) -> tuple:
+        rules = {(r.pins, r.kind, r.to, r.min_uf) for r in fact.rules}
+        return rules, bool(fact.nothing_required)
+
+    found: list[FactConflict] = []
+    shipped_dir = _root() / "parts"
+    for path in sorted((overlay / "parts").glob("*.toml")):
+        shipped_path = shipped_dir / path.name
+        if not shipped_path.is_file():
+            continue
+        local = read_part_fact(Path(str(path)))
+        shipped = read_part_fact(Path(str(shipped_path)))
+        same = asks(local) == asks(shipped)
+        here = f"{overlay.name}/parts/{path.name}"
+        found.append(
+            FactConflict(
+                kind="part",
+                key=local.lcsc,
+                redundant=same,
+                detail=(
+                    f"{local.lcsc}: this repo's requirements fact asks for the "
+                    f"same as the one kforge ships. Delete {here}, so a "
+                    "correction to the shipped fact reaches this board"
+                    if same
+                    else (
+                        f"{local.lcsc}: this repo's requirements fact "
+                        f"({local.source}) asks for something other than the "
+                        f"one kforge ships ({shipped.source}). The repo's is "
+                        "being used"
+                    )
+                ),
+            )
+        )
+    return found
 
 
 def load_fab(name: str = "jlcpcb") -> dict:

@@ -118,6 +118,12 @@ its reason.
   `kforge/facts/parts/` in kforge first: a part someone has already read
   needs no new fact.
 
+  A fact in the repo for a part kforge already ships one for stands in
+  for the shipped fact, and SCH-DATASHEET reports it as `fact:<LCSC>`.
+  Delete the repo's copy when it asks for the same. When it differs on
+  purpose (another revision of the datasheet, say), accept the finding
+  with that reason.
+
 **Check:** every part resolves in `kforge source search` with stock, and
 each non-obvious choice has a row in `decisions.md` naming the datasheet
 and page it rests on. SYM-KLC and FP-KLC check the repo's own libraries
