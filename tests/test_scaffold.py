@@ -10,12 +10,13 @@ import pytest
 
 from kforge import ForgeError
 from kforge.board import FREEROUTING_SHA256, FREEROUTING_VERSION
+from kforge.board.rules import KICAD_DEFAULTS
 from kforge.cli import main
 from kforge.cli.decisions import lint_decisions_file
 from kforge.cli.doctor import run_doctor
 from kforge.cli.next import survey
 from kforge.facts import load_fab_profile, load_rotations
-from kforge.scaffold import _KICAD_DEFAULTS, new_board, seed_rules
+from kforge.scaffold import new_board, seed_rules
 
 FILES = [
     ".github/workflows/kforge-gate.yml",
@@ -117,7 +118,7 @@ def test_the_rules_arm_every_check_pcb_armed_needs(fab):
     for rule in ("min_clearance", "min_connection", "min_track_width"):
         assert rules[rule] > 0, rule
     for rule, value in rules.items():
-        assert value >= _KICAD_DEFAULTS[rule], rule
+        assert value >= KICAD_DEFAULTS[rule], rule
 
 
 def test_the_project_file_holds_those_rules(repo):

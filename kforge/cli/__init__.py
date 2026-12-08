@@ -1483,6 +1483,28 @@ def _add_board_subcommand(subparsers) -> None:
     )
     bfab.set_defaults(func=_cmd_board_fab)
 
+    brules = board_sub.add_parser(
+        "rules",
+        help="raise the board's design rules to its fab house's floor; never"
+        " loosens one",
+        description="Raise every design rule in the board's project file that is"
+        " under the fab house's floor up to it, for the board's own layer count"
+        " and copper weight. A rule already at or above the floor is kept, so a"
+        " stricter minimum someone chose stays. PCB-ARMED and FAB-DFM check the"
+        " same rules.",
+    )
+    brules.add_argument("--pcb", required=True)
+    brules.add_argument("--repo", default=".", help="board repo, for its kforge.toml")
+    brules.add_argument(
+        "--fab", help="the house to take the floors from; default: kforge.toml's fab"
+    )
+    brules.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="say what would be raised; the project file is not written",
+    )
+    brules.set_defaults(func=_cmd_board_rules)
+
     bstep = board_sub.add_parser(
         "step",
         help="write the fitted board as STEP, refusing scaled models and checking"
@@ -1824,6 +1846,40 @@ def _cmd_board_step(args: argparse.Namespace) -> int:
 
     report = export_step(Path(args.pcb), Path(args.out))
     print(f"wrote {report.out}: {report.bodies} of {report.modelled} modelled parts")
+    return 0
+
+
+def _cmd_board_rules(args: argparse.Namespace) -> int:
+    from kforge.board.rules import KICAD_DEFAULTS, raise_rules
+
+    r = raise_rules(
+        Path(args.pcb), Path(args.repo), house=args.fab, write=not args.dry_run
+    )
+    print(f"{r.house}, {_count(r.layers, 'layer')}, {r.oz:g} oz copper:")
+    wide = max(len(c.rule) for c in r.raised + r.kept)
+    for c in sorted(r.raised + r.kept, key=lambda c: c.rule):
+        if c.was is None:
+            was = f"not set (KiCad takes {KICAD_DEFAULTS.get(c.rule, 0):g})"
+        else:
+            was = f"{c.was:g}"
+        if c in r.raised:
+            print(f"  {c.rule:<{wide}}  {was} -> {c.floor:g} mm")
+        else:
+            print(f"  {c.rule:<{wide}}  {was} kept; the floor is {c.floor:g} mm")
+    if not r.raised:
+        print(
+            f"every rule is at or above {r.house}'s floor; {r.project} was not changed"
+        )
+        return 0
+    n = _count(len(r.raised), "rule")
+    if args.dry_run:
+        print(f"would raise {n} (dry run: {r.project} was not changed)")
+        return 0
+    print(f"raised {n} -> {r.project}")
+    print(
+        "KiCad's DRC now holds the board to them: "
+        f"kforge gate --stage layout --pcb {args.pcb}"
+    )
     return 0
 
 

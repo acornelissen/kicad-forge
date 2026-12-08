@@ -52,8 +52,8 @@ because the starter's Brief is not yet the user's.
 Then make it the user's board, in this order: write what it must do in
 `decisions.md`, state the connections in `golden.yaml`, replace the
 circuit, redraw the outline, place the anchor parts. The `.kicad_pro` rules are the house's floor where that is
-stricter than KiCad's default, for a 2-layer 1 oz board; a different
-stackup or house needs them set again in KiCad's Board Setup.
+stricter than KiCad's default, for a 2-layer 1 oz board; after a change
+of stackup or house, `kforge board rules` raises them to the new floor.
 
 ## From an idea to a schematic
 
@@ -252,6 +252,18 @@ makes that layer's extent a no-copper rule area on every copper layer. Both
 are named `kforge:...` and replaced on each sync. `--power-layer In1.Cu` types
 a plane layer as power, which the Specctra export marks `(type power)`: without
 it Freerouting routes signals across the planes and cuts them into islands.
+
+`kforge board rules --pcb board.kicad_pcb [--fab HOUSE] [--dry-run]` raises
+every design rule in the board's `.kicad_pro` that is under the fab
+house's floor up to it, for the board's own layer count and copper
+weight, and never loosens one: a stricter minimum someone chose stays.
+KiCad's own defaults leave `min_clearance` and `min_connection` at zero,
+which switches those checks off, so a board made outside `kforge new`
+needs this before its DRC means anything. Run it after `board stackup`
+(the floors depend on the copper weight) and again when the stackup or
+the house changes; PCB-ARMED and FAB-DFM name it when a rule is unset or
+under the floor. Then run the layout gate: stricter rules can find
+violations the old ones let through.
 
 ## Packing passives
 

@@ -336,6 +336,8 @@ def _board_stages(repo: Path, sch, pcb, sch_refs, board, placement, routing, fab
             _sync_command(repo, sch, pcb),
             # A new board declares neither; the fab gates refuse it until it does.
             f"kforge board stackup --pcb {_q(pcb)} --copper-oz <oz> --finish <finish>",
+            # KiCad's own minimums are not the house's: two are zero.
+            f"kforge board rules --pcb {_q(pcb)}",
         ]
         board.check = f"kforge gate --stage layout --pcb {_q(pcb)}"
         return

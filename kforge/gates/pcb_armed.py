@@ -12,6 +12,12 @@ from __future__ import annotations
 from kforge.gates.base import Context, Finding, finish, na
 from kforge.gates.drc_types import KICAD_IGNORES_BY_DEFAULT, OWNED
 
+# What sets the rules a finding names, said once under the findings.
+RULES_FIX = (
+    "kforge board rules --pcb <board> raises every design rule under the fab "
+    "house's floor up to it, and never loosens one"
+)
+
 _REQUIRED_RULES = (
     "min_connection",
     "min_track_width",
@@ -96,6 +102,7 @@ class PcbArmed:
                 )
             )
 
+        unset = any(f.key in _REQUIRED_RULES for f in findings)
         return finish(
             self,
             ctx,
@@ -107,4 +114,5 @@ class PcbArmed:
                 if by_default
                 else ""
             ),
+            notes=[RULES_FIX] if unset else [],
         )

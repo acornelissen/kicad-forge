@@ -76,10 +76,12 @@ from __future__ import annotations
 import math
 
 from kforge import ForgeError
+from kforge.board.rules import OZ_MM, ROUNDING_MM, RULE_LIMITS
 from kforge.facts import load_fab_profile
 from kforge.gates.base import Context, Finding, finish, na
+from kforge.gates.pcb_armed import RULES_FIX
 
-_OZ_MM = 0.035  # 1 oz/ft2 of copper is 35um
+_OZ_MM = OZ_MM
 
 # Fab houses publish in mils, boards are drawn in mm, and the two never round
 # to the same number: PCBWay's "6 mil" spacing is 0.1524mm, so a board whose
@@ -87,7 +89,7 @@ _OZ_MM = 0.035  # 1 oz/ft2 of copper is 35um
 # like that are how a gate teaches people to ignore it. This tolerance is far
 # below any real difference in process capability (those move in tens of
 # microns) and comfortably above mil-to-mm rounding.
-_ROUNDING_MM = 0.005
+_ROUNDING_MM = ROUNDING_MM
 
 
 def _closest_holes(design) -> tuple[float, str, str] | None:
@@ -255,14 +257,14 @@ class FabDfm:
                 (
                     "min_track_width",
                     design.rules.get("min_track_width"),
-                    klass.limits.get("min_track_width_mm"),
+                    klass.limits.get(RULE_LIMITS["min_track_width"]),
                     "design rule min_track_width",
                     classes,
                 ),
                 (
                     "min_clearance",
                     design.rules.get("min_clearance"),
-                    klass.limits.get("min_clearance_mm"),
+                    klass.limits.get(RULE_LIMITS["min_clearance"]),
                     "design rule min_clearance",
                     classes,
                 ),
@@ -280,7 +282,7 @@ class FabDfm:
             (
                 "min_through_hole_diameter",
                 design.rules.get("min_through_hole_diameter"),
-                "min_drill_mm",
+                RULE_LIMITS["min_through_hole_diameter"],
                 "design rule min_through_hole_diameter",
             ),
             (
@@ -298,13 +300,13 @@ class FabDfm:
             (
                 "min_microvia_drill",
                 design.rules.get("min_microvia_drill") if hdi else None,
-                "min_laser_drill_mm",
+                RULE_LIMITS["min_microvia_drill"],
                 "design rule min_microvia_drill",
             ),
             (
                 "min_via_diameter",
                 design.rules.get("min_via_diameter"),
-                "min_via_diameter_mm",
+                RULE_LIMITS["min_via_diameter"],
                 "design rule min_via_diameter",
             ),
             # KiCad's min_via_annular_width holds every via, laser ones too,
@@ -319,13 +321,13 @@ class FabDfm:
             (
                 "min_via_annular_width",
                 None if hdi else design.rules.get("min_via_annular_width"),
-                "min_annular_ring_mm",
+                RULE_LIMITS["min_via_annular_width"],
                 "design rule min_via_annular_width",
             ),
             (
                 "min_hole_to_hole",
                 design.rules.get("min_hole_to_hole"),
-                "min_hole_to_hole_mm",
+                RULE_LIMITS["min_hole_to_hole"],
                 "design rule min_hole_to_hole",
             ),
             (
@@ -340,19 +342,19 @@ class FabDfm:
             (
                 "min_text_height",
                 design.rules.get("min_text_height"),
-                "min_text_height_mm",
+                RULE_LIMITS["min_text_height"],
                 "design rule min_text_height",
             ),
             (
                 "min_text_thickness",
                 design.rules.get("min_text_thickness"),
-                "min_text_thickness_mm",
+                RULE_LIMITS["min_text_thickness"],
                 "design rule min_text_thickness",
             ),
             (
                 "min_copper_edge_clearance",
                 design.rules.get("min_copper_edge_clearance"),
-                "min_copper_to_edge_mm",
+                RULE_LIMITS["min_copper_edge_clearance"],
                 "design rule min_copper_edge_clearance",
             ),
         ):
@@ -515,4 +517,9 @@ class FabDfm:
             f"({measured} measured from the board, the rest from its design "
             f"rules), {questions} open question(s) not "
             f"checked (verified {verified})",
+            notes=(
+                [RULES_FIX]
+                if any(f.key.split("@")[0] in RULE_LIMITS for f in findings)
+                else []
+            ),
         )

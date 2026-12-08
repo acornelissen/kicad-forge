@@ -241,6 +241,8 @@ def test_a_schematic_with_no_board_is_synced_next(tmp_path):
         # A new board declares no copper weight or finish, and the fab gates
         # refuse it until it does.
         "kforge board stackup --pcb b.kicad_pcb --copper-oz <oz> --finish <finish>",
+        # KiCad's own minimums are not the house's, and two are zero.
+        "kforge board rules --pcb b.kicad_pcb",
     ]
     assert step.tool == "KiCad (pcbnew)"
 

@@ -20,6 +20,7 @@ from pathlib import Path
 
 from kforge import ForgeError, __version__
 from kforge.board import FREEROUTING_SHA256, FREEROUTING_VERSION
+from kforge.board.rules import KICAD_DEFAULTS, rule_floors
 from kforge.facts import FabProfile, load_fab_profile
 from kforge.harness.sync import sync_repo
 
@@ -50,62 +51,20 @@ _OUTLINE_MM = (30.0, 20.0)
 _COPPER_OZ = 1.0
 _LAYERS = 2
 
-# KiCad 10's own minimums in a new project. Two of them are zero, which
-# switches the check off: a board built on these passes DRC with copper
-# nobody can make, and PCB-ARMED refuses it.
-_KICAD_DEFAULTS = {
-    "min_clearance": 0.0,
-    "min_connection": 0.0,
-    "min_track_width": 0.2,
-    "min_through_hole_diameter": 0.3,
-    "min_via_diameter": 0.5,
-    "min_via_annular_width": 0.1,
-    "min_hole_to_hole": 0.25,
-    "min_text_height": 0.8,
-    "min_text_thickness": 0.08,
-}
-
-# Design rule -> the limit a fab profile publishes for it, as FAB-DFM pairs
-# them. A connection narrower than the thinnest track the house etches is
-# not copper it can make, so min_connection takes the track floor too.
-_RULE_LIMITS = {
-    "min_through_hole_diameter": "min_drill_mm",
-    "min_via_diameter": "min_via_diameter_mm",
-    "min_via_annular_width": "min_annular_ring_mm",
-    "min_hole_to_hole": "min_hole_to_hole_mm",
-    "min_text_height": "min_text_height_mm",
-    "min_text_thickness": "min_text_thickness_mm",
-}
-_CLASS_LIMITS = {
-    "min_track_width": "min_track_width_mm",
-    "min_clearance": "min_clearance_mm",
-    "min_connection": "min_track_width_mm",
-}
-
 
 def seed_rules(profile: FabProfile) -> dict[str, float]:
     """Design rules for a new board at this house: for each rule the house
     publishes a floor for, the stricter of that floor and KiCad's default.
     Never looser than KiCad's own, and never a number the house did not
-    publish."""
-    floors: dict[str, float] = {}
-    for rule, key in _RULE_LIMITS.items():
-        value = profile.limits.get(key)
-        if isinstance(value, (int, float)):
-            floors[rule] = float(value)
-    klass = profile.copper_class(_COPPER_OZ, _LAYERS)
-    if klass is None:
-        raise ForgeError(
-            f"{profile.name} publishes no track and spacing limits for a "
-            f"{_LAYERS}-layer, {_COPPER_OZ:g} oz board, so kforge cannot set "
-            "the new board's rules"
-        )
-    for rule, key in _CLASS_LIMITS.items():
-        if key in klass.limits:
-            floors[rule] = float(klass.limits[key])
+    publish. The floors are the ones `kforge board rules` raises an existing
+    board to and FAB-DFM checks."""
+    try:
+        floors = rule_floors(profile, _LAYERS, _COPPER_OZ)
+    except ForgeError as e:
+        raise ForgeError(f"{e}, so kforge cannot set the new board's rules") from e
     return {
-        rule: max(floor, _KICAD_DEFAULTS[rule])
-        for rule, floor in sorted(floors.items())
+        rule: max(floor, KICAD_DEFAULTS[rule])
+        for rule, (floor, _) in sorted(floors.items())
     }
 
 
