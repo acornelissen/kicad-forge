@@ -1,6 +1,7 @@
 # Field notes: parts, datasheets and footprints
 
-Lessons from real board work that kforge does not (yet) enforce. Read
+Lessons from real board work. Where a gate or a command now covers one,
+the note names it; the rest kforge does not enforce yet. Read
 before sourcing a part, trusting a footprint or deriving a rotation.
 
 ## Datasheets
@@ -136,7 +137,7 @@ before sourcing a part, trusting a footprint or deriving a rotation.
   measures 270 on KiCad's stock `LIS2DW12_LGA-12_2x2mm_P0.5mm` and 0 on a
   footprint made from EasyEDA's own drawing, both with a clean fit: the two
   are drawn a quarter turn apart. A rotation is a fact about a part on a
-  footprint, so kforge refuses one measured elsewhere and a new footprint
+  footprint, so FAB-ROT refuses one measured elsewhere and a new footprint
   is measured again. The same goes for a project footprint named like a
   stock chip (`C_0603...`): only KiCad's own `Resistor_SMD`,
   `Capacitor_SMD` and `Inductor_SMD` chips are placed without a fact.

@@ -1,15 +1,16 @@
 # Field notes: routing
 
-Lessons from real board work that kforge does not (yet) enforce. Read
+Lessons from real board work. Where a gate or a command now covers one,
+the note names it; the rest kforge does not enforce yet. Read
 before routing a board.
 
 ## Routing
 
 - **Adding a part to a routed board** (2026-11-07, one 0402 pulldown).
   `board place` with every existing placement TOML as `--anchors` packs only
-  the new part, but it does not see tracks: its first spot put a pad on a
-  0.5 mm F.Cu track. Take the spot, check it against the
-  copper, nudge it clear and record it in the anchors file with the reason.
+  the new part. It did not see tracks then, and its first spot put a pad on
+  a 0.5 mm F.Cu track; it now keeps a packed pad clear of every other net's
+  track on its side.
   To route only the new connection: lock every track and via in pcbnew
   (record which were unlocked), `board route` without `--fresh`, delete the
   new copper on every other net (Freerouting also lays plane-net and
@@ -66,30 +67,31 @@ before routing a board.
 - **A track wider than the pad it enters can tombstone a two-pad part**:
   that end heats faster in reflow. `kforge board widen` keeps the last
   stretch into each pad no wider than the pad's narrow side.
-- **Run Freerouting headless, out of band.** A real route takes minutes.
-  `kicad-cli pcb export` has no Specctra target in KiCad 10, so the round
-  trip goes through pcbnew: `pcbnew.ExportSpecctraDSN(board, "board.dsn")`,
-  then `java -jar freerouting.jar --gui.enabled=false -de board.dsn -do
-  board.ses -mp 100 -mt 4` in the background, then
-  `pcbnew.ImportSpecctraSES(board, "board.ses")`. Review the SES before
-  importing it.
-- **Freerouting 2.4.1 can leave a 0-byte SES without `--gui.enabled=false`.** It logged
-  "Saving", exited 0, and wrote nothing; with the flag the same DSN saved at once
-  (2026-11-08). Check the SES size, not the exit code.
-- **Freerouting 2.3.0 needs Java 25** (class file 69); Java 21 fails with
-  `UnsupportedClassVersionError`. Pin it in `mise.toml`.
+- **Use `kforge board route` for the Freerouting round trip.** A real route
+  takes minutes, so run it in the background. `kicad-cli pcb export` has no
+  Specctra target in KiCad 10, so the trip goes through pcbnew
+  (`ExportSpecctraDSN`, the router, `ImportSpecctraSES`), which the command
+  does. What it guards against, for anyone running the jar by hand:
+  Freerouting 2.4.1 can leave a 0-byte SES without `--gui.enabled=false`
+  (it logged "Saving", exited 0 and wrote nothing, 2026-11-08), so check
+  the SES size and not the exit code; and it needs Java 25 (class file
+  69), where Java 21 fails with `UnsupportedClassVersionError`. `kforge
+  doctor` says which Java it found, and `kforge new` pins it in
+  `mise.toml`.
 - **A corner-placed connector's stock silk can cross a rounded outline
   corner** (2026-10-16, MRBP v3: the FPC footprint's pin-8 silk mark hit the
   R1 corner, DRC flagged it with `min_silk_clearance` 0, one re-route
-  lost). Check silk against the outline when placing corner parts, before
-  routing.
+  lost). PCB-SILK now refuses silk past the board's edge
+  (`silk_edge_clearance`): run the layout gate when the parts are placed,
+  before routing, and read it.
 - **`kforge ampacity` reads a track that stops at a pad's edge as the pad's
   narrow side.** Run the track across the whole pad, and set `--r-max` so
   the sweep ends at the load pad; past it the sweep measures unrelated
   branches (a 0.5 mm charger branch read as a 1.74 A VBAT bottleneck).
-- **Freerouting won't stitch SMD pads to planes.** Script the stitching, and
-  check collisions against rule areas, pads, vias **and tracks**. A stitching
-  pass that skipped tracks shorted 25 nets.
+- **Freerouting won't stitch SMD pads to planes.** `kforge board stitch`
+  does, and holds each via it adds to KiCad's DRC. A hand-written stitching
+  pass must check collisions against rule areas, pads, vias **and tracks**:
+  one that skipped tracks shorted 25 nets.
 - **A via beside a pad is in it if its ring laps the pad** (2026-10-04,
   Diptynch main). Stitch kept each 0.2 mm hole 0.05 mm clear of its pad,
   so 0.4 mm rings sat on C8 and C26. With zero mask expansion the pad's
@@ -99,7 +101,9 @@ before routing a board.
   place and move vias by ring, not hole.
 - **Routing through a filled pour splits it.** A fragment with no via or
   plated hole of its own is floating copper that still looks like ground;
-  KiCad only says "Missing connection between items". Find and stitch them.
+  KiCad only says "Missing connection between items". PCB-DRC reports each
+  as an unrouted connection on the pour's net, and `kforge board stitch`
+  gives every outer-layer island of the nets it is given a via.
 - **Re-routing a few nets on a finished board** (2026-10-03, Diptynch main:
   an inductor moved beside its regulator displaced RTC_INT and a 3V3 feed).
   `kforge board route` without `--fresh` hands every unlocked track to the
@@ -137,8 +141,9 @@ before routing a board.
   MRBP v3). Two In2 tracks crossing under a QFN, with vias at both ends
   0.8 mm apart, closed off the strip between them; the filler dropped it
   and the one V3V3 via inside (an IOVDD pin) hung. DRC only says the pad
-  and the plane are unconnected. Check every plane-net via lies in the
-  fill's main outline after filling.
+  and the plane are unconnected. PCB-PLANE now refuses a via on a plane's
+  net that misses the plane's main fill, on a layer `kforge.toml` declares
+  a plane.
 - **Removing a part from a routed board: its copper changes net, it does
   not go** (2026-10-18, MRBP v3: status LED D2 + R20 taken out after
   routing). `kforge board sync` deletes the footprints, but the tracks stay.

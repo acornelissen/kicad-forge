@@ -1,6 +1,7 @@
 # Field notes: KiCad's files, headless editing and SKiDL
 
-Lessons from real board work that kforge does not (yet) enforce. Read
+Lessons from real board work. Where a gate or a command now covers one,
+the note names it; the rest kforge does not enforce yet. Read
 before editing a KiCad file by any means, writing a SKiDL circuit or
 running KiCad in CI.
 
@@ -21,7 +22,9 @@ running KiCad in CI.
   uses KiCad defaults (0.000 mm clearance, 0.250 mm hole clearance) with the
   geometry intact. One board's hole-clearance count went from 3006 to 3864.
   Run rule checks in place, or copy the `.kicad_pro` alongside, and refuse to
-  run when a constraint reads 0.
+  run when a constraint reads 0. kforge does both: PCB-ARMED refuses a
+  board whose minimums read zero, and a `--dry-run` copies the project
+  file with the board.
 - **What the Specctra DSN export keeps** (KiCad 10.0.3, a board loaded from
   disk with its `.kicad_pro`, checked 2026-10-01): every net class with its
   clearance, width and via, and a structure rule at Default's clearance.
@@ -64,9 +67,13 @@ running KiCad in CI.
 
 ## KiCad 10 headless editing
 
-The agent toolchain is: hand-edited `.kicad_sch`, headless SWIG `pcbnew` for
-boards, Freerouting CLI for routing, `kicad-cli` for ERC, DRC and export. The
-KiCad GUI stays closed.
+The toolchain kforge drives: a SKiDL circuit drawn by `kforge sch render`
+(a sheet is edited as text only in the cases `schematic.md` lists),
+headless SWIG `pcbnew` for boards, the Freerouting CLI for routing, and
+`kicad-cli` for ERC, DRC and export. The KiCad GUI is for the person to
+look and to review, not for the agent to work in. The notes below are for
+anyone writing a script of their own against these tools; kforge's own
+commands already do what they say.
 
 - **kicad-mcp is retired** (2026-09-13). Don't reach for it; use the
   toolchain above.

@@ -1,6 +1,7 @@
 # Field notes: fab output, flex tails and enclosures
 
-Lessons from real board work that kforge does not (yet) enforce. Read
+Lessons from real board work. Where a gate or a command now covers one,
+the note names it; the rest kforge does not enforce yet. Read
 before plotting, ordering, drawing a flex tail or fitting a board to a
 case.
 
@@ -17,7 +18,9 @@ case.
   (2026-10-17). Design to their 0.3/0.45 standard via, set the net classes'
   `via_drill` and `min_through_hole_diameter` to 0.3 so DRC refuses anything
   smaller, and copy any `_ThermalVias` land with its drills opened to 0.3
-  (the 0.5 pads keep a 0.1 ring). On a routed board, `kforge board fixvias`
+  (the 0.5 pads keep a 0.1 ring). FAB-DFM now refuses a 4-layer JLCPCB
+  board with a plated hole under 0.3 mm, as the cost cliff `kelvin_test`,
+  unless it is accepted. On a routed board, `kforge board fixvias`
   resizes every via to the Default class without moving copper when the pad
   stays 0.45 (92 vias, none moved). The ring is then 0.075: lower
   `min_via_annular_width` to match.
@@ -33,27 +36,37 @@ case.
   `kforge board labels` is only needed again when the new footprint is a
   different shape. (MRBP v3, 2026-10-17.)
 - **Cutting a JLCPCB PCBA quote.** Each unique Extended part costs a loading
-  fee. Plain passives are the easy ones: one board had a 27R (C25100) and a
-  1.8k (C25871) as Extended, both replaceable by Basic 22R (C25092, USB
-  series) and 2.2k (C25879). Check every BOM line's `componentLibraryType`
-  (`kforge source search Cxxx --json`: "base" or "expand") before ordering,
-  not only the ICs. ENIG is not required for a 0.4 mm QFN at JLCPCB; set the
-  finish with `kforge board stackup --finish "HAL lead-free"` so the job file
-  and FAB-STACKUP agree with the order form.
+  fee, and plain passives are the easy ones to move to Basic: check every
+  BOM line's `componentLibraryType` (`kforge source search Cxxx --json`:
+  "base" or "expand") before ordering, not only the ICs. **Only swap a
+  value the circuit leaves free.** On one board a 1.8k (C25871, Extended)
+  was replaceable by a Basic 2.2k (C25879). The same pass swapped a 27R
+  USB series resistor (C25100) for a Basic 22R (C25092), where the RP2350
+  datasheet requires 27R; the board was ordered that way before
+  SCH-DATASHEET could say so. It refuses that now, wherever a part's fact
+  states the value (MRBP v3; corrected 2026-12-09: this note used to
+  recommend that swap).
+  ENIG is not required for a 0.4 mm QFN at JLCPCB; set the finish with
+  `kforge board stackup --finish "HAL lead-free"` so the job file and
+  FAB-STACKUP agree with the order form.
 
 - **Never plot from stored board settings or the GUI dialog.** Plot-setting
   drift caused two of six blockers in one review: drill marks on every layer
   including the profile, and a stale `subtractmaskfromsilk` that would have
-  put silk on 517 pads. Spell out every flag in a task that lives in git,
-  and never use `--board-plot-params`.
+  put silk on 517 pads. `kforge board fab` spells out every flag itself,
+  FAB-LAYERS refuses a gerber export in a task file that names no layers,
+  and FAB-PACKAGE refuses a package the board has moved on from. For any
+  plot kforge does not make, spell out every flag in a task that lives in
+  git, and never use `--board-plot-params`.
 - **A severity-filtered DRC lies.** KiCad's most expensive checks
   (`silk_over_copper`, `silk_overlap`, `footprint_symbol_*` parity) are
   warnings. A board "passed" with 199 silk-over-copper violations. Run
   full-severity checks (`kforge gate --stage layout` / `fab`) before believing
   a board is clean.
 - **A clean DRC can mean an unarmed rule set.** One DRC passed with a 3.3 V
-  rail that had zero vias, because `min_connection` was 0.0. Check the
-  constraints are armed before trusting a report (see the `.kicad_pro` note).
+  rail that had zero vias, because `min_connection` was 0.0. PCB-ARMED now
+  refuses a board whose minimums read zero or whose checks are set to
+  ignore, and `kforge board rules` sets them to the fab house's floor.
 - **Obstacle models miss categories.** A free-space scan that checks
   courtyards, pads and silk but not tracks will place a part on a signal.
 - **Analyzer caches lie.** Cached `analysis/` runs have handed review agents
@@ -88,10 +101,12 @@ case.
   panelised diptynch main (2026-10-17) 1-up with 5 mm rails V-cut onto both
   long edges and the short edges routed free. Side switches on a long edge
   (EVQP7, knob 3.55 mm from the back of a 2.9 mm body) stood 0.10 mm over
-  the V-cut while their pads were 0.75 mm in: FAB-PANEL measures pads only,
-  and is off without `[board.panel]`. Before approving,
-  find which edges carry rails and measure courtyards and bodies, not pads,
-  to them.
+  the V-cut while their pads were 0.75 mm in. FAB-PANEL measured pads only
+  then; it now refuses any courtyard past the board edge (`overhang:REF`)
+  with no setting needed, and with `[board.panel] edge_keepout_mm` declared
+  it holds pads and courtyards that far in. It cannot know which edges the
+  fab will put rails on: before approving, find them in the working
+  Gerbers and check the parts along those edges.
 - **Nothing checks where a card or plug goes.** diptynch main was ordered
   with an 0603 in front of its microSD socket. The card rides about
   0.62 mm above the board over the tail row, so the part blocked it, and
