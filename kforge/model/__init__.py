@@ -30,6 +30,9 @@ class Land:
     # A roundrect's corner radius over its shorter side; 0.0 for any other
     # shape or when the file gives none.
     roundrect_rratio: float = 0.0
+    # KiCad's "heatsink pad" property: how a footprint marks its exposed or
+    # thermal pad.
+    heatsink: bool = False
 
 
 @dataclass(frozen=True)

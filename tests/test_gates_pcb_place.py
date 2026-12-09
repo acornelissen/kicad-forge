@@ -373,7 +373,7 @@ def test_na_without_a_board_or_a_schematic(tmp_path):
     assert PcbPlace().run(Context(repo=tmp_path)).status == "na"
     (tmp_path / "b.kicad_pcb").write_text("(kicad_pcb)")
     result = PcbPlace().run(Context(repo=tmp_path, pcb=tmp_path / "b.kicad_pcb"))
-    assert result.status == "na" and "schematic" in result.evidence
+    assert result.status == "na" and "no schematic" in result.evidence
 
 
 def test_na_when_no_fact_asks_for_a_capacitor(tmp_path):
@@ -409,6 +409,7 @@ def test_the_gate_runs_at_layout_and_fab_and_says_what_it_checks():
     gate = next(g for g in gates.all_gates() if g.id == "PCB-PLACE")
     assert gate.stages == {"layout", "fab"}
     assert "within reach of the pin it serves" in gate.what
+    assert "exposed pad and pour island has a via" in gate.what
 
 
 # --- the measure itself
@@ -514,3 +515,239 @@ why = "100 nF at this pin, p40"
     )
     spec = _supply([("2.2uF", (0, 1.5)), ("1uF", (10, 1.5))])
     assert _run(tmp_path, fact=both, **spec).status == "pass"
+
+
+# --- an exposed pad with no via, and a pour island with no via
+
+
+def _poured(parts=(), vias=(), islands=(), layers=("F.Cu", "B.Cu")):
+    """A board of these parts and vias, with `islands` as (net, layer,
+    x0, y0, x1, y1) rectangles of fill."""
+    from kforge.model import FilledZone, Stackup
+
+    zones = tuple(
+        FilledZone(
+            net=net, layer=layer,
+            points=((x0, y0), (x1, y0), (x1, y1), (x0, y1)),
+            min_x_mm=x0, min_y_mm=y0, max_x_mm=x1, max_y_mm=y1,
+        )
+        for net, layer, x0, y0, x1, y1 in islands
+    )  # fmt: skip
+    return Design(
+        source=Path("b.kicad_pcb"),
+        kind="pcb",
+        parts={p.ref: p for p in parts},
+        vias=tuple(vias),
+        zones=zones,
+        stackup=Stackup(copper_layers=tuple(layers)),
+    )
+
+
+def _board_only(tmp_path, design, overrides=()):
+    (tmp_path / "b.kicad_pcb").write_text("(kicad_pcb)")
+    ctx = Context(
+        repo=tmp_path, pcb=tmp_path / "b.kicad_pcb", overrides=list(overrides)
+    )
+    ctx._pcb_design = design
+    return PcbPlace().run(ctx)
+
+
+def _qfn(ep_net="GND", holes=()):
+    """U1 at (10, 10): pin 1 beside a 3 x 3 mm exposed pad, 41."""
+    ep = Land("41", 0, 0, 3.0, 3.0, "rect", pad_type="smd", net=ep_net, heatsink=True)
+    own = tuple(
+        Land(
+            "41",
+            x,
+            y,
+            0.5,
+            0.5,
+            "circle",
+            pad_type="thru_hole",
+            drill_mm=0.3,
+            net=ep_net,
+        )
+        for x, y in holes
+    )
+    return Part(
+        ref="U1", x_mm=10.0, y_mm=10.0, rotation_deg=0.0, side="F",
+        lands=(_pad("1", -3, 0, "SIG"), ep, *own),
+    )  # fmt: skip
+
+
+def _via(x, y, net="GND"):
+    from kforge.model import Via
+
+    return Via(x_mm=x, y_mm=y, drill_mm=0.3, net=net)
+
+
+GROUND = ("GND", "F.Cu", 0, 0, 20, 20)
+
+
+def test_an_exposed_pad_with_no_via_in_it_is_refused(tmp_path):
+    """A radio's ground pad that reached its plane through two 0.10 mm
+    tracks: netlist right, DRC clean."""
+    result = _board_only(tmp_path, _poured([_qfn()], [_via(18, 18)], [GROUND]))
+    (f,) = result.findings
+    assert f.key == "U1:41:no-via"
+    assert "U1 pad 41 (GND), its exposed pad, 3 x 3 mm, has no via in it" in f.detail
+    assert f.at == ((10.0, 10.0),)
+    assert "1 exposed pad(s), each to have a via in it" in result.evidence
+
+
+def test_a_via_in_the_exposed_pad_meets_it(tmp_path):
+    design = _poured([_qfn()], [_via(10.5, 9.5)], [GROUND])
+    assert _board_only(tmp_path, design).status == "pass"
+
+
+def test_a_via_of_another_net_in_the_pad_does_not(tmp_path):
+    design = _poured([_qfn()], [_via(10.5, 9.5, net="V3V3"), _via(18, 18)], [GROUND])
+    assert [f.key for f in _board_only(tmp_path, design).findings] == ["U1:41:no-via"]
+
+
+def test_a_footprints_own_thermal_vias_count(tmp_path):
+    # KiCad's _ThermalVias footprints carry their holes as pads of their own.
+    design = _poured([_qfn(holes=[(0.75, 0.75)])], [_via(18, 18)], [GROUND])
+    assert _board_only(tmp_path, design).status == "pass"
+
+
+def test_an_exposed_pad_on_a_net_with_no_pour_has_nothing_to_reach(tmp_path):
+    design = _poured([_qfn(ep_net="SW")], [_via(18, 18)], [GROUND])
+    assert _board_only(tmp_path, design).status == "pass"
+
+
+def test_a_turned_part_is_looked_at_where_its_pad_lies(tmp_path):
+    part = _qfn()
+    turned = Part(
+        ref="U1", x_mm=10.0, y_mm=10.0, rotation_deg=90.0, side="F",
+        lands=tuple(
+            Land(l.number, l.x_mm, l.y_mm, 1.0 if l.heatsink else l.size_x_mm,
+                 4.0 if l.heatsink else l.size_y_mm, l.shape, pad_type=l.pad_type,
+                 net=l.net, heatsink=l.heatsink, rotation_deg=90.0)
+            for l in part.lands
+        ),
+    )  # fmt: skip
+    # A 1 x 4 mm pad turned a quarter lies 4 mm along x: (11.8, 10) is in it.
+    inside = _poured([turned], [_via(11.8, 10.0)], [GROUND])
+    assert _board_only(tmp_path, inside).status == "pass"
+    outside = _poured([turned], [_via(10.0, 11.8)], [GROUND])
+    assert [f.key for f in _board_only(tmp_path, outside).findings] == ["U1:41:no-via"]
+
+
+def test_a_pour_island_with_no_via_is_refused(tmp_path):
+    """The cell's negative terminal on 9 mm2 of ground with no via."""
+    design = _poured(
+        vias=[_via(5, 5)],
+        islands=[("GND", "F.Cu", 0, 0, 10, 10), ("GND", "F.Cu", 30, 30, 33, 33)],
+    )
+    result = _board_only(tmp_path, design)
+    (f,) = result.findings
+    assert f.key == "island:GND:F.Cu@32,32"
+    assert "an island of GND on F.Cu, 9.0 mm2, has no via or plated hole" in f.detail
+    assert f.detail.endswith("kforge board stitch --net GND gives it one")
+    assert f.at == ((31.5, 31.5),)
+    assert "2 pour island(s) on the outer layers, each to have a via" in result.evidence
+
+
+def test_a_through_hole_pad_ties_an_island_as_a_via_does(tmp_path):
+    j1 = Part(
+        ref="J1", x_mm=31.0, y_mm=31.0, rotation_deg=0.0, side="F",
+        lands=(Land("1", 0, 0, 1.7, 1.7, "circle", pad_type="thru_hole",
+                    drill_mm=1.0, net="GND"),),
+    )  # fmt: skip
+    design = _poured([j1], islands=[("GND", "F.Cu", 30, 30, 33, 33)])
+    assert _board_only(tmp_path, design).status == "pass"
+
+
+def test_a_scrap_of_fill_between_pads_is_not_an_island(tmp_path):
+    design = _poured(vias=[_via(5, 5)], islands=[
+        ("GND", "F.Cu", 0, 0, 10, 10), ("GND", "F.Cu", 30, 30, 30.9, 30.9)])  # fmt: skip
+    result = _board_only(tmp_path, design)
+    assert result.status == "pass"
+    assert "1 pour island(s)" in result.evidence
+
+
+def test_islands_on_inner_layers_and_of_rule_areas_are_not_checked(tmp_path):
+    design = _poured(
+        vias=[_via(5, 5)],
+        islands=[
+            ("GND", "F.Cu", 0, 0, 10, 10),
+            ("GND", "In1.Cu", 30, 30, 40, 40),
+            (None, "F.Cu", 50, 50, 60, 60),
+        ],
+        layers=("F.Cu", "In1.Cu", "In2.Cu", "B.Cu"),
+    )
+    assert _board_only(tmp_path, design).status == "pass"
+
+
+def test_a_board_with_one_copper_layer_has_nothing_to_stitch_to(tmp_path):
+    design = _poured(islands=[("GND", "F.Cu", 0, 0, 10, 10)], layers=("F.Cu",))
+    assert _board_only(tmp_path, design).status == "na"
+
+
+def test_an_island_can_be_accepted_where_it_is(tmp_path):
+    design = _poured(islands=[("GND", "B.Cu", 30, 30, 33, 33)])
+    kept = Override(gate="PCB-PLACE", key="island:GND:B.Cu@32,32",
+                    because="a guard ring, floating by design", date="2026-12-09")  # fmt: skip
+    assert _board_only(tmp_path, design, [kept]).status == "pass"
+
+
+def test_the_board_only_checks_run_without_a_schematic(tmp_path):
+    result = _board_only(tmp_path, _poured([_qfn()], [_via(18, 18)], [GROUND]))
+    assert result.status == "fail"
+    assert "no schematic, so no capacitor was checked" in result.evidence
+
+
+def test_a_board_file_marks_its_exposed_pad(tmp_path):
+    from kforge.model.from_pcb import load_pcb
+
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(
+        '(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal))'
+        ' (footprint "QFN" (layer "F.Cu") (at 5 5) (property "Reference" "U1")'
+        ' (pad "1" smd rect (at -3 0) (size 0.3 0.8) (net "A"))'
+        ' (pad "41" smd rect (at 0 0) (size 3 3) (property pad_prop_heatsink)'
+        ' (net "GND"))))'
+    )
+    lands = {l.number: l.heatsink for l in load_pcb(pcb).parts["U1"].lands}
+    assert lands == {"1": False, "41": True}
+
+
+def _unmarked(big_at=(0, 0), big=(3.0, 3.0), pins=8):
+    """A part whose footprint marks no heatsink pad: `pins` small pads in
+    two rows, and one large pad at `big_at`."""
+    small = tuple(
+        Land(str(i + 1), -2 + (i % 4) * 1.3, -3 if i < 4 else 3, 0.3, 0.8, "rect",
+             pad_type="smd", net="SIG")
+        for i in range(pins)
+    )  # fmt: skip
+    large = Land("EP", *big_at, *big, "rect", pad_type="smd", net="GND")
+    return Part(ref="U1", x_mm=10.0, y_mm=10.0, rotation_deg=0.0, side="F",
+                lands=(*small, large))  # fmt: skip
+
+
+def test_an_unmarked_pad_is_taken_as_exposed_when_large_and_central(tmp_path):
+    """Imported footprints rarely carry KiCad's heatsink mark: the radio
+    whose ground pad the review found had none."""
+    result = _board_only(tmp_path, _poured([_unmarked()], [_via(18, 18)], [GROUND]))
+    assert [f.key for f in result.findings] == ["U1:EP:no-via"]
+
+
+def test_a_large_pad_at_the_edge_is_a_mounting_pad_not_an_exposed_one(tmp_path):
+    design = _poured([_unmarked(big_at=(4.5, 0))], [_via(18, 18)], [GROUND])
+    assert _board_only(tmp_path, design).status == "pass"
+
+
+def test_a_pad_too_small_to_hold_the_boards_via_is_not_asked_for_one(tmp_path):
+    from kforge.model import Via
+
+    wide = Via(x_mm=18, y_mm=18, drill_mm=0.3, size_mm=0.6, net="GND")
+    design = _poured([_unmarked(big=(0.5, 3.0))], [wide], [GROUND])
+    assert _board_only(tmp_path, design).status == "pass"
+
+
+def test_a_part_of_a_few_pads_has_no_exposed_pad_to_guess_at(tmp_path):
+    # A SOT-223: three leads and a tab. Nothing marks the tab, and four
+    # pads are too few to call one of them the exposed pad.
+    design = _poured([_unmarked(pins=3)], [_via(18, 18)], [GROUND])
+    assert _board_only(tmp_path, design).status == "pass"

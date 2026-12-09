@@ -127,6 +127,10 @@ def _lands(fp: Node, names: dict[str, str]) -> tuple[Land, ...]:
                 roundrect_rratio=float(rratio.atom(0))
                 if rratio and rratio.atoms()
                 else 0.0,
+                heatsink=any(
+                    p.atoms() and p.atom(0) == "pad_prop_heatsink"
+                    for p in pad.all("property")
+                ),
             )
         )
     return tuple(out)

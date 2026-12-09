@@ -91,6 +91,18 @@ Then sync, pack the passives, and run `kforge gate --stage layout`
   cover the same pin at 15. `[board] cap_distance_mm` in `kforge.toml`
   sets another reach for a board. Move the capacitor; accept only with
   the reason it cannot be nearer.
+  The same gate refuses two more things the board alone shows:
+  - **An exposed pad with no via in it** (`U4:41:no-via`), on a net that
+    is poured. It finds the pad by KiCad's heatsink mark, or, on a
+    footprint that marks none, as the one large pad at the centre of a
+    part with five pads or more. One via is the floor; how many is right
+    is the datasheet's to say. A pad too narrow for the board's smallest
+    via is not asked for one.
+  - **A pour island with no via** (`island:GND:F.Cu@32,32`, the place in
+    whole mm): an island of at least 1 mm2 on an outer layer with no via
+    or plated hole of its net is tied to the rest by a track or by
+    nothing. `kforge board stitch --net GND` gives each one a via. Run
+    it after routing, then read the gate again.
 - **PCB-DRC** for `courtyards_overlap` and parts in a keep-out,
   **PCB-OUTLINE** for anything off the board, **FAB-PANEL** for parts in
   the edge band.

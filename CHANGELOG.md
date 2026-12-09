@@ -12,6 +12,14 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **PCB-PLACE checks two more things**, from the board alone, so it now
+  also runs on a board with no schematic. An exposed pad on a poured net
+  must have at least one via in it (`U4:41:no-via`). A pour island of
+  1 mm2 or more on an outer layer must have a via or plated hole of its
+  net (`island:GND:F.Cu@32,32`). Expect findings on boards that passed:
+  small ground pads under DFN and SON parts, and scraps of pour that
+  nothing stitched.
+
 - **The `forge` command is gone**, with the names that went with it:
   `forge.toml`, `forge.facts/`, `forge.overrides.toml`, `FORGE_*`
   variables, the `forge:*` task aliases, the `forge-ref` workflow input
