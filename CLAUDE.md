@@ -39,6 +39,39 @@ Tests marked `kicad` need KiCad 10 and skip without it. Tests marked
 set: a test may depend on such a board, but must skip, not fail, without
 it. See `tests/conftest.py` and CONTRIBUTING.md.
 
+## Layout
+
+- `kforge/cli/`: the `kforge` command. Parses arguments, calls the
+  packages below and prints; `next.py`, `doctor.py` and `decisions.py`
+  hold those commands whole.
+- `kforge/gates/`: one module for each gate. `base.py` has `Context`,
+  `Finding` and `CheckResult`; `drc_types.py` says which gate owns which
+  of KiCad's DRC categories; `overrides.py` reads recorded accepts.
+- `kforge/model/`: the `Design` dataclasses every reader and gate
+  shares, the pure readers of a board and a netlist (`from_pcb.py`,
+  `from_netlist.py`), and geometry.
+- `kforge/sch/`: reads and writes `.kicad_sch`, and draws a schematic
+  from a netlist (`render.py`).
+- `kforge/board/`: everything that changes a board or writes from one.
+  `__init__.py` turns a request into a plan; `_swig39.py` carries it out
+  inside KiCad's own Python and is the only module that imports
+  `pcbnew`. `fab.py`, `rules.py`, `stackup.py`, `place.py` and `dxf.py`
+  need no pcbnew.
+- `kforge/facts/`: the facts store. The loaders are the Python files;
+  the facts are the TOML in `parts/`, `rotations/`, `lands/` and `fab/`.
+- `kforge/source/`: supplier lookups (JLCPCB, EasyEDA). All of kforge's
+  network code is here.
+- `kforge/lib/`: builds and checks a repo's own symbols and footprints.
+- `kforge/report/`: the BOM page and the board diff.
+- `kforge/harness/`: the block kforge keeps in a board repo's CLAUDE.md
+  and its mise tasks.
+- `kforge/scaffold/`: `kforge new` and the files it writes.
+- `kforge/kicad.py` runs `kicad-cli`; `kforge/golden.py` compares a
+  board with its golden netlist; `kforge/config.py` reads `kforge.toml`;
+  `kforge/sexpr.py` reads and writes KiCad's S-expressions.
+- `skills/kicad-forge/` is the agent skill, `hooks/` the plugin's guard,
+  `examples/qwiic-power/` the worked board, which a test rebuilds.
+
 ## Conventions
 
 - A bug fix starts with a test that fails because of the bug.

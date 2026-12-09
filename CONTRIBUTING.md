@@ -26,6 +26,9 @@ in an untracked `mise.local.toml`.
 - **Tests assert the intended behaviour,** not whatever the code happens
   to do. When a test fails, fix the code. Change a test only when the
   intended behaviour has changed, and say so in the commit.
+- **Say it in the changelog.** Anything someone using kforge would
+  notice gets a line under **Unreleased** in `CHANGELOG.md`, in the same
+  commit.
 - **Keep it general.** Key on LCSC part numbers and datasheet facts.
   Take dimensions as parameters. Never hardcode a local path or one
   board's numbers.

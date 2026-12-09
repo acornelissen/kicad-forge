@@ -1,0 +1,173 @@
+# Changelog
+
+What changed in each release of kicad-forge, newest first. Each entry is
+the release's own notes; the same text is on its
+[GitHub release](https://github.com/acornelissen/kicad-forge/releases).
+A change is added under **Unreleased** in the commit that makes it.
+
+This is a 0.x project: gate names and file formats may still change
+between minor versions, and an upgrade can refuse a board the last
+version passed. After upgrading in a board repo, run `kforge harness
+sync` and then the gates.
+
+## Unreleased
+
+- **PCB-PLACE** (layout and fab stages): each capacitor a part's
+  datasheet fact asks for must stand within 3 mm of the pin it serves,
+  measured between the two pads' copper. Every request needs a capacitor
+  of its own in reach. `[board] cap_distance_mm` in `kforge.toml` sets
+  another reach; a finding's key ends in the distance in whole mm
+  (`U4:8:cap@4mm`). A board that passed 0.2.4 can fail this.
+- **SCH-DATASHEET checks three more things.** A `pull` can give the
+  resistor's range (`min_ohm`, `max_ohm`); `series` asks for one resistor
+  of a given value as the only thing on a pin; `unconnected = true` is
+  for a pin the datasheet says not to connect. The BQ24075, BQ24040 and
+  RP2354A facts state what their datasheets give, so a board with 22 ohm
+  on an RP2350's USB lines, where 27 is required, is now refused.
+- A `cap` rule can list other pins of the same supply its capacitor may
+  stand by (`near`), for a minimum the datasheet states for a supply and
+  not for each pin.
+- `kforge facts show parts` lists what each part's fact asks for, pin by
+  pin.
+- **The skill is a short core with a reference for each stage**, and
+  covers the eight commands it never mentioned. A test checks every
+  `kforge` command the docs show against the real parser.
+
+## 0.2.4 (2026-12-08)
+
+The front of the pipeline is on the ladder, design rules are one command, and the commands that edit a board can be tried first.
+
+- **`kforge next` starts at the brief.** Two rungs come before the circuit: `brief` (`decisions.md`) and `golden` (the golden netlist). A repo from `kforge new` stays at `brief` until its Brief says what the board must do. A board with no `decisions.md` or golden netlist is not sent back: the rung reads done and says the file is absent. `--json` lists eight stages where it listed six.
+- **`kforge board rules`** raises every design rule under the fab house's floor up to it, for the board's own layer count and copper weight, and never loosens one. KiCad's defaults leave `min_clearance` and `min_connection` at zero, so a board made outside `kforge new` needed a walk through Board Setup before its DRC meant anything. PCB-ARMED and FAB-DFM name the command when a rule is unset or under the floor.
+- **`--dry-run`** on `stitch`, `fanout`, `join`, `unroute`, `clean`, `fixvias`, `widen` and `labels`: the whole run, KiCad's DRC included, on a copy that is thrown away. `unroute` now prints what it removed as well as what it left.
+- **`board sync` links each footprint to its schematic symbol**, as KiCad's own update does, so cross-probing works and Update PCB from Schematic matches the parts it finds. A board synced before gains the links on its next sync from the schematic; nothing moves.
+- **A net or part the board does not have is refused.** A mistyped `--net` printed "stitched: 0 vias" and exit 0. `stitch`, `widen`, `unroute`, `fanout` and `join` now stop with one line and exit 2.
+- **Four failures that ended in a crash or a traceback say why:** `labels` on a board with no outline, `join` between two parts on one spot, a stiffener layer that did not plot, and a file KiCad cannot open as a board.
+
+```sh
+uv tool install --upgrade "kicad-forge[skidl]"
+```
+
+After upgrading in a board repo, run `kforge harness sync`. A script that reads `kforge next --json` by position should read stages by `id`: `brief` and `golden` now come first. `kforge board join` exits 2, not 1, when it cannot run.
+
+## 0.2.3 (2026-12-08)
+
+Easier to read and harder to misuse: findings say where they are, bad inputs say what is wrong, and a stock lookup that failed can no longer be accepted away.
+
+- **A finding says where on the board it is.** A finding KiCad's DRC located ends with `at (x, y) mm`, in the coordinates the board file holds. A repeated finding is one line with its first four places and a count of the rest; `--all` and `--json` give every one. PCB-DRC, PCB-SILK, PCB-LIB, PCB-PARITY and PCB-DRC-OTHER fill it in.
+- **A notice is printed once.** PCB-DRC-OTHER explained why a category has no gate on every finding of it. That is now one `note:` line for each category, and `notes` in `--json`.
+- **An input kforge cannot use is one line and exit 2.** A missing file, a folder given for a file, a board or `kforge.toml` that cannot be read, and a repo folder that is not there each print an `error:` line naming the file. Most were Python tracebacks with exit 1, the same code as findings. `kforge --help` lists the codes: 0 done, 1 a check found something, 2 could not run as asked.
+- **Every argument has help text**, and `kforge gate --stage layout --list` names the gates a stage runs and what each checks.
+- **SRC-LIVE keys a failed stock lookup as `unchecked:<LCSC>`**, which cannot be accepted. It used to share the part's own key with "0 in stock", so one accept covered both. kforge also asks once more when JLCPCB answers with its throttling page.
+- `bom html` and `board diff` take `--out` like the other commands; `-o` and `--output` still work.
+
+```sh
+uv tool install --upgrade "kicad-forge[skidl]"
+```
+
+After upgrading in a board repo, run `kforge harness sync`. An accept recorded against a part whose stock could not be checked no longer matches: the run names it, and it can be deleted.
+
+## 0.2.2 (2026-12-08)
+
+Part facts for 26 more parts, and three fixes found while moving board repos to 0.2.1.
+
+- **Part facts.** kforge now ships the requirements facts written for the boards it was proven on: 28 parts in all, among them the RP2354A, nRF52833, ESP32-S3-WROOM-1U, BQ24075, BQ25180, MAX17048, TPS63802 and IS31FL3741A. A board that uses one starts with its datasheet already read; SCH-DATASHEET checks the circuit against it.
+- **SCH-DATASHEET** says when a repo's own part fact replaces a shipped one, as `fact:<LCSC>`. A copy that asks for the same should be deleted, so a correction to the shipped fact reaches the board. One that differs on purpose can be accepted with the reason.
+- **A supplier's reply is never printed as it arrived.** When JLCPCB limits requests it answers with a web page, and SRC-LIVE printed 300 bytes of it for every part. It now says so in one line and suggests running again. Anything quoted from a reply is cut short, with non-printable characters written out.
+- **`kforge harness sync`** no longer lists an old block's own lines as hand-written when a board path has a space in it.
+- **PCB-DRC reports an unrouted net once, keyed on the net** (`unconnected_items:NET`). KiCad names different items for the same missing connection on each run, so the old keys changed every time and an accept could not hold. An accept recorded under an old key no longer matches; the run names it.
+
+```sh
+uv tool install --upgrade "kicad-forge[skidl]"
+```
+
+After upgrading in a board repo, run `kforge harness sync`, and delete any file in `kforge.facts/parts/` that SCH-DATASHEET reports as asking for the same as the shipped one.
+
+## 0.2.1 (2026-12-08)
+
+Three things found while moving real board repos to 0.2.0.
+
+- **PCB-PARITY** compares a board with the schematic the run names. KiCad itself only looks for `<board>.kicad_sch` beside the board, so one circuit built into several boards (five lengths of one flex, say) could not be checked at all. The gate now has KiCad compare them on copies in a temporary folder, and the evidence line says which schematic was used. Nothing is written beside the board.
+- **`kforge gate --accept`** refuses a gate that could not make its check (`GATE=unchecked`, `GATE=error`). It used to record an override that could never apply. A failing run now says which gates could not check, and offers `--accept` only when there is a finding to accept.
+- **`kforge harness sync`** says which hand-written lines it replaced in `mise.toml`: a command, setting or comment that someone added inside the generated block. The block is still regenerated; keep a task of your own outside the `kforge:begin` and `kforge:end` markers.
+
+```sh
+uv tool install --upgrade "kicad-forge[skidl]"
+```
+
+After upgrading in a board repo, run `kforge harness sync`.
+
+## 0.2.0 (2026-12-07)
+
+Three new checks, rotation facts tied to the footprint they were measured on, and JSON output. A board repo that upgrades has something to do: see **Upgrading** below.
+
+### New checks
+
+- **FAB-FIDUCIAL** (fab stage): a side with fitted SMD parts and fewer than three fiducials is a finding. An order that needs none, such as JLCPCB's Economic PCBA, records that with `--accept`. `kforge new` and the tutorial board now carry three.
+- **FAB-PANEL** measures courtyards, not only pads. A courtyard past the board edge is always a finding, keyed `overhang:REF`; with an edge keepout declared, the smaller of the pad and courtyard gap counts.
+- **PCB-PLANE** finds a via on a plane's net that misses the plane's main fill.
+
+### Rotation facts
+
+- A rotation fact holds only on the footprint it was measured on. Chip resistors, capacitors and inductors from KiCad's stock libraries stay exempt.
+- Facts are stored one file per part and footprint (`LCSC__footprint.toml`). Files under the old names keep loading.
+- A fact can record its footprint's pad positions, and is then used only where the pads match within 0.02 mm.
+- `kforge facts verify-rotation REF --record` measures a part and writes the fact. `kforge facts add-rotation` now needs `--footprint`.
+
+### Also
+
+- `kforge gate --json` and `kforge doctor --json` print the run as one JSON document.
+- A failing gate run ends with what failed and how to settle it; long finding lists are counted, with `--all` to print every one.
+- `kforge board fanout` sizes each via from its net class.
+- `kforge board sync` keeps a replaced footprint's reference label where it was, and notes 3D models that will not resolve. `kforge board step` names missing models before the export; `kforge doctor` checks the 3D model library.
+- `kforge board route` keeps the router clear of pads with their own clearance and no net (fiducials).
+- **PCB-ZONEFILL** no longer counts pixels that changed alone. On KiCad 10.0.8 a board poured by an earlier 10.0 sat one pixel from a false failure.
+- HARNESS-SYNC does not apply to a repo that has no generated block.
+
+### Upgrading
+
+```sh
+uv tool install --upgrade "kicad-forge[skidl]"
+```
+
+In a board repo, after moving the pin:
+
+1. Run `kforge harness sync`. The fab gate checks that the repo's generated block matches the installed kforge.
+2. Run `kforge gate --stage fab` and settle what is new:
+   - **FAB-FIDUCIAL**: add three fiducials per assembled side, or accept with the reason.
+   - **FAB-PANEL** `overhang:REF`: accept each connector that is meant to stand over the edge. An accept recorded under the old key `REF` for a part that overhangs no longer matches; record it again under `overhang:REF`.
+3. Accepts for FAB-ROT `fact:LCSC` conflicts between a repo's fact and a shipped one for a different footprint now match nothing, and can be deleted.
+
+## 0.1.1 (2026-12-07)
+
+Six fixes since 0.1.0.
+
+- **`kforge doctor` and `kforge gate`** no longer treat a schematic that `kforge.toml` names but is not drawn yet as found. A board fresh from `kforge new` gets a pointer to `kforge next`.
+- **TPS7A02 part fact**: the input capacitor its datasheet only recommends is no longer required.
+- **BOM report** (`kforge bom html`): usable from the keyboard, with visible focus, readable contrast, and states that do not rely on colour alone.
+- **`kforge board place`** keeps a new part's pads clear of tracks already routed, and leaves a routed board's placement unchanged when run again.
+- **`kforge board labels`** never leaves a reference label nearer a neighbour's pad than its own.
+- **`kforge board clean`** fills pours before asking what dangles, and keeps any via whose removal would leave more of the board unconnected.
+
+```sh
+uv tool install --upgrade "kicad-forge[skidl]"
+```
+
+After upgrading in a board repo, run `kforge harness sync`: the fab gate checks that the repo's generated block matches the installed kforge.
+
+## 0.1.0 (2026-12-06)
+
+The first public release.
+
+kicad-forge takes a KiCad board from an idea to a fab package, with an agent and a person working together: the agent writes the circuit and drives the tools, and `kforge` checks every stage with gates that pass, fail or do not apply.
+
+```sh
+uv tool install "kicad-forge[skidl]"
+kforge doctor
+```
+
+- Start with the [README](https://github.com/acornelissen/kicad-forge/blob/v0.1.0/README.md).
+- [examples/qwiic-power](https://github.com/acornelissen/kicad-forge/tree/v0.1.0/examples/qwiic-power) takes one small board the whole way.
+- [docs/install.md](https://github.com/acornelissen/kicad-forge/blob/main/docs/install.md) covers KiCad 10, SKiDL, Java and Freerouting on macOS and Linux.
+
+This is a 0.x release: gate names and file formats may still change between minor versions.
