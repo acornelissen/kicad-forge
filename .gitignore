@@ -15,6 +15,11 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
+dist/
+build/
+.coverage
+htmlcov/
+.env
 .beads.gate.lock
 
 # Claude Code: personal permission rules and agent worktrees
@@ -23,3 +28,6 @@ __pycache__/
 
 # Local tool settings, such as where the reference boards are checked out
 mise.local.toml
+
+# macOS
+.DS_Store

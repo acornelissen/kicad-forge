@@ -20,7 +20,11 @@ jobs:
   kicad:
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/kicad/kicad:10.0
+      # Pinned by digest, like the actions below: the 10.0 tag moves with
+      # every KiCad patch release. To take a newer one, read the tag's
+      # digest from ghcr.io and change it here, in a commit of its own, so
+      # a test that then fails is known to be KiCad's doing.
+      image: ghcr.io/kicad/kicad:10.0@sha256:3f4a01786dfbe803a65f345c3342b765db9add913f5e9448f8356793714ddc34
       # The image runs as a non-root "kicad" user, but the runner mounts the
       # workspace owned by root, so actions/checkout fails with EACCES.
       options: --user root

@@ -1,6 +1,9 @@
 [tools]
 python = "3.13"
-uv = "latest"
+# Pinned: the release workflow builds what goes to PyPI with this uv, so
+# it must not change under a tag. Raise it on purpose, with `uv lock` run
+# again by the new version.
+uv = "0.13.9"
 # kforge board route runs Freerouting 2.4, built for Java 25.
 java = "temurin-25"
 
@@ -17,3 +20,16 @@ description = "The tests that need neither KiCad nor a reference board: seconds"
 [tasks.lint]
 run = ["uv run ruff check .", "uv run ruff format --check ."]
 description = "Lint and format-check"
+
+
+[tasks.fix]
+run = ["uv run ruff check --fix .", "uv run ruff format ."]
+description = "Apply ruff's fixes and formatting"
+
+[tasks.check]
+depends = ["lint", "test:fast"]
+description = "What to run before a commit: lint, then the fast tests"
+
+[tasks.build]
+run = "uv build"
+description = "Build the wheel and sdist into dist/"
