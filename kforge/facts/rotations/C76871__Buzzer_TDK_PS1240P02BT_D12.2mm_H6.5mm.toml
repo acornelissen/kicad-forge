@@ -10,3 +10,9 @@ imported_from = "IDEN45's rotation table"
 footprint = "Buzzer_Beeper:Buzzer_TDK_PS1240P02BT_D12.2mm_H6.5mm"
 origin_dx_mm = 2.5
 origin_dy_mm = 0
+# 2026-12-09: angle and origin re-measured with kforge facts
+# verify-rotation, unchanged; these are the pads they hold on.
+pads = [
+    ["1", 0.0, 0.0],
+    ["2", 5.0, 0.0],
+]

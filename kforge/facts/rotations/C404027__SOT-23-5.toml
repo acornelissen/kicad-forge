@@ -9,3 +9,12 @@ verified_on = "2026-10-04"
 footprint = "Package_TO_SOT_SMD:SOT-23-5"
 origin_dx_mm = 0.033
 origin_dy_mm = 0
+# 2026-12-09: angle and origin re-measured with kforge facts
+# verify-rotation, unchanged; these are the pads they hold on.
+pads = [
+    ["1", -1.1375, 0.95],
+    ["2", -1.1375, 0.0],
+    ["3", -1.1375, -0.95],
+    ["4", 1.1375, -0.95],
+    ["5", 1.1375, 0.95],
+]

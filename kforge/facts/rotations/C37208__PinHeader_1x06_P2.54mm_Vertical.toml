@@ -10,3 +10,13 @@ imported_from = "IDEN45's rotation table"
 footprint = "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical"
 origin_dx_mm = 0
 origin_dy_mm = -6.35
+# 2026-12-09: angle and origin re-measured with kforge facts
+# verify-rotation, unchanged; these are the pads they hold on.
+pads = [
+    ["1", 0.0, 0.0],
+    ["2", 0.0, -2.54],
+    ["3", 0.0, -5.08],
+    ["4", 0.0, -7.62],
+    ["5", 0.0, -10.16],
+    ["6", 0.0, -12.7],
+]

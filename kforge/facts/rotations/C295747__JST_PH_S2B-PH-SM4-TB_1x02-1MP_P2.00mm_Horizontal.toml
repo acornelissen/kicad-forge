@@ -6,3 +6,11 @@ footprint = "Connector_JST:JST_PH_S2B-PH-SM4-TB_1x02-1MP_P2.00mm_Horizontal"
 verified_on = "2026-11-08"
 origin_dx_mm = 0.0
 origin_dy_mm = -0.0751
+# 2026-12-09: angle and origin re-measured with kforge facts
+# verify-rotation, unchanged; these are the pads they hold on.
+pads = [
+    ["1", -1.0, 2.85],
+    ["2", 1.0, 2.85],
+    ["MP", -3.35, -2.9],
+    ["MP", 3.35, -2.9],
+]

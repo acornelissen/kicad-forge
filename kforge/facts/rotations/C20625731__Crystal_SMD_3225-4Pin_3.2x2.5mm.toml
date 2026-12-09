@@ -6,3 +6,11 @@ footprint = "Crystal:Crystal_SMD_3225-4Pin_3.2x2.5mm"
 verified_on = "2026-11-08"
 origin_dx_mm = 0.0
 origin_dy_mm = 0.0
+# 2026-12-09: angle and origin re-measured with kforge facts
+# verify-rotation, unchanged; these are the pads they hold on.
+pads = [
+    ["1", -1.1, -0.85],
+    ["2", 1.1, -0.85],
+    ["3", 1.1, 0.85],
+    ["4", -1.1, 0.85],
+]

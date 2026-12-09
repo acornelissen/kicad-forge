@@ -8,3 +8,9 @@ verified_on = "2026-10-04"
 footprint = "Capacitor_SMD:C_0402_1005Metric"
 origin_dx_mm = 0
 origin_dy_mm = 0
+# 2026-12-09: angle and origin re-measured with kforge facts
+# verify-rotation, unchanged; these are the pads they hold on.
+pads = [
+    ["1", -0.48, 0.0],
+    ["2", 0.48, 0.0],
+]

@@ -10,3 +10,13 @@ imported_from = "IDEN45's rotation table"
 footprint = "Connector_JST:JST_XH_B6B-XH-A_1x06_P2.50mm_Vertical"
 origin_dx_mm = 6.249
 origin_dy_mm = 0.001
+# 2026-12-09: angle and origin re-measured with kforge facts
+# verify-rotation, unchanged; these are the pads they hold on.
+pads = [
+    ["1", 0.0, 0.0],
+    ["2", 2.5, 0.0],
+    ["3", 5.0, 0.0],
+    ["4", 7.5, 0.0],
+    ["5", 10.0, 0.0],
+    ["6", 12.5, 0.0],
+]

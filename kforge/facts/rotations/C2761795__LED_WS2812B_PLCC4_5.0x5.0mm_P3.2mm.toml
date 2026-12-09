@@ -11,3 +11,11 @@ imported_from = "IDEN45's rotation table"
 footprint = "LED_SMD:LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm"
 origin_dx_mm = 0
 origin_dy_mm = 0
+# 2026-12-09: angle and origin re-measured with kforge facts
+# verify-rotation, unchanged; these are the pads they hold on.
+pads = [
+    ["1", -2.45, 1.65],
+    ["2", -2.45, -1.65],
+    ["3", 2.45, -1.65],
+    ["4", 2.45, 1.65],
+]

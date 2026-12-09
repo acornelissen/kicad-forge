@@ -10,3 +10,9 @@ imported_from = "IDEN45's rotation table"
 footprint = "Inductor_SMD:L_Sunlord_SWPA4018S"
 origin_dx_mm = 0
 origin_dy_mm = 0
+# 2026-12-09: angle and origin re-measured with kforge facts
+# verify-rotation, unchanged; these are the pads they hold on.
+pads = [
+    ["1", -1.5, 0.0],
+    ["2", 1.5, 0.0],
+]

@@ -10,3 +10,9 @@ imported_from = "IDEN45's rotation table"
 footprint = "Capacitor_SMD:C_0805_2012Metric"
 origin_dx_mm = 0
 origin_dy_mm = 0
+# 2026-12-09: angle and origin re-measured with kforge facts
+# verify-rotation, unchanged; these are the pads they hold on.
+pads = [
+    ["1", -0.95, 0.0],
+    ["2", 0.95, 0.0],
+]

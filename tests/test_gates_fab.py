@@ -29,8 +29,17 @@ def _pcb(tmp_path):
     return p
 
 
+# U2 with the six pads of KiCad's SOT-23-6, where C58756's shipped fact
+# was measured: a fact that records its pads holds only on those.
+SOT23_6 = '(pad "1" smd roundrect (at -1.1375 -0.95) (size 1.325 0.6)) (pad "2" smd roundrect (at -1.1375 0) (size 1.325 0.6)) (pad "3" smd roundrect (at -1.1375 0.95) (size 1.325 0.6)) (pad "4" smd roundrect (at 1.1375 0.95) (size 1.325 0.6)) (pad "5" smd roundrect (at 1.1375 0) (size 1.325 0.6)) (pad "6" smd roundrect (at 1.1375 -0.95) (size 1.325 0.6))'
+
+
 def test_rot_measured_and_nonpolar_pass_unmeasured_fails(tmp_path):
-    r = FabRot().run(Context(repo=tmp_path, pcb=_pcb(tmp_path)))
+    p = tmp_path / "b.kicad_pcb"
+    p.write_text(
+        PCB.replace('(pad "1" smd rect (at -1.3 -0.95) (size 0.6 0.7))', SOT23_6, 1)
+    )
+    r = FabRot().run(Context(repo=tmp_path, pcb=p))
     assert r.status == "fail"
     keys = [f.key for f in r.findings]
     assert "Q9" in keys  # C55555: polarised package, unmeasured
