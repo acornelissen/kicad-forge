@@ -1394,6 +1394,10 @@ def _add_board_subcommand(subparsers) -> None:
     broute.add_argument(
         "--fresh", action="store_true", help="delete all tracks and vias before routing"
     )
+    broute.add_argument(
+        "--net", action="append",
+        help="route only this net, holding all other copper; repeatable",
+    )  # fmt: skip
     broute.set_defaults(func=_cmd_board_route)
 
     bstitch = board_sub.add_parser(
@@ -2020,7 +2024,10 @@ def _cmd_board_route(args: argparse.Namespace) -> int:
     from kforge.board import freerouting_jar, route
 
     jar = Path(args.freerouting) if args.freerouting else freerouting_jar()
-    report = route(Path(args.pcb), jar=jar, passes=args.passes, fresh=args.fresh)
+    report = route(
+        Path(args.pcb), jar=jar, passes=args.passes, fresh=args.fresh,
+        nets=args.net or [],
+    )  # fmt: skip
     print(report.log)
     print(f"routed: {report.tracks} tracks, {report.vias} vias -> {args.pcb}")
     return 0

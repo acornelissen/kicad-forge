@@ -11,11 +11,10 @@ before routing a board.
   the new part. It did not see tracks then, and its first spot put a pad on
   a 0.5 mm F.Cu track; it now keeps a packed pad clear of every other net's
   track on its side.
-  To route only the new connection: lock every track and via in pcbnew
-  (record which were unlocked), `board route` without `--fresh`, delete the
-  new copper on every other net (Freerouting also lays plane-net and
-  zero-length stubs), unlock what you locked, refill, then the layout gate.
-  No single command does this yet.
+  To route only the new connection, `board route --net NET` for each of
+  its nets, then the layout gate. It does what used to be done by hand:
+  hold every other track, drop what the router lays on other nets
+  (Freerouting also lays plane-net and zero-length stubs), let go, refill.
 - **A via lattice on the back walls in fine-pitch pins.** A face of LEDs
   with a through via per cathode, and the logic on the back (2026-11-03,
   a watch board, 149 px at 2.0 mm): with the vias placed as close to each
@@ -108,9 +107,9 @@ before routing a board.
   an inductor moved beside its regulator displaced RTC_INT and a 3V3 feed).
   `kforge board route` without `--fresh` hands every unlocked track to the
   optimiser, which may move any of them, and the outer GND pours block it
-  outright. Record the unlocked tracks by geometry, lock everything, re-sync
-  with only the inner planes (as the route task does), route, unlock the
-  recorded ones by geometry (SES import may renew UUIDs), then re-pour.
+  outright. `board route --net RTC_INT --net 3V3` now does the recipe that
+  worked: everything else held, the outer pours left out of the router's
+  copy, the named nets' copper kept, the pours refilled.
   Freerouting may still leave a net open in a congested pocket: it reported
   "29 unrouted" (plane pads, mostly) and KiCad's DRC showed the one real
   gap. Hand-route that one and let DRC judge.

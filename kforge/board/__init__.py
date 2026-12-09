@@ -680,6 +680,7 @@ def route(
     passes: int = 20,
     timeout_s: int = 1800,
     fresh: bool = False,
+    nets: list[str] = (),
 ) -> RouteReport:
     """Autoroute pcb with Freerouting and write the result back into it.
 
@@ -689,22 +690,38 @@ def route(
     fresh=True deletes the unlocked ones first, which is what a moved
     placement needs; locked fanout stays. The board on disk is written once,
     after the router has answered: a router that fails leaves it as it was.
+
+    With `nets`, only those are routed: their tracks and vias go, locked
+    or not, every other track and via is held where it is, and of what
+    the router brings back only those nets' copper is kept. Another net
+    left unrouted stays unrouted (Freerouting 2.4.1 applies its own
+    "ignore these net classes" only in its window, not headless). A
+    finished board's last few nets are one run, and nothing else moves.
     """
     pcb = Path(pcb).resolve()
     jar = Path(jar)
     if not jar.exists():
         raise ForgeError(f"Freerouting not found at {jar}; set KFORGE_FREEROUTING_JAR")
+    nets = list(nets)
+    if nets and fresh:
+        raise ForgeError(
+            "--fresh deletes every unlocked track, and --net keeps all but "
+            "its own nets: pass one or the other"
+        )
+    if nets:
+        _require(pcb, nets=nets)
     java = require_java()
     with tempfile.TemporaryDirectory() as td:
         dsn, ses = Path(td) / "board.dsn", Path(td) / "board.ses"
         plan = {"pcb": str(pcb), "dsn": str(dsn), "ses": str(ses), "fresh": fresh}
+        if nets:
+            plan["nets"] = nets
         exported = _run(plan, "dsn")
-        dsn.write_text(
-            _pin_clearances(
-                _keep_clear(_no_vias_in_pads(dsn.read_text()), exported["keep_clear"]),
-                exported.get("own_clearance", []),
-            )
+        text = _pin_clearances(
+            _keep_clear(_no_vias_in_pads(dsn.read_text()), exported["keep_clear"]),
+            exported.get("own_clearance", []),
         )
+        dsn.write_text(text)
         try:
             r = subprocess.run(
                 [java, "-jar", str(jar), "-de", str(dsn), "-do", str(ses),
@@ -724,9 +741,13 @@ def route(
             ln for ln in r.stdout.splitlines() if "completed" in ln or "unrouted" in ln
         ]
         counts = _run(plan, "ses")
-    return RouteReport(
-        tracks=counts["tracks"], vias=counts["vias"], log="\n".join(summary[-3:])
-    )
+    log = summary[-3:]
+    if counts.get("dropped"):
+        log.append(
+            "not asked for, so not kept: the router's copper on "
+            + ", ".join(counts["dropped"])
+        )
+    return RouteReport(tracks=counts["tracks"], vias=counts["vias"], log="\n".join(log))
 
 
 # ---------------------------------------------------------------- stitch

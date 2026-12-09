@@ -3,6 +3,7 @@
 with pcbnew, so the check does not trust the code it checks."""
 
 import math
+import re
 import subprocess
 from pathlib import Path
 
@@ -2474,3 +2475,75 @@ def test_a_board_synced_before_the_frame_was_kept_takes_it_from_the_origin(tmp_p
     sync(SMALL, pcb, outline=OUTLINE, placements=placements)
     assert _where(pcb) == before
     assert _frame_variable(pcb) == recorded
+
+
+# --- board route --net
+
+
+def test_route_net_refuses_fresh(tmp_path):
+    from kforge.board import route
+
+    jar = tmp_path / "freerouting.jar"
+    jar.write_text("")
+    with pytest.raises(ForgeError, match="one or the other"):
+        route(tmp_path / "b.kicad_pcb", jar=jar, fresh=True, nets=["SDA"])
+
+
+@pytest.mark.kicad
+@pytest.mark.skipif(
+    not FREEROUTING.exists() or _java_major() < 25,
+    reason="needs Freerouting 2.4 cached and Java 25 (KFORGE_JAVA)",
+)
+def test_route_net_routes_that_net_and_moves_nothing_else(tmp_path):
+    """Diptynch main, 2026-10-06: full re-routes traded one set of
+    leftover nets for another. Routing only the named nets against held
+    copper closed them in one pass, by hand. route --net does it."""
+    import shutil
+
+    from kforge.board import route, unroute
+    from kforge.kicad import drc_json
+
+    ex = Path(__file__).parent.parent / "examples" / "qwiic-power"
+    for suffix in (".kicad_pcb", ".kicad_pro"):
+        shutil.copy(ex / f"qwiic-power{suffix}", tmp_path / f"b{suffix}")
+    pcb = tmp_path / "b.kicad_pcb"
+    unroute(pcb, nets=["SDA", "SCL"])
+
+    def copper(net_is):
+        d = load_pcb(pcb)
+        tracks = sorted(
+            (t.start_x_mm, t.start_y_mm, t.end_x_mm, t.end_y_mm, t.layer, t.net, t.width_mm)
+            for t in d.tracks if net_is(t.net)
+        )  # fmt: skip
+        vias = sorted((v.x_mm, v.y_mm, v.net) for v in d.vias if net_is(v.net))
+        return tracks, vias
+
+    def open_on(net):
+        return [
+            v for v in drc_json(pcb).get("unconnected_items", [])
+            if any(f"[{net}]" in i["description"] for i in v["items"])
+        ]  # fmt: skip
+
+    others = copper(lambda n: n != "SDA")
+    scl_open = len(open_on("SCL"))
+    assert scl_open
+    locked = sum(1 for _ in re.finditer(r"\(locked yes\)", pcb.read_text()))
+    assert open_on("SDA")
+
+    report = route(pcb, jar=FREEROUTING, passes=10, nets=["SDA"])
+    assert "not kept: the router's copper on SCL" in report.log
+
+    assert report.tracks > 0
+    assert open_on("SDA") == []
+    # SCL is unrouted too, and was not asked for: it is left as it was.
+    assert len(open_on("SCL")) == scl_open
+    assert copper(lambda n: n is not None and n != "SDA")[0] == [
+        t for t in others[0] if t[5] is not None
+    ]
+    assert copper(lambda n: n != "SDA")[1] == others[1]
+    # What was held for the router is let go again.
+    assert sum(1 for _ in re.finditer(r"\(locked yes\)", pcb.read_text())) == locked
+    assert [
+        v for v in drc_json(pcb)["violations"]
+        if v["type"] in ("clearance", "shorting_items")
+    ] == []  # fmt: skip

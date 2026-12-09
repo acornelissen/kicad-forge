@@ -410,6 +410,9 @@ def dsn(plan_path, report_path):
     board = _open(plan["pcb"])
     if plan.get("fresh"):
         _strip_loose_routing(board)
+    if plan.get("nets"):
+        _hold_all_but(board, plan["nets"])
+        _drop_outer_pours(board)
     _drop_part_only_areas(board)
     if not pcbnew.ExportSpecctraDSN(board, plan["dsn"]):
         raise SystemExit("Specctra DSN export failed")
@@ -421,6 +424,35 @@ def dsn(plan_path, report_path):
             },
             f,
         )
+
+
+def _hold_all_but(board, nets):
+    """For a route of `nets` alone: take out their tracks and vias, locked
+    or not, and lock every other track and via, which KiCad exports as
+    fixed and the router does not move. Returns the ids of what it locked
+    that was not locked before, so the caller can let it go again."""
+    nets = set(nets)
+    held = []
+    for t in list(board.GetTracks()):
+        if t.GetNetname() in nets:
+            board.Delete(t)
+        elif not t.IsLocked():
+            t.SetLocked(True)
+            held.append(t.m_Uuid.AsString())
+    return held
+
+
+def _drop_outer_pours(board):
+    """Take the pours on the outer layers out of the copy in memory. Filled,
+    they leave the router no room for a net added late, and they refill
+    round its tracks afterwards (Diptynch main, 2026-10-03: the outer GND
+    pours blocked a re-route of two nets outright)."""
+    for zone in list(board.Zones()):
+        if zone.GetIsRuleArea():
+            continue
+        layers = zone.GetLayerSet()
+        if layers.Contains(pcbnew.F_Cu) or layers.Contains(pcbnew.B_Cu):
+            board.Delete(zone)
 
 
 def _drop_part_only_areas(board):
@@ -503,8 +535,23 @@ def ses(plan_path, report_path):
         # The same board the router was given. This is the one save, and it
         # happens only once the router has answered.
         _strip_loose_routing(board)
+    nets = set(plan.get("nets") or [])
+    held = set(_hold_all_but(board, nets)) if nets else set()
+    before = {t.m_Uuid.AsString() for t in board.GetTracks()}
     if not pcbnew.ImportSpecctraSES(board, plan["ses"]):
         raise SystemExit("Specctra SES import failed")
+    dropped = set()
+    if nets:
+        # KiCad keeps locked copper through the import, as the same items:
+        # let go what was held for the router, and keep of the router's own
+        # copper only the nets asked for.
+        for t in list(board.GetTracks()):
+            uid = t.m_Uuid.AsString()
+            if uid in held:
+                t.SetLocked(False)
+            elif uid not in before and t.GetNetname() not in nets:
+                dropped.add(t.GetNetname())
+                board.Delete(t)
     board.BuildConnectivity()
     if board.Zones():
         pcbnew.ZONE_FILLER(board).Fill(board.Zones())
@@ -512,7 +559,9 @@ def ses(plan_path, report_path):
     tracks = [t for t in board.GetTracks() if t.GetClass() == "PCB_TRACK"]
     vias = [t for t in board.GetTracks() if t.GetClass() == "PCB_VIA"]
     with open(report_path, "w") as f:
-        json.dump({"tracks": len(tracks), "vias": len(vias)}, f)
+        json.dump(
+            {"tracks": len(tracks), "vias": len(vias), "dropped": sorted(dropped)}, f
+        )
 
 
 def _copper_items(board):

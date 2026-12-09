@@ -12,6 +12,12 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge board route --net NET` routes only the nets named** (repeatable),
+  holding every other track and via where it is and keeping only those
+  nets' copper from the router. A finished board's last few unrouted nets
+  are one command; it wraps the recipe the field notes gave for doing it
+  by hand.
+
 - **The same board steps give the same board, and the same route.** KiCad
   drew each new item's id at random and hands items to the router in id
   order, so two syncs of one netlist routed differently. Every board step

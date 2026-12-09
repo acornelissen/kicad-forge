@@ -13,6 +13,16 @@ the session and refills the zones. It replaces all existing routing. Set
 net classes (track width, clearance) in the .kicad_pro first: the router
 takes widths from them. Review power loops and fine-pitch escapes by hand.
 
+`kforge board route --pcb board.kicad_pcb --net EN --net USB_DP` routes
+only the nets named, for a finished board's last few: their tracks and
+vias go first, locked or not, every other track and via is held where it
+is, the outer pours are left out of the router's copy (they refill
+afterwards), and of what the router brings back only those nets' copper
+is kept. Another net still unrouted stays so, and the output names it. A full
+re-route of a dense board tends to trade one set of leftovers for another;
+this closes them without moving anything else. It does not go with
+`--fresh`.
+
 `kforge board fixvias --pcb board.kicad_pcb [--plane-net GND]` sizes every via
 to the Default net class and moves any via in an SMD pad, or that DRC names in
 a spacing finding, to the nearest spot clear of other copper whose hole clears
