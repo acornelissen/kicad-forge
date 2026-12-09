@@ -369,7 +369,7 @@ def _cmd_facts_show(args: argparse.Namespace) -> int:
             print(f"  [{marker}] {c.detail}")
     elif args.what == "parts":
         from kforge.facts.parts import load_part_facts
-        from kforge.gates.sch_datasheet import _range
+        from kforge.gates.sch_datasheet import _range, _span, _uh
 
         for lcsc, fact in sorted(load_part_facts(Path(args.repo)).items()):
             print(f"{lcsc:<12} {fact.mpn}  ({fact.source})")
@@ -383,19 +383,41 @@ def _cmd_facts_show(args: argparse.Namespace) -> int:
                         if rule.near
                         else ""
                     )
-                    asks = f"a capacitor, at least {rule.min_uf:g} uF, to pin {rule.to}{by}"
+                    size = f"at least {rule.min_uf:g} uF"
+                    if rule.max_uf is not None:
+                        size = f"{rule.min_uf:g} to {rule.max_uf:g} uF"
+                    how = "capacitors together," if rule.together else "a capacitor,"
+                    asks = f"{how} {size}, to pin {rule.to}{by}"
                 elif rule.kind == "pull":
                     ranged = rule.min_ohm is not None or rule.max_ohm is not None
                     value = f" of {_range(rule)}" if ranged else ""
                     asks = f"a resistor{value} to pin {rule.to}"
                 elif rule.kind == "series":
                     asks = f"a series resistor of {_range(rule)}, alone on the pin"
+                elif rule.kind == "pullup":
+                    ranged = rule.min_ohm is not None or rule.max_ohm is not None
+                    value = f" of {_range(rule)}" if ranged else ""
+                    asks = f"a pull-up{value} to a supply (ground is pin {rule.to})"
+                elif rule.kind == "inductor":
+                    ranged = rule.min_uh is not None or rule.max_uh is not None
+                    value = (
+                        f" of {_span(rule.min_uh, rule.max_uh, _uh)}" if ranged else ""
+                    )
+                    asks = f"an inductor{value} to pin {rule.to}"
                 elif rule.kind == "tied":
                     asks = f"tied to pin {rule.to}"
                 elif rule.kind == "unconnected":
                     asks = "left unconnected"
                 else:
                     asks = "connected"
+                if rule.when is not None:
+                    test, pin, want = rule.when
+                    if test == "tied":
+                        asks += f", where pin {pin} is tied to pin {want}"
+                    else:
+                        asks += (
+                            f", where pin {pin} is {'' if want else 'not '}connected"
+                        )
                 print(f"  pin {pins}: {asks}")
     elif args.what == "fab":
         for house in fab_houses():

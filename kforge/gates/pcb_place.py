@@ -58,6 +58,32 @@ def _gap(design, a: tuple[str, str], b: tuple[str, str]) -> float | None:
     return min(gaps, default=None)
 
 
+def _stand_by(circuit, ref: str, pin: str, rule) -> list[str]:
+    """The pins a rule's capacitor may stand by: the pin itself, and for a
+    supply's capacitor the rest of that supply's pins the rule lists."""
+    net = circuit.net_of[(ref, pin)]
+    return [pin] + [
+        p
+        for token in rule.near
+        for p in circuit.pins_named(ref, token)
+        if circuit.net_of[(ref, p)] == net and p != pin
+    ]
+
+
+def _reach(design, circuit, ref: str, by: list[str], cap: str, net: str):
+    """The least copper gap from any of the pins `by` to the capacitor's
+    pad on their net, or None when one of the two is not on the board."""
+    cap_pin = next(p for p in circuit.pins[cap] if circuit.net_of[(cap, p)] == net)
+    found = [_gap(design, (ref, p), (cap, cap_pin)) for p in by]
+    return min((g for g in found if g is not None), default=None)
+
+
+def _pins(pin: str, by: list[str]) -> str:
+    if len(by) == 1:
+        return f"pin {pin}"
+    return f"one of pins {', '.join(by[:-1])} or {by[-1]}"
+
+
 def _share_out(reach: list[list[int]], caps: int) -> list[int | None]:
     """Give each request a capacitor of its own from those in its reach,
     serving as many requests as can be served: the capacitor's index for
@@ -133,6 +159,22 @@ class PcbPlace:
             # Stable order: the same pin is the one left over on every run.
             requests = sorted(requests, key=lambda w: (w[1], w[2]))
             caps = [(c, uf) for c, uf in circuit.caps.get(pair, []) if uf is not None]
+            # A minimum met by the capacitors together is settled by itself:
+            # it takes no capacitor from the pins that each need their own.
+            for min_uf, ref, pin, rule, fact in requests:
+                if not rule.together:
+                    continue
+                asked += 1
+                if not _lands(design, ref, pin):
+                    absent += 1
+                    continue
+                finding = self._together(
+                    design, circuit, ref, pin, rule, min_uf, reach_mm, caps,
+                    f"{rule.why} ({fact.source})",
+                )  # fmt: skip
+                if finding is not None:
+                    findings.append(finding)
+            requests = [r for r in requests if not r[3].together]
             gaps: list[list[float | None]] = []
             placed = []
             for min_uf, ref, pin, rule, fact in requests:
@@ -141,25 +183,13 @@ class PcbPlace:
                     absent += 1  # PCB-PARITY reports a part the board lacks
                     continue
                 net = circuit.net_of[(ref, pin)]
-                # The pins the capacitor may stand by: this one, and for a
-                # supply's one capacitor the rest of that supply's pins.
-                by = [pin] + [
-                    p
-                    for token in rule.near
-                    for p in circuit.pins_named(ref, token)
-                    if circuit.net_of[(ref, p)] == net and p != pin
+                by = _stand_by(circuit, ref, pin, rule)
+                row: list[float | None] = [
+                    None
+                    if uf < min_uf * _SLACK
+                    else _reach(design, circuit, ref, by, cap, net)
+                    for cap, uf in caps
                 ]
-                row: list[float | None] = []
-                for cap, uf in caps:
-                    if uf < min_uf * _SLACK:
-                        row.append(None)
-                        continue
-                    # The capacitor's own pad on this pin's net.
-                    cap_pin = next(
-                        p for p in circuit.pins[cap] if circuit.net_of[(cap, p)] == net
-                    )
-                    found = [_gap(design, (ref, p), (cap, cap_pin)) for p in by]
-                    row.append(min((g for g in found if g is not None), default=None))
                 gaps.append(row)
                 placed.append((min_uf, ref, pin, rule, fact, net, by))
 
@@ -199,6 +229,39 @@ class PcbPlace:
             ),
         )
 
+    def _together(
+        self, design, circuit, ref, pin, rule, min_uf, reach_mm, caps, cite
+    ) -> Finding | None:
+        """The finding for a minimum the capacitors in reach do not add up
+        to, or None when they do, or when all of them on the board would
+        not: that is SCH-DATASHEET's finding."""
+        net = circuit.net_of[(ref, pin)]
+        by = _stand_by(circuit, ref, pin, rule)
+        placed = sorted(
+            (gap, cap, uf)
+            for cap, uf in caps
+            if (gap := _reach(design, circuit, ref, by, cap, net)) is not None
+        )
+        near = [(g, c, uf) for g, c, uf in placed if g <= reach_mm + _EPS_MM]
+        have = sum(uf for _, _, uf in near)
+        if have >= min_uf * _SLACK or sum(uf for _, _, uf in placed) < min_uf * _SLACK:
+            return None
+        far = [(g, c, uf) for g, c, uf in placed if g > reach_mm + _EPS_MM]
+        inside = ", ".join(f"{c} {uf:g} uF" for _, c, uf in near) or "none"
+        gap, cap, uf = far[0]
+        (part, land), *_ = _lands(design, ref, pin)
+        return Finding(
+            key=f"{ref}:{pin}:cap-together",
+            detail=(
+                f"{ref} pin {pin} ({net}) needs at least {min_uf:g} uF within "
+                f"{reach_mm:g} mm of {_pins(pin, by)}, from its capacitors "
+                f"together; those in reach add up to {have:g} uF ({inside}), and "
+                f"the nearest beyond it, {cap} ({uf:g} uF), is {gap:.2f} mm away, "
+                f"pad edge to pad edge: {cite}"
+            ),
+            at=(tuple(round(v, 3) for v in absolute_pad_center(part, land)),),
+        )
+
     def _unserved(
         self,
         design,
@@ -225,14 +288,9 @@ class PcbPlace:
             for j, g in enumerate(row)
             if g is not None and j not in taken
         )
-        where = (
-            f"pin {pin}"
-            if len(by) == 1
-            else f"one of pins {', '.join(by[:-1])} or {by[-1]}"
-        )
         want = (
             f"{ref} pin {pin} ({net}) needs a capacitor of its own, at least "
-            f"{min_uf:g} uF, within {reach_mm:g} mm of {where}"
+            f"{min_uf:g} uF, within {reach_mm:g} mm of {_pins(pin, by)}"
         )
         if in_reach:
             near = [caps[j][0] for j in in_reach]

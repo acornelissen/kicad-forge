@@ -57,8 +57,8 @@ why = "VREG_PGND, the regulator's power ground, ties to ground externally and mu
 
 [[require]]
 pins = ["48"]
-connected = true
-why = "VREG_LX, the regulator's switching output, connects to the external 3.3 uH inductor: datasheet Table 2 (1.2.2) p17, Table 1679 p1334, 6.3.8.2 p412"
+inductor = { to = "50", min_uh = 3.3, max_uh = 3.3 }
+why = "VREG_LX, the regulator's switching output, connects to the external inductor, whose other end is the output VREG_FB senses: LX must be fully shielded, 3.3 uH +/-20 %: datasheet 6.3.8.2 p412, Table 2 (1.2.2) p17, Table 1679 p1334"
 
 [[require]]
 pins = ["53"]

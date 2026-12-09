@@ -457,3 +457,60 @@ def test_facts_show_parts_lists_what_each_pin_asks_for(tmp_path, capsys):
     )
     # The shipped facts are listed too: a repo's own are an overlay.
     assert "C2895249" in out
+
+
+# --- a minimum the capacitors meet together
+
+
+ADDED_UP = (
+    HEAD
+    + """
+[[require]]
+pins = ["1"]
+cap = { min_uf = 2.7, to = "GND", together = true, near = ["3"] }
+why = "the supply needs 2.7 uF from its capacitors, p150"
+"""
+)
+
+
+def _supply(caps):
+    """U1's supply on pins 1 (0, 0) and 3 (10, 0); `caps`: value and place."""
+    spec = _processor([at for _, at in caps])
+    spec["caps"] = {f"C{i + 1}": (value, "VDD") for i, (value, _) in enumerate(caps)}
+    return spec
+
+
+def test_capacitors_in_reach_are_added_up(tmp_path):
+    # 1 uF by pin 1 and 2.2 uF by pin 3: neither is 2.7, together they are.
+    spec = _supply([("1uF", (0, 1.5)), ("2.2uF", (10, 1.5))])
+    assert _run(tmp_path, fact=ADDED_UP, **spec).status == "pass"
+
+
+def test_a_capacitor_out_of_reach_does_not_count_towards_the_sum(tmp_path):
+    spec = _supply([("1uF", (0, 1.5)), ("2.2uF", (30, 0))])
+    (f,) = _run(tmp_path, fact=ADDED_UP, **spec).findings
+    assert f.key == "U1:1:cap-together"
+    assert "needs at least 2.7 uF within 3 mm of one of pins 1 or 3" in f.detail
+    assert "those in reach add up to 1 uF (C1 1 uF)" in f.detail
+    assert "the nearest beyond it, C2 (2.2 uF), is 19.00 mm away" in f.detail
+
+
+def test_too_little_on_the_whole_board_is_sch_datasheets_finding(tmp_path):
+    spec = _supply([("1uF", (0, 1.5)), ("100nF", (30, 0))])
+    assert _run(tmp_path, fact=ADDED_UP, **spec).status == "pass"
+
+
+def test_a_sum_takes_no_capacitor_from_a_pin_that_needs_its_own(tmp_path):
+    """The supply's 2.7 uF and a pin's own 100 nF are two rules on one net.
+    The capacitor by the pin counts towards the sum and is still the pin's."""
+    both = (
+        ADDED_UP
+        + """
+[[require]]
+pins = ["3"]
+cap = { min_uf = 0.1, to = "GND" }
+why = "100 nF at this pin, p40"
+"""
+    )
+    spec = _supply([("2.2uF", (0, 1.5)), ("1uF", (10, 1.5))])
+    assert _run(tmp_path, fact=both, **spec).status == "pass"

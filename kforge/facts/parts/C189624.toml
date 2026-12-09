@@ -5,9 +5,10 @@ verified_on = "2026-12-06"
 
 # LGA-12, Table 2 on p9: 1 SCL/SPC, 2 CS, 3 SDO/SA0, 4 SDA/SDI/SDO, 5 NC,
 # 6 GND, 7 RES, 8 GND, 9 VDD, 10 VDD_IO, 11 INT2, 12 INT1.
-# Not encoded because they hold only in I2C mode, and the part may equally be
-# wired for SPI: CS tied to VDD_IO, and pull-ups from SCL and SDA to VDD_IO
-# (section 4 p25, section 6 and 6.1 p33). The supply decoupling of section 4
+# CS high selects I2C, and CS has an internal pull-up (Table 2 note 1 p9), so
+# the part is in I2C mode both with CS tied to VDD_IO and with CS left free;
+# the two rules at the end hold in those two cases and are set aside when CS
+# goes anywhere else, as it does for SPI. The supply decoupling of section 4
 # p25 is worded "should ... (common design practice)", not as a requirement.
 
 [[require]]
@@ -29,3 +30,15 @@ why = "VDD supplies the core and VDD_IO the I/O pads; all voltage and ground sup
 pins = ["2"]
 connected = true
 why = "CS selects the interface: it must be tied high to VDD_IO for I2C, or driven by the SPI host: section 4 p25, section 6 p33"
+
+[[require]]
+pins = ["1", "4"]
+when = { pin = "2", tied = "10" }
+pull = { to = "10" }
+why = "I2C, selected by CS high: SCL and SDA must each be connected to Vdd_IO through an external pull-up resistor: section 6.1 p33, CS in Table 2 p9"
+
+[[require]]
+pins = ["1", "4"]
+when = { pin = "2", connected = false }
+pull = { to = "10" }
+why = "I2C, which CS left to its internal pull-up selects: SCL and SDA must each be connected to Vdd_IO through an external pull-up resistor: section 6.1 p33, Table 2 note 1 p9"

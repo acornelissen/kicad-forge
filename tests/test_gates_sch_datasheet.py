@@ -636,3 +636,249 @@ def test_a_fact_with_the_new_rules_is_read(tmp_path):
     assert [r.kind for r in fact.rules] == ["pull", "series", "unconnected"]
     assert (fact.rules[0].min_ohm, fact.rules[0].max_ohm) == (590.0, 5900.0)
     assert (fact.rules[1].min_ohm, fact.rules[1].max_ohm) == (27.0, 27.0)
+
+
+# --- a maximum, capacitors together, an inductor, a pull-up to the board's
+# --- rail, and rules for one configuration
+
+
+def _supplied(nets):
+    """The same nets with U1's supply pins typed as its symbol would, so
+    that VIN, V3V3 and GND are supply nets."""
+    from dataclasses import replace
+
+    kinds = {PINS["IN"]: "power_in", PINS["GND"]: "power_in", PINS["OUT"]: "power_out"}
+    return [
+        replace(
+            net,
+            types=tuple(
+                sorted(
+                    ("U1", pin, kinds[pin])
+                    for ref, pin in net.nodes
+                    if ref == "U1" and pin in kinds
+                )
+            ),
+        )
+        for net in nets
+    ]
+
+
+LIMITED = _with(
+    'pins = ["OUT"]\ncap = { min_uf = 1.0, max_uf = 22, to = "GND" }\n'
+    'why = "C_OUT 1 uF to 22 uF, p5"\n'
+)
+
+
+@pytest.mark.parametrize(
+    "fitted, passes",
+    [(["10uF"], True), (["22uF"], True), (["47uF"], False), (["10uF", "22uF"], False)],
+)
+def test_a_capacitance_maximum_counts_every_capacitor_on_the_net(
+    tmp_path, fitted, passes
+):
+    """An output a regulator is only stable into up to 22 uF: two
+    capacitors of 10 and 22 are 32, whichever is the 'output capacitor'."""
+    extra = [(f"C{9 + i}", v, "V3V3", "GND") for i, v in enumerate(fitted[1:])]
+    nets, values = _circuit(c_out=fitted[0], extra=extra)
+    r = _run(tmp_path, nets, values, LIMITED)
+    assert (r.status == "pass") is passes, [f.detail for f in r.findings]
+    if not passes:
+        (f,) = r.findings
+        assert f.key == "U1:4:cap-max"
+        assert "may have at most 22 uF" in f.detail and "p5" in f.detail
+
+
+TOGETHER = _with(
+    'pins = ["IN"]\ncap = { min_uf = 2.7, to = "GND", together = true }\n'
+    'why = "2.7 uF effective on the supply, p150"\n'
+)
+
+
+def test_a_minimum_can_be_met_by_capacitors_together(tmp_path):
+    nets, values = _circuit(c_in="1uF", extra=[("C9", "2.2uF", "VIN", "GND")])
+    assert _run(tmp_path, nets, values, TOGETHER).status == "pass"
+    nets, values = _circuit(c_in="1uF", extra=[("C9", "100nF", "VIN", "GND")])
+    (f,) = _run(tmp_path, nets, values, TOGETHER).findings
+    assert f.key == "U1:1:cap"
+    assert "needs at least 2.7 uF" in f.detail
+    assert "from its capacitors together, and has 1.1 uF" in f.detail
+
+
+def test_without_together_one_capacitor_must_meet_the_minimum(tmp_path):
+    alone = {"C100001": TOGETHER["C100001"].replace(", together = true", "")}
+    nets, values = _circuit(c_in="1uF", extra=[("C9", "2.2uF", "VIN", "GND")])
+    assert [f.key for f in _run(tmp_path, nets, values, alone).findings] == ["U1:1:cap"]
+
+
+COIL = _with(
+    'pins = ["OUT"]\ninductor = { to = "IN", min_uh = 3.3, max_uh = 3.3 }\n'
+    'why = "3.3 uH from the switch pin, p410"\n'
+)
+
+
+def test_an_inductor_on_a_pin(tmp_path):
+    nets, values = _circuit(extra=[("L1", "3.3uH", "V3V3", "VIN")])
+    assert _run(tmp_path, nets, values, COIL).status == "pass"
+
+    (f,) = _run(tmp_path, *_circuit(), COIL).findings
+    assert f.key == "U1:4:inductor"
+    assert "has no inductor to VIN, the net of pin IN" in f.detail
+
+    nets, values = _circuit(extra=[("L1", "10uH", "V3V3", "VIN")])
+    (f,) = _run(tmp_path, nets, values, COIL).findings
+    assert f.key == "U1:4:inductor-value"
+    assert "needs an inductor of 3.3 uH to VIN" in f.detail and "L1 (10 uH)" in f.detail
+
+    # A resistor there is not an inductor.
+    nets, values = _circuit(extra=[("R9", "0R", "V3V3", "VIN")])
+    assert [f.key for f in _run(tmp_path, nets, values, COIL).findings] == [
+        "U1:4:inductor"
+    ]
+
+
+def test_an_inductor_rule_can_leave_the_value_to_the_review(tmp_path):
+    fact = _with('pins = ["OUT"]\ninductor = { to = "IN" }\nwhy = "p13"\n')
+    nets, values = _circuit(extra=[("L1", "anything", "V3V3", "VIN")])
+    assert _run(tmp_path, nets, values, fact).status == "pass"
+
+
+@pytest.mark.parametrize(
+    "value, uh",
+    [("3.3uH", 3.3), ("3u3", 3.3), ("470nH", 0.47), ("10 µH 2A", 10), ("1mH", 1000)],
+)
+def test_an_inductors_value_is_read_as_microhenries(value, uh):
+    from kforge.gates.sch_datasheet import inductance_uh
+
+    assert inductance_uh(value) == pytest.approx(uh)
+
+
+@pytest.mark.parametrize("value", ["DNP", "", None, "27R", "3.3"])
+def test_what_is_not_an_inductance_is_not_guessed(value):
+    from kforge.gates.sch_datasheet import inductance_uh
+
+    assert inductance_uh(value) is None
+
+
+PULLED_UP = _with(
+    'pins = ["EN"]\npullup = { ground = "GND", min_ohm = 1000, max_ohm = 10000 }\n'
+    'why = "open-drain: a pull-up to the bus rail, p10"\n'
+)
+
+
+def test_a_pull_up_goes_to_a_supply_the_fact_cannot_name(tmp_path):
+    """An I2C line is pulled up to the host's rail, which is the board's
+    and not a pin of this part. Any net a part takes power from will do."""
+    nets, values = _circuit(en="EN", extra=[("R1", "4k7", "EN", "V3V3")])
+    assert _run(tmp_path, _supplied(nets), values, PULLED_UP).status == "pass"
+
+
+def test_a_resistor_to_ground_is_not_a_pull_up(tmp_path):
+    nets, values = _circuit(en="EN", extra=[("R1", "4k7", "EN", "GND")])
+    (f,) = _run(tmp_path, _supplied(nets), values, PULLED_UP).findings
+    assert f.key == "U1:3:pullup"
+    assert "no resistor from it to a supply net" in f.detail and "p10" in f.detail
+
+
+def test_a_resistor_to_another_signal_is_not_a_pull_up(tmp_path):
+    nets, values = _circuit(en="EN", extra=[("R1", "4k7", "EN", "OTHER")])
+    nets.append(_net("OTHER_FAR", ("J1", "4")))
+    (f,) = _run(tmp_path, _supplied(nets), values, PULLED_UP).findings
+    assert f.key == "U1:3:pullup"
+    assert "R1 to OTHER goes to a net no part has a power pin on" in f.detail
+
+
+def test_a_pull_up_of_the_wrong_value_has_its_own_key(tmp_path):
+    nets, values = _circuit(en="EN", extra=[("R1", "100k", "EN", "V3V3")])
+    (f,) = _run(tmp_path, _supplied(nets), values, PULLED_UP).findings
+    assert f.key == "U1:3:pullup-value"
+    assert "needs a pull-up of 1 kohm to 10 kohm, and has R1 (100 kohm)" in f.detail
+
+
+WHEN_TIED = _with(
+    'pins = ["EN"]\nwhen = { pin = "MODE", tied = "IN" }\nconnected = true\n'
+    'why = "in the mode MODE high selects, EN must be driven, p28"\n'
+)
+
+
+def test_a_rule_for_one_configuration_is_set_aside_on_a_board_not_in_it(tmp_path):
+    """MODE tied low: the board is not in the mode the rule is for."""
+    nets, values = _circuit(en="unconnected-(U1-EN-Pad3)", mode="GND")
+    r = _run(tmp_path, nets, values, WHEN_TIED)
+    assert r.status == "pass"
+    assert r.evidence.endswith(
+        "0 rule(s); 1 more set aside as for a configuration this board is not in"
+    )
+
+
+def test_a_rule_for_one_configuration_holds_on_a_board_in_it(tmp_path):
+    nets, values = _circuit(en="unconnected-(U1-EN-Pad3)", mode="VIN")
+    r = _run(tmp_path, nets, values, WHEN_TIED)
+    assert [f.key for f in r.findings] == ["U1:3:connected"]
+    assert "1 rule(s)" in r.evidence and "set aside" not in r.evidence
+
+
+@pytest.mark.parametrize(
+    "en, want, applies",
+    [("VIN", "true", True), ("EN_ALONE", "true", False),
+     ("VIN", "false", False), ("EN_ALONE", "false", True)],
+)  # fmt: skip
+def test_a_condition_can_be_that_a_pin_is_connected_or_is_not(
+    tmp_path, en, want, applies
+):
+    # The rule: MODE must be tied to GND, on boards where EN is (not) wired.
+    fact = _with(
+        f'pins = ["MODE"]\nwhen = {{ pin = "EN", connected = {want} }}\n'
+        'tied = "GND"\nwhy = "p9"\n'
+    )
+    nets, values = _circuit(en=en, mode="VIN")
+    r = _run(tmp_path, nets, values, fact)
+    assert (r.status == "fail") is applies, r.evidence
+
+
+def test_a_condition_on_a_pin_the_symbol_lacks_is_said_not_skipped(tmp_path):
+    fact = _with(
+        'pins = ["EN"]\nwhen = { pin = "NOPE", tied = "IN" }\nconnected = true\n'
+        'why = "p28"\n'
+    )
+    (f,) = _run(tmp_path, *_circuit(), fact).findings
+    assert f.key == "U1:NOPE:when"
+    assert "The rule was not checked" in f.detail
+
+
+@pytest.mark.parametrize(
+    ("rule", "message"),
+    [
+        ('cap = { min_uf = 1, max_uf = 0.5, to = "GND" }', "max_uf is a number, at least min_uf"),
+        ('cap = { min_uf = 1, to = "GND", together = false }', "together = true"),
+        ('cap = { min_uf = 1, to = "GND", total = true }', "write cap ="),
+        ('inductor = { min_uh = 3.3 }', 'needs to = "PIN"'),
+        ('inductor = { to = "IN", min_uh = 5, max_uh = 3 }', "min_uh is above max_uh"),
+        ('inductor = { to = "IN", ohm = 5 }', "unknown key"),
+        ('pullup = { to = "GND" }', 'pullup needs ground = "PIN"'),
+        ('pullup = { ground = "GND", min_ohm = -1 }', "resistance in ohms"),
+        ('connected = true\nwhen = { pin = "EN" }', "write when ="),
+        ('connected = true\nwhen = { pin = "EN", tied = "IN", connected = true }', "write when ="),
+        ('connected = true\nwhen = { tied = "IN" }', "write when ="),
+        ('connected = true\nwhen = "EN"', "write when ="),
+    ],
+)  # fmt: skip
+def test_a_new_rule_that_cannot_be_read_one_way_is_refused(tmp_path, rule, message):
+    text = _with(f'pins = ["OUT"]\n{rule}\nwhy = "p1"\n')["C100001"]
+    with pytest.raises(ForgeError, match=message):
+        read_part_fact(_fact_file(tmp_path, text))
+
+
+def test_a_netlist_keeps_each_pins_type():
+    from kforge.model.from_netlist import parse_netlist
+
+    nets = parse_netlist(
+        '(export (nets (net (code "1") (name "/V3V3")'
+        ' (node (ref "U1") (pin "5") (pinfunction "OUT") (pintype "power_out"))'
+        ' (node (ref "U2") (pin "1") (pintype "power_in+no_connect"))'
+        ' (node (ref "R1") (pin "2") (pintype "passive")))))'
+    )
+    assert nets["V3V3"].types == (
+        ("R1", "2", "passive"),
+        ("U1", "5", "power_out"),
+        ("U2", "1", "power_in"),
+    )

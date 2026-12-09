@@ -528,7 +528,20 @@ def _part_conflicts(overlay: Path) -> list[FactConflict]:
 
     def asks(fact) -> tuple:
         rules = {
-            (r.pins, r.kind, r.to, r.min_uf, r.near, r.min_ohm, r.max_ohm)
+            (
+                r.pins,
+                r.kind,
+                r.to,
+                r.min_uf,
+                r.near,
+                r.min_ohm,
+                r.max_ohm,
+                r.max_uf,
+                r.together,
+                r.min_uh,
+                r.max_uh,
+                r.when,
+            )
             for r in fact.rules
         }
         return rules, bool(fact.nothing_required)

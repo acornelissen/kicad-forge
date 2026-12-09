@@ -114,6 +114,10 @@ class Net:
     # and the IDEN45 characterisation corpus compare on, and because a
     # passive's pins have no name at all - most nodes have no entry here.
     functions: tuple[tuple[str, str, str], ...] = ()
+    # (ref, pin, pin type) as the symbol types the pin: "power_in", "input",
+    # "passive" and so on, for the nodes whose netlist states one. A net
+    # with a power pin on it is a supply.
+    types: tuple[tuple[str, str, str], ...] = ()
 
 
 @dataclass(frozen=True)

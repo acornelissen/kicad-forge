@@ -9,7 +9,7 @@ verified_on = "2026-12-06"
 
 [[require]]
 pins = ["13"]
-cap = { min_uf = 1.0, to = "8" }
+cap = { min_uf = 1.0, max_uf = 10, to = "8" }
 why = "connect a 1 uF to 10 uF bypass capacitor from IN to VSS: Pin Functions table p6"
 
 [[require]]

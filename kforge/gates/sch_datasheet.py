@@ -91,16 +91,46 @@ def _ohm(value: float) -> str:
 
 def _range(rule) -> str:
     """A rule's resistance limits as words: "590 ohm to 5.9 kohm"."""
-    lo, hi = rule.min_ohm, rule.max_ohm
-    if lo is not None and hi is not None:
-        return _ohm(lo) if lo == hi else f"{_ohm(lo)} to {_ohm(hi)}"
-    return f"at least {_ohm(lo)}" if lo is not None else f"at most {_ohm(hi)}"
+    return _span(rule.min_ohm, rule.max_ohm, _ohm)
 
 
 def _in_range(rule, ohms: float) -> bool:
-    lo, hi = rule.min_ohm, rule.max_ohm
-    return (lo is None or ohms >= lo * _SLACK) and (
-        hi is None or ohms <= hi * (2 - _SLACK)
+    return _within(rule.min_ohm, rule.max_ohm, ohms)
+
+
+_INDUCTANCE = re.compile(
+    r"^\s*(?P<whole>\d+(?:[.,]\d+)?)\s*(?P<unit>[pnuµμm])?(?P<frac>\d+)?\s*[Hh]?"
+    r"(?![A-Za-z0-9]|[.,]\d)"
+)
+_TO_UH = {"p": 1e-6, "n": 1e-3, "u": 1.0, "µ": 1.0, "μ": 1.0, "m": 1e3}
+
+
+def inductance_uh(value: str | None) -> float | None:
+    """An inductor's Value as microhenries: "3.3uH", "3u3", "470nH",
+    "10 µH 2A". None when it does not start with an inductance."""
+    m = _INDUCTANCE.match(value or "")
+    if m is None or m["unit"] is None:
+        return None
+    number = m["whole"].replace(",", ".")
+    if m["frac"]:  # 3u3 is 3.3 u
+        number = f"{number}.{m['frac']}"
+    return float(number) * _TO_UH[m["unit"]]
+
+
+def _uh(value: float) -> str:
+    return f"{value * 1e3:g} nH" if value < 1 else f"{value:g} uH"
+
+
+def _span(lo, hi, show) -> str:
+    """Two limits as words: "590 ohm to 5.9 kohm", "at least 3.3 uH"."""
+    if lo is not None and hi is not None:
+        return show(lo) if lo == hi else f"{show(lo)} to {show(hi)}"
+    return f"at least {show(lo)}" if lo is not None else f"at most {show(hi)}"
+
+
+def _within(lo, hi, value: float) -> bool:
+    return (lo is None or value >= lo * _SLACK) and (
+        hi is None or value <= hi * (2 - _SLACK)
     )
 
 
@@ -132,6 +162,14 @@ class _Circuit:
         # Every resistor's value, and each net's pins, for a series resistor.
         self.ohms: dict[str, float | None] = {}
         self.nodes = {net.name: tuple(net.nodes) for net in nets.values()}
+        self.inductors: dict[frozenset, list[tuple[str, float | None]]] = {}
+        # A net some part takes power from or gives it on, as its symbol
+        # types the pin: what a pull-up goes to.
+        self.supplies = {
+            net.name
+            for net in nets.values()
+            if any(kind.startswith("power_") for _, _, kind in net.types)
+        }
         for ref, pins in self.pins.items():
             if len(pins) != 2:
                 continue
@@ -149,6 +187,9 @@ class _Circuit:
             elif _prefix(ref) == "R":
                 value = resistance_ohm(part.value if part else None)
                 self.resistors.setdefault(pair, []).append((ref, value))
+            elif _prefix(ref) == "L":
+                value = inductance_uh(part.value if part else None)
+                self.inductors.setdefault(pair, []).append((ref, value))
 
     def pins_named(self, ref: str, token: str) -> list[str]:
         """The pin numbers of `ref` a rule's token means: that number, or
@@ -158,6 +199,33 @@ class _Circuit:
     def floating(self, ref: str, pin: str) -> bool:
         net = self.net_of.get((ref, pin))
         return net is None or net.startswith("unconnected-(") or self.size[net] < 2
+
+    def resistors_from(self, net: str) -> list[tuple[str, float | None, str]]:
+        """(resistor, ohms, the net at its other end) for each on `net`."""
+        return sorted(
+            (ref, ohms, next(iter(pair - {net})))
+            for pair, fitted in self.resistors.items()
+            if net in pair
+            for ref, ohms in fitted
+        )
+
+    def applies(self, ref: str, rule) -> bool | None:
+        """Whether a rule with a condition is for this board: True, False,
+        or None when the condition names a pin the symbol does not have."""
+        if rule.when is None:
+            return True
+        test, token, want = rule.when
+        pins = self.pins_named(ref, token)
+        if test == "connected":
+            # A pin the symbol leaves out is connected to nothing.
+            return any(not self.floating(ref, p) for p in pins) is want
+        others = self.pins_named(ref, want)
+        if not pins or not others:
+            return None
+        return bool(
+            {self.net_of[(ref, p)] for p in pins}
+            & {self.net_of[(ref, p)] for p in others}
+        )
 
 
 def _checked(ref: str, circuit: _Circuit) -> bool:
@@ -179,7 +247,7 @@ def capacitor_requests(ctx: Context):
         part = parts.get(ref)
         fact = facts.get(part.lcsc) if part and part.lcsc else None
         for rule in fact.rules if fact else ():
-            if rule.kind == "cap":
+            if rule.kind == "cap" and circuit.applies(ref, rule):
                 gate._one(ref, fact, rule, circuit, wanted)
     return circuit, wanted
 
@@ -253,11 +321,29 @@ class SchDatasheet:
         # and settled together: every rule that asks for one on a pair of
         # nets needs its own.
         wanted_caps: dict[frozenset, list[tuple[float, str, str, Rule, PartFact]]] = {}
-        rules = 0
+        rules = aside = 0
         for ref, fact in with_fact:
             for rule in fact.rules:
+                applies = circuit.applies(ref, rule)
+                if applies is None:
+                    _, token, want = rule.when
+                    findings.append(
+                        Finding(
+                            key=f"{ref}:{token}:when",
+                            detail=(
+                                f"{ref}: the fact for {fact.lcsc} has a rule for "
+                                f"boards where pin {token} is tied to pin {want}, "
+                                "and this part's symbol lacks one of them. The "
+                                f"rule was not checked: {rule.why} ({fact.source})"
+                            ),
+                        )
+                    )
+                elif not applies:
+                    aside += 1
+                    continue
                 rules += 1
-                findings += self._one(ref, fact, rule, circuit, wanted_caps)
+                if applies:
+                    findings += self._one(ref, fact, rule, circuit, wanted_caps)
         findings += self._capacitors(wanted_caps, circuit)
 
         return finish(
@@ -265,7 +351,12 @@ class SchDatasheet:
             ctx,
             findings,
             f"{len(refs)} part(s) to check, {len(with_fact)} against a fact, "
-            f"{rules} rule(s)",
+            f"{rules} rule(s)"
+            + (
+                f"; {aside} more set aside as for a configuration this board is not in"
+                if aside
+                else ""
+            ),
         )
 
     def _one(self, ref, fact, rule, circuit, wanted_caps) -> list[Finding]:
@@ -325,6 +416,43 @@ class SchDatasheet:
                             detail=(
                                 f"{name} is on {net} with {others} other pin(s), "
                                 f"and must be left unconnected: {cite}"
+                            ),
+                        )
+                    )
+            elif rule.kind == "pullup":
+                out += self._pullup(ref, pin, net, other, rule, circuit, cite)
+            elif rule.kind == "inductor":
+                fitted = (
+                    []
+                    if net == other
+                    else circuit.inductors.get(frozenset((net, other)), [])
+                )
+                limits = rule.min_uh is not None or rule.max_uh is not None
+                if not fitted:
+                    out.append(
+                        Finding(
+                            key=f"{ref}:{pin}:inductor",
+                            detail=(
+                                f"{name} ({net}) has no inductor to {other}, "
+                                f"the net of pin {rule.to}: {cite}"
+                            ),
+                        )
+                    )
+                elif limits and not any(
+                    v is not None and _within(rule.min_uh, rule.max_uh, v)
+                    for _, v in fitted
+                ):
+                    have = ", ".join(
+                        f"{r} ({_uh(v) if v is not None else 'value not read'})"
+                        for r, v in sorted(fitted)
+                    )
+                    out.append(
+                        Finding(
+                            key=f"{ref}:{pin}:inductor-value",
+                            detail=(
+                                f"{name} ({net}) needs an inductor of "
+                                f"{_span(rule.min_uh, rule.max_uh, _uh)} to {other}, "
+                                f"the net of pin {rule.to}, and has {have}: {cite}"
                             ),
                         )
                     )
@@ -395,6 +523,48 @@ class SchDatasheet:
                 )
         return out
 
+    def _pullup(self, ref, pin, net, ground, rule, circuit, cite) -> list[Finding]:
+        """A resistor from the pin to a supply net that is not the part's
+        own ground. The fact cannot name the rail, which is the board's."""
+        name = f"{ref} pin {pin}"
+        up = [
+            (r, ohms, to)
+            for r, ohms, to in circuit.resistors_from(net)
+            if to in circuit.supplies and to != ground
+        ]
+        if not up:
+            others = [
+                f"{r} to {to}"
+                for r, _, to in circuit.resistors_from(net)
+                if to != ground
+            ]
+            seen = (
+                f"; {', '.join(others)} goes to a net no part has a power pin on"
+                if others
+                else ""
+            )
+            return [
+                Finding(
+                    key=f"{ref}:{pin}:pullup",
+                    detail=(
+                        f"{name} ({net}) has no pull-up: no resistor from it to "
+                        f"a supply net{seen}: {cite}"
+                    ),
+                )
+            ]
+        limits = rule.min_ohm is not None or rule.max_ohm is not None
+        if limits and not any(v is not None and _in_range(rule, v) for _, v, _ in up):
+            return [
+                Finding(
+                    key=f"{ref}:{pin}:pullup-value",
+                    detail=(
+                        f"{name} ({net}) needs a pull-up of {_range(rule)}, and "
+                        f"has {_fitted([(r, v) for r, v, _ in up])}: {cite}"
+                    ),
+                )
+            ]
+        return []
+
     def _series(self, ref, pin, net, rule, circuit) -> str:
         """What is wrong with the series resistor at this pin, as the rest
         of a sentence, or "" when it is as the rule asks. A pin wired to
@@ -427,32 +597,64 @@ class SchDatasheet:
         """Each rule that asks for a capacitor between two nets needs one of
         its own, large enough. The largest request takes the largest
         capacitor, and so on down: if that leaves a request without one, no
-        other sharing-out would have served it."""
+        other sharing-out would have served it.
+
+        A rule marked `together` is met by all the capacitors between the
+        two nets added up, and takes none from the others. A rule's maximum
+        is always of them all: it is the load the pin sees."""
         out = []
         for pair, wanted in sorted(wanted_caps.items(), key=lambda kv: sorted(kv[0])):
             fitted = circuit.caps.get(pair, [])
             unread = [ref for ref, uf in fitted if uf is None]
             have = sorted((uf for _, uf in fitted if uf is not None), reverse=True)
+            total = sum(have)
             a, b = sorted(pair)
+            there = (
+                f"{len(have)} capacitor(s) between {a} and {b} "
+                f"({', '.join(f'{v:g} uF' for v in have) or 'none'})"
+            )
+            if unread:
+                there += f"; could not read a capacitance from {', '.join(unread)}"
             wanted = sorted(wanted, key=lambda w: (-w[0], w[1], w[2]))
-            for i, (min_uf, ref, pin, rule, fact) in enumerate(wanted):
+            alone = [w for w in wanted if not w[3].together]
+            for i, (min_uf, ref, pin, rule, fact) in enumerate(alone):
                 if i < len(have) and have[i] >= min_uf * _SLACK:
                     continue
-                there = (
-                    f"{len(have)} capacitor(s) between {a} and {b} "
-                    f"({', '.join(f'{v:g} uF' for v in have) or 'none'})"
-                )
-                if unread:
-                    there += f"; could not read a capacitance from {', '.join(unread)}"
                 out.append(
                     Finding(
                         key=f"{ref}:{pin}:cap",
                         detail=(
                             f"{ref} pin {pin} needs a capacitor of its own, at "
                             f"least {min_uf:g} uF, to the net of pin {rule.to}. "
-                            f"{len(wanted)} such request(s) here and {there}: "
+                            f"{len(alone)} such request(s) here and {there}: "
                             f"{rule.why} ({fact.source})"
                         ),
                     )
                 )
+            for min_uf, ref, pin, rule, fact in wanted:
+                cite = f"{rule.why} ({fact.source})"
+                if rule.together and total < min_uf * _SLACK:
+                    out.append(
+                        Finding(
+                            key=f"{ref}:{pin}:cap",
+                            detail=(
+                                f"{ref} pin {pin} needs at least {min_uf:g} uF to "
+                                f"the net of pin {rule.to} from its capacitors "
+                                f"together, and has {total:g} uF: {there}: {cite}"
+                            ),
+                        )
+                    )
+                if rule.max_uf is not None and total > rule.max_uf * (2 - _SLACK):
+                    out.append(
+                        Finding(
+                            # Its own key: too much is not the same defect
+                            # as too little.
+                            key=f"{ref}:{pin}:cap-max",
+                            detail=(
+                                f"{ref} pin {pin} may have at most "
+                                f"{rule.max_uf:g} uF to the net of pin {rule.to}, "
+                                f"and has {total:g} uF: {there}: {cite}"
+                            ),
+                        )
+                    )
         return out

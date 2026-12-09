@@ -36,3 +36,8 @@ why = "EN is a logic input with no stated internal pull: the device runs only wh
 pins = ["4"]
 connected = true
 why = "ground pin of the IC: Pin Functions p3"
+
+[[require]]
+pins = ["5"]
+inductor = { to = "3", min_uh = 0.37, max_uh = 2.9 }
+why = "SW takes the boost inductor from VIN: the device is designed to work with inductor values between 0.37 uH and 2.9 uH, section 8.2.2.2 p13; effective inductance range in section 6.3 p4"

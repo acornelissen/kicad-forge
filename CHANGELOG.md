@@ -12,6 +12,15 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **Part facts can state five more things**, so SCH-DATASHEET can check
+  them: a capacitance maximum (`max_uf`, counted over every capacitor on
+  the net); a minimum met by capacitors added up (`together = true`); an
+  inductor on a pin (`inductor`); a pull-up to a rail that is not a pin
+  of the part (`pullup`, to any net a part has a power pin on); and a
+  rule for one configuration only (`when`, read from how the board is
+  wired). PCB-PLACE adds up the capacitors in reach for a `together`
+  rule.
+
 - **FAB-PACKAGE** (fab stage): the fab package on disk must have been
   written from the board as it is now. `kforge board fab` writes
   `kforge.package.json` beside the package, holding a SHA-256 of the

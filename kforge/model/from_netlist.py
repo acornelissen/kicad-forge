@@ -29,8 +29,24 @@ def parse_netlist(text: str) -> dict[str, Net]:
                 for nd in net.all("node")
             )
         )
-        nets[name] = Net(name=name, nodes=nodes, functions=_functions(net))
+        nets[name] = Net(
+            name=name, nodes=nodes, functions=_functions(net), types=_types(net)
+        )
     return nets
+
+
+def _types(net) -> tuple[tuple[str, str, str], ...]:
+    """(ref, pin, pin type) for every node the netlist types. KiCad adds
+    "+no_connect" to the type of a pin marked so; only the type is kept."""
+    out = []
+    for nd in net.all("node"):
+        kind = nd.first("pintype")
+        if kind is None or not kind.atoms():
+            continue
+        out.append(
+            (nd.first("ref").atom(), nd.first("pin").atom(), kind.atom().split("+")[0])
+        )
+    return tuple(sorted(out))
 
 
 def _functions(net) -> tuple[tuple[str, str, str], ...]:

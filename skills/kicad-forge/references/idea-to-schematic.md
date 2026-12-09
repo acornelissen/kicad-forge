@@ -103,16 +103,28 @@ its reason.
 
   A rule names pins of the part, by number or by the name its symbol
   gives them (a name several pins share covers each of them), and one of
-  six checks:
+  eight checks:
 
   - `cap = { min_uf = N, to = "PIN" }`: a capacitor of at least N uF from
     each pin to the net of the part's own PIN. Every such request needs a
     capacitor of its own, so four VDD pins asking for 100 nF need four.
+    Add `max_uf` where the datasheet gives a maximum: it counts every
+    capacitor between the two nets, since that is the load the pin sees.
+    Add `together = true` where the minimum is for the capacitors added
+    up (a supply's bulk capacitance), not for one of them.
   - `pull = { to = "PIN" }`: a resistor from each pin to the net of PIN.
     To the supply pin it is a pull-up, to the ground pin a pull-down.
     Where the datasheet gives the resistor's range, add it in ohms:
     `pull = { to = "VSS", min_ohm = 590, max_ohm = 5900 }` for a
     charger's current-programming resistor. Either limit may be left out.
+  - `pullup = { ground = "VSS" }`: a resistor from each pin to a supply
+    that is not a pin of this part, for an I2C line or an open-drain
+    output pulled up to the host's rail. It passes on any net some part
+    has a power pin on, other than the net of the part's own ground pin
+    named here. Takes `min_ohm` and `max_ohm`.
+  - `inductor = { to = "PIN", min_uh = 3.3, max_uh = 3.3 }`: an inductor
+    from each pin to the net of PIN. Leave the limits out where the value
+    depends on the design.
   - `series = { min_ohm = 27, max_ohm = 27 }`: whatever each pin goes to,
     it goes through one resistor of that value, with nothing else on the
     pin (USB data lines that need series termination). A pin left
@@ -124,6 +136,21 @@ its reason.
 
   A resistor's value is read from its Value field (`27R`, `4k7`, `5.1k`,
   `10K 1%`), and one within 1 % of a limit counts as on it.
+
+  A requirement the datasheet states for one configuration only carries a
+  condition, read from how the board is wired:
+
+  ```toml
+  [[require]]
+  pins = ["SDA", "SCL"]
+  when = { pin = "CS", tied = "VDD_IO" }
+  pullup = { ground = "GND" }
+  why = "CS high selects I2C, which needs pull-ups: p28"
+  ```
+
+  `when = { pin = "VBUS", connected = true }` is the other form (`false`
+  for a pin left free). On a board where the condition does not hold the
+  rule is set aside, and SCH-DATASHEET says how many were.
 
   PCB-PLACE later holds each `cap` to within 3 mm of its pin on the
   board. Where the datasheet states a minimum for a whole supply and not

@@ -35,3 +35,14 @@ why = "CELL and VDD (the MAX17048's voltage sense input) both connect to the pos
 pins = ["6"]
 connected = true
 why = "QSTRT, the quick-start input: connect to GND if not used, or to a rising-edge reset signal: Pin/Bump Descriptions p6, Table 3 p15"
+
+[[require]]
+pins = ["7", "8"]
+pullup = { ground = "4" }
+why = "SCL and SDA are open-drain: in all cases the system must provide pullup circuits for them: Application Examples p14, I2C Bus System p16"
+
+[[require]]
+pins = ["5"]
+when = { pin = "5", connected = true }
+pullup = { ground = "4" }
+why = "ALRT, the open-drain alert output: the system must provide a pullup circuit for it if it is used: Application Examples p14"

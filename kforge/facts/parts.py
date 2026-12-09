@@ -18,28 +18,53 @@ source, which is the whole of its authority.
     why = "C_OUT is 1 uF minimum: section 6.3 p5"
 
 A rule names pins of the part, by number or by the name its symbol gives
-them (a name several pins share covers each), and one of six checks:
+them (a name several pins share covers each), and one of eight checks:
 
   cap = { min_uf = N, to = "PIN" }   a capacitor of at least N uF from each
-                                     pin to the net of the part's own PIN
-                                     (near = ["PIN", ...] lists other pins
-                                     it may stand by: see below)
+                                     pin to the net of the part's own PIN.
+                                     Also: max_uf, the most every capacitor
+                                     between the two nets may add up to;
+                                     together = true, when the minimum may
+                                     be met by them added up; near =
+                                     ["PIN", ...], other pins the capacitor
+                                     may stand by (see below)
   pull = { to = "PIN" }              a resistor from each pin to the net of
                                      PIN: a pull-up to a supply pin, a
                                      pull-down to a ground pin. With
                                      min_ohm, max_ohm or both, a resistor
                                      of a value in that range
+  pullup = { ground = "PIN" }        a resistor from each pin to a supply
+                                     that is not a pin of this part: any
+                                     net some part has a power pin on,
+                                     other than this part's ground. Takes
+                                     min_ohm and max_ohm as pull does
   series = { min_ohm = N, max_ohm = N }
                                      whatever each pin goes to, it goes
                                      through one resistor of a value in
                                      that range, with nothing else on the
                                      pin. A pin left unconnected passes
+  inductor = { to = "PIN" }          an inductor from each pin to the net of
+                                     PIN, with min_uh, max_uh or both for
+                                     its value in microhenries
   connected = true                   each pin is wired to something
   unconnected = true                 each pin is wired to nothing
   tied = "PIN"                       each pin is on the same net as PIN
 
-A resistance is in ohms. A resistor marked within 1 % of a limit counts as
-on it, as a capacitor does.
+A resistance is in ohms. A part marked within 1 % of a limit counts as on
+it.
+
+Any rule can carry a condition, for a requirement the datasheet states for
+one configuration only:
+
+  when = { pin = "PIN", tied = "PIN" }       only where those two pins of
+                                             the part share a net
+  when = { pin = "PIN", connected = true }   only where that pin is wired
+                                             to something (false: where it
+                                             is not)
+
+The board declares nothing: how it is wired says which configuration it is
+in. A rule whose condition does not hold is set aside, and the gate says
+how many were.
 
 PCB-PLACE holds each such capacitor to within reach of its pin. Where the
 datasheet states a minimum for a whole supply and not for one pin, the rule
@@ -60,7 +85,10 @@ from pathlib import Path
 from kforge import ForgeError
 from kforge.model import lcsc_number
 
-KINDS = ("cap", "pull", "series", "connected", "unconnected", "tied")
+KINDS = (
+    "cap", "pull", "pullup", "series", "inductor", "connected", "unconnected",
+    "tied",
+)  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -78,6 +106,16 @@ class Rule:
     # open. A pull with neither asks only that a resistor is there.
     min_ohm: float | None = None
     max_ohm: float | None = None
+    # cap only: the most all the capacitors between the two nets may add up
+    # to, and whether the minimum may be met by them added up too.
+    max_uf: float | None = None
+    together: bool = False
+    # inductor only: its value, in microhenries.
+    min_uh: float | None = None
+    max_uh: float | None = None
+    # The configuration this rule is for: ("tied", pin, to) or
+    # ("connected", pin, True or False). None: every board.
+    when: tuple | None = None
 
 
 @dataclass(frozen=True)
@@ -91,29 +129,57 @@ class PartFact:
     path: Path | None = None
 
 
-def _ohms(value: dict, others: set[str], where: str, kind: str) -> dict:
-    """A rule's resistance limits, checked: {"min_ohm": ..., "max_ohm": ...}
-    with None for a side the rule leaves open."""
-    unknown = set(value) - others - {"min_ohm", "max_ohm"}
+def _limits(
+    value: dict, others: set[str], where: str, kind: str, unit: str, what: str
+) -> dict:
+    """A rule's lower and upper limit in one unit, checked: {"min_<unit>":
+    ..., "max_<unit>": ...} with None for a side the rule leaves open."""
+    low, high = f"min_{unit}", f"max_{unit}"
+    unknown = set(value) - others - {low, high}
     if unknown:
         raise ForgeError(f"{where}: unknown key(s) {sorted(unknown)} in {kind}")
     out = {}
-    for key in ("min_ohm", "max_ohm"):
+    for key in (low, high):
         n = value.get(key)
         if n is not None and (
             isinstance(n, bool) or not isinstance(n, (int, float)) or n < 0
         ):
-            raise ForgeError(f"{where}: {kind} {key} is a resistance in ohms")
+            raise ForgeError(f"{where}: {kind} {key} is {what}")
         out[key] = None if n is None else float(n)
+    if out[low] is not None and out[high] is not None and out[low] > out[high]:
+        raise ForgeError(f"{where}: {kind} {low} is above {high}")
+    return out
+
+
+def _ohms(value: dict, others: set[str], where: str, kind: str) -> dict:
+    """A rule's resistance limits (see _limits)."""
+    out = _limits(value, others, where, kind, "ohm", "a resistance in ohms")
     if kind == "series" and out["min_ohm"] is None and out["max_ohm"] is None:
         raise ForgeError(f"{where}: series needs min_ohm, max_ohm or both")
-    if (
-        out["min_ohm"] is not None
-        and out["max_ohm"] is not None
-        and out["min_ohm"] > out["max_ohm"]
-    ):
-        raise ForgeError(f"{where}: {kind} min_ohm is above max_ohm")
     return out
+
+
+def _when(raw, where: str) -> tuple | None:
+    """A rule's condition, checked: one pin of the part and one thing to be
+    true of it on the boards the rule is for."""
+    if raw is None:
+        return None
+    shape = (
+        f'{where}: write when = {{ pin = "PIN", tied = "PIN" }} or '
+        f'when = {{ pin = "PIN", connected = true }}'
+    )
+    if (
+        not isinstance(raw, dict)
+        or not isinstance(raw.get("pin"), str)
+        or not raw["pin"]
+    ):
+        raise ForgeError(shape)
+    tests = set(raw) - {"pin"}
+    if tests == {"tied"} and isinstance(raw["tied"], str) and raw["tied"]:
+        return ("tied", raw["pin"], raw["tied"])
+    if tests == {"connected"} and isinstance(raw["connected"], bool):
+        return ("connected", raw["pin"], raw["connected"])
+    raise ForgeError(shape)
 
 
 def _rule(raw: dict, where: str) -> Rule:
@@ -139,10 +205,15 @@ def _rule(raw: dict, where: str) -> Rule:
             f"{', '.join(KINDS)}, and has {len(kinds)}"
         )
     kind, value = kinds[0], raw[kinds[0]]
-    unknown = set(raw) - {"pins", "why", kind}
+    unknown = set(raw) - {"pins", "why", "when", kind}
     if unknown:
         raise ForgeError(f"{where}: unknown key(s) {sorted(unknown)} in a rule")
-    common = {"pins": tuple(pins), "kind": kind, "why": why.strip()}
+    common = {
+        "pins": tuple(pins),
+        "kind": kind,
+        "why": why.strip(),
+        "when": _when(raw.get("when"), where),
+    }
 
     if kind in ("connected", "unconnected"):
         if value is not True:
@@ -156,6 +227,18 @@ def _rule(raw: dict, where: str) -> Rule:
         if not isinstance(value, str) or not value:
             raise ForgeError(f'{where}: write tied = "PIN"')
         return Rule(**common, to=value)
+    if kind == "pullup":
+        if (
+            not isinstance(value, dict)
+            or not isinstance(value.get("ground"), str)
+            or not value["ground"]
+        ):
+            raise ForgeError(
+                f'{where}: pullup needs ground = "PIN", the part\'s own ground pin'
+            )
+        return Rule(
+            **common, to=value["ground"], **_ohms(value, {"ground"}, where, "pullup")
+        )
     if (
         not isinstance(value, dict)
         or not isinstance(value.get("to"), str)
@@ -164,13 +247,25 @@ def _rule(raw: dict, where: str) -> Rule:
         raise ForgeError(f'{where}: {kind} needs to = "PIN", a pin of this part')
     if kind == "pull":
         return Rule(**common, to=value["to"], **_ohms(value, {"to"}, where, "pull"))
+    if kind == "inductor":
+        limits = _limits(value, {"to"}, where, "inductor", "uh", "an inductance in uH")
+        return Rule(**common, to=value["to"], **limits)
     min_uf = value.get("min_uf")
-    if not {"to", "min_uf"} <= set(value) <= {"to", "min_uf", "near"} or isinstance(
-        min_uf, bool
-    ):
+    allowed = {"to", "min_uf", "near", "max_uf", "together"}
+    if not {"to", "min_uf"} <= set(value) <= allowed or isinstance(min_uf, bool):
         raise ForgeError(f'{where}: write cap = {{ min_uf = N, to = "PIN" }}')
     if not isinstance(min_uf, (int, float)) or min_uf <= 0:
         raise ForgeError(f"{where}: cap min_uf must be a number above 0")
+    max_uf = value.get("max_uf")
+    if max_uf is not None and (
+        isinstance(max_uf, bool)
+        or not isinstance(max_uf, (int, float))
+        or max_uf < min_uf
+    ):
+        raise ForgeError(f"{where}: cap max_uf is a number, at least min_uf")
+    together = value.get("together", False)
+    if not isinstance(together, bool) or ("together" in value and not together):
+        raise ForgeError(f"{where}: write together = true, or leave it out")
     near = value.get("near", [])
     if (
         not isinstance(near, list)
@@ -183,7 +278,14 @@ def _rule(raw: dict, where: str) -> Rule:
             f"{where}: a cap rule with near is one capacitor for a supply, so "
             "it names one pin; the rest of that supply's pins go in near"
         )
-    return Rule(**common, to=value["to"], min_uf=float(min_uf), near=tuple(near))
+    return Rule(
+        **common,
+        to=value["to"],
+        min_uf=float(min_uf),
+        near=tuple(near),
+        max_uf=None if max_uf is None else float(max_uf),
+        together=together,
+    )
 
 
 def read_part_fact(path: Path) -> PartFact:
