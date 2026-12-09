@@ -311,15 +311,48 @@ def test_a_routed_board_needs_its_fab_package(tmp_path):
     assert step.you == "place the order"
 
 
-def test_a_package_on_disk_still_ends_at_the_fab_gate(tmp_path):
-    repo = _repo(tmp_path, pcb=_pcb(*ROUTED))
+def _package(repo, pcb="b.kicad_pcb", record=True):
+    from kforge.board.package import write_manifest
+
     (repo / "fab").mkdir()
-    (repo / "fab" / "gerbers.zip").write_text("")
+    (repo / "fab" / "gerbers.zip").write_text("gerbers")
+    if record:
+        write_manifest(repo / "fab", repo / pcb, [repo / "fab" / "gerbers.zip"])
+
+
+def test_a_package_written_from_the_board_ends_at_the_fab_gate(tmp_path):
+    repo = _repo(tmp_path, pcb=_pcb(*ROUTED))
+    _package(repo)
     step = _next(repo)
     assert step.id == "fab"
-    # next cannot tell whether the package matches the board, and says so.
-    assert "not known to match" in step.evidence
+    assert step.evidence == "the package in fab was written from the board as it is"
     assert step.run == ["kforge gate --stage fab --pcb b.kicad_pcb"]
+
+
+def test_a_package_from_an_earlier_board_is_written_again(tmp_path):
+    """next could only say a package was "not known to match". It reads
+    what the package was written from, by content: a fresh clone gives
+    every file the same date."""
+    repo = _repo(tmp_path, pcb=_pcb(*ROUTED))
+    _package(repo)
+    (repo / "b.kicad_pcb").write_text(_pcb(*ROUTED, _track("A")))
+    step = _next(repo)
+    assert step.id == "fab"
+    assert step.evidence == (
+        "the package in fab: it was written from an earlier state of b.kicad_pcb"
+    )
+    assert step.run == [
+        "kforge board fab --pcb b.kicad_pcb --out fab",
+        "kforge gate --stage fab --pcb b.kicad_pcb",
+    ]
+
+
+def test_a_package_with_no_record_is_written_again(tmp_path):
+    repo = _repo(tmp_path, pcb=_pcb(*ROUTED))
+    _package(repo, record=False)
+    step = _next(repo)
+    assert "it has no kforge.package.json" in step.evidence
+    assert step.run[0] == "kforge board fab --pcb b.kicad_pcb --out fab"
 
 
 def test_only_one_stage_is_next_and_the_rest_keep_their_order(tmp_path):

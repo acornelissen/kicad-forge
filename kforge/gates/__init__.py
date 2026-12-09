@@ -27,6 +27,7 @@ def all_gates() -> list:
     from kforge.gates.fab_golden import FabGolden
     from kforge.gates.fab_land import FabLand
     from kforge.gates.fab_layers import FabLayers
+    from kforge.gates.fab_package import FabPackage
     from kforge.gates.fab_panel import FabPanel
     from kforge.gates.fab_rot import FabRot
     from kforge.gates.fab_stackup import FabStackup
@@ -82,6 +83,7 @@ def all_gates() -> list:
         FabStackup(),
         FabLand(),
         FabGolden(),
+        FabPackage(),
         FabErc(),
         SrcLive(),
         HarnessSync(),

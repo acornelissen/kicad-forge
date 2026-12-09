@@ -229,7 +229,9 @@ not applied (7): PCB-PLANE, PCB-VIAPAD, PCB-ZONEFILL, FP-KLC, FAB-FLEX, FAB-LAYE
 SHIPPABLE
 ```
 
-[`fab/`](fab) holds the three files JLCPCB asks for. The placement file
+[`fab/`](fab) holds the three files JLCPCB asks for, and
+`kforge.package.json`, which records the board they were written from so
+that FAB-PACKAGE can refuse a package the board has moved on from. The placement file
 carries each part's measured rotation, which is why J1 reads 270 and U1
 180 there where KiCad has them at other angles:
 

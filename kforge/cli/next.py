@@ -33,6 +33,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from kforge import ForgeError
+from kforge.board.package import packages
 from kforge.cli.decisions import lint_decisions
 from kforge.config import CONFIG, board_names, load_repo_toml
 from kforge.golden import load_golden
@@ -399,19 +400,25 @@ def _board_stages(repo: Path, sch, pcb, sch_refs, board, placement, routing, fab
     routing.check = layout_gate
 
     fab_gate = f"kforge gate --stage fab --pcb {_q(pcb)}"
-    packages = [p for p in _kept(repo, "gerbers.zip") if pcb.parent in p.parents]
     fab.status = "next"
     fab.check = fab_gate
-    if packages:
-        fab.evidence = (
-            f"package in {packages[0].parent}; not known to match the board as "
-            "it is now, so write it again if the board changed"
-        )
+    found = packages(repo, repo / pcb)
+    if not found:
+        out = pcb.parent / "fab"
+        fab.evidence = "no fab package for this board"
+        fab.run = [f"kforge board fab --pcb {_q(pcb)} --out {_q(out)}", fab_gate]
+        return
+    # The one to speak of: a package that is not the board's as it is now,
+    # if there is one, since that is the one that must not be uploaded.
+    worst = next((p for p in found if p.state != "current"), found[0])
+    where = worst.folder.relative_to(repo.resolve())
+    write = f"kforge board fab --pcb {_q(pcb)} --out {_q(where)}"
+    if worst.state == "current":
+        fab.evidence = f"the package in {where} was written from the board as it is"
         fab.run = [fab_gate]
     else:
-        out = pcb.parent / "fab"
-        fab.evidence = "no fab package (gerbers.zip) beside this board"
-        fab.run = [f"kforge board fab --pcb {_q(pcb)} --out {_q(out)}", fab_gate]
+        fab.evidence = f"the package in {where}: {worst.detail}"
+        fab.run = [write, fab_gate]
 
 
 def board_state(repo: Path, name: str, sch: Path | None, pcb: Path | None):

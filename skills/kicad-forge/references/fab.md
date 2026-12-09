@@ -25,6 +25,19 @@ rotated or offset (2026-11-03). FAB-ROT is NA for both. A board with laser micro
 is held to the house's `[hdi]` process by FAB-DFM automatically, and fails
 at a house that declares none.
 
+Beside those files it writes `kforge.package.json`: the SHA-256 of the
+board file the package was written from, the kforge that wrote it, and
+the SHA-256 of each file. It is not uploaded. **FAB-PACKAGE** reads it
+at the fab gate and refuses a package that was written from another
+state of the board (`stale:<folder>`), one with a file changed or gone
+since (`changed:<folder>`), and one with no record at all
+(`no-record:<folder>`): each is fixed by writing the package again,
+which is always safe. `kforge next` says the same at the fab stage. A
+package kept as the record of an order already placed is accepted with
+that reason, or moved out of the repo's board folders. Write the package
+on order day, after the last change, and upload it only when the fab
+gate has passed since.
+
 ## Facts
 
 Measured properties of PARTS (rotations, land patterns) live in kforge's

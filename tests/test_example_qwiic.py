@@ -176,6 +176,8 @@ def test_the_board_rebuilds_from_its_circuit_with_its_own_tasks(board, capsys):
         "bom.csv",
         "cpl.csv",
         "gerbers.zip",
+        # What the package was written from: FAB-PACKAGE reads it back.
+        "kforge.package.json",
     ]
     results = _stage(board, "fab")
     assert _failures(results) == {}

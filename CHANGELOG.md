@@ -12,6 +12,15 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **FAB-PACKAGE** (fab stage): the fab package on disk must have been
+  written from the board as it is now. `kforge board fab` writes
+  `kforge.package.json` beside the package, holding a SHA-256 of the
+  board and of each file. A package written from an earlier board, one
+  with a file changed since, and one with no record are each refused;
+  `kforge next` says which. **A package written by an older kforge has
+  no record and fails until it is written again**, or is accepted as
+  the record of an order already placed.
+
 - **Moving a board's Drill/Place origin no longer moves the next sync.**
   `board sync` kept its drawing frame in that origin, which fab guides
   tell people to move before exporting; the next sync then redrew the

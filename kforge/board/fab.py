@@ -43,6 +43,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from kforge import ForgeError
+from kforge.board.package import write_manifest
 from kforge.config import board_config, board_names
 from kforge.facts import (
     load_fab_profile,
@@ -679,6 +680,20 @@ def export_fab(
             _write_xlsx(out / f"{name}.xlsx", rows, name.upper())
         else:
             (out / f"{name}.xlsx").unlink(missing_ok=True)
+    # What this package was written from, so that a later change to the
+    # board is seen (FAB-PACKAGE, kforge next).
+    write_manifest(
+        out,
+        pcb,
+        [
+            p
+            for p in (
+                out / "gerbers.zip", out / "bom.csv", out / "cpl.csv",
+                out / "bom.xlsx", out / "cpl.xlsx",
+            )
+            if p.exists()
+        ],
+    )  # fmt: skip
     return FabReport(
         out=out, layers=layers, bom_lines=len(bom), placed=len(cpl),
         vendor=vendor, drills=drills, notes=notes,

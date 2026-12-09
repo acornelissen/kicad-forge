@@ -159,6 +159,38 @@ def test_export_fab_plots_every_layer_and_writes_bom_and_cpl(tmp_path):
     assert "R3" not in cpl and cpl["U1"]["Rotation"] == "90"
     assert report.placed == len(cpl)
 
+    # The package records what it was written from, and FAB-PACKAGE reads
+    # that back against the board as it is.
+    import json
+
+    from kforge.board.package import digest, packages
+    from kforge.gates.base import Context
+    from kforge.gates.fab_package import FabPackage
+
+    out = tmp_path / "out"
+    manifest = json.loads((out / "kforge.package.json").read_text())
+    assert manifest["board_sha256"] == digest(pcb)
+    assert set(manifest["files"]) == {"gerbers.zip", "bom.csv", "cpl.csv"}
+    assert manifest["files"]["gerbers.zip"] == digest(out / "gerbers.zip")
+    ctx = Context(repo=tmp_path, pcb=pcb)
+    assert FabPackage().run(ctx).status == "pass"
+    # The board is saved again with a part moved: the package is stale.
+    script.write_text(
+        "import pcbnew, os\n"
+        f"b = pcbnew.LoadBoard({str(pcb)!r})\n"
+        "fp = b.FindFootprintByReference('R1')\n"
+        "p = fp.GetPosition()\n"
+        "fp.SetPosition(pcbnew.VECTOR2I(p.x + pcbnew.FromMM(1), p.y))\n"
+        f"pcbnew.SaveBoard({str(pcb)!r}, b)\n"
+        "os._exit(0)\n"
+    )
+    subprocess.run([kicad_python(), str(script)], check=True, capture_output=True)
+    assert [p.state for p in packages(tmp_path, pcb)] == ["stale"]
+    assert [f.key for f in FabPackage().run(ctx).findings] == ["stale:out"]
+    # Written again, it is the board's once more.
+    export_fab(pcb, out, repo)
+    assert FabPackage().run(ctx).status == "pass"
+
 
 def test_cpl_places_easyeda_s_origin_not_kicad_s(tmp_path):
     """The fact says EasyEDA's origin sits 1 mm along x from KiCad's, in the
@@ -716,8 +748,16 @@ def test_a_nextpcb_package_carries_the_bom_and_cpl_as_spreadsheets(tmp_path):
     cpl = list(load_workbook(out / "cpl.xlsx").active.iter_rows(values_only=True))
     assert len(cpl) - 1 == report.placed
 
+    import json
+
+    record = json.loads((out / "kforge.package.json").read_text())
+    assert {"bom.xlsx", "cpl.xlsx"} <= set(record["files"])
+
     export_fab(pcb, out, house="pcbway")
     assert not (out / "bom.xlsx").exists() and not (out / "cpl.xlsx").exists()
+    # The record lists what this run wrote, not what the last one left.
+    record = json.loads((out / "kforge.package.json").read_text())
+    assert not {"bom.xlsx", "cpl.xlsx"} & set(record["files"])
 
 
 def test_fab_refuses_a_board_with_two_parts_on_one_reference(tmp_path):
