@@ -28,4 +28,13 @@ jobs:
       # Private-corpus and kicad-marked tests skip gracefully when their
       # fixtures aren't present (see tests/conftest.py) - no KiCad install
       # needed here, and no private repos are available in this CI.
-      - run: mise run test
+      # With coverage, as a table at the end of the log: a number to watch,
+      # with no threshold.
+      - run: mise run test:cov
+
+      # A report, not a gate: the step may fail and the job still passes.
+      # It shows how far the type hints hold before anyone decides to
+      # enforce them.
+      - name: Type check (report only)
+        run: mise run types
+        continue-on-error: true

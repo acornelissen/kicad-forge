@@ -17,6 +17,14 @@ description = "Run the test suite"
 run = 'uv run pytest -q -m "not kicad and not corpus and not icarus_corpus"'
 description = "The tests that need neither KiCad nor a reference board: seconds"
 
+[tasks."test:cov"]
+run = "uv run pytest -q -rs --cov=kforge --cov-report=term"
+description = "The test suite, with a line-coverage table at the end"
+
+[tasks.types]
+run = "uv run ty check kforge"
+description = "Type-check kforge; a report for now, not a gate"
+
 [tasks.lint]
 run = ["uv run ruff check .", "uv run ruff format --check ."]
 description = "Lint and format-check"
