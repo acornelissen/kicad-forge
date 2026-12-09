@@ -29,6 +29,7 @@ from pathlib import Path
 
 from kforge import ForgeError
 from kforge.board.dxf import read_dxf
+from kforge.board.project import keep_frame, kept_frame
 from kforge.config import env
 from kforge.kicad import stock_library_dir
 from kforge.sch.netlist import load_netlist_file
@@ -422,9 +423,13 @@ def sync(
     # the pour, which reads its clearances from it.
     pro = pcb.with_suffix(".kicad_pro")
     kept = pro.read_bytes() if not pcb.exists() and pro.exists() else None
-    report = SyncReport(**_run(plan))
+    result = _run(plan)
+    frame = result.pop("frame")
+    report = SyncReport(**result)
     if kept is not None:
         pro.write_bytes(kept)
+    # The frame this sync placed by, kept for the next one.
+    keep_frame(pcb, frame)
     if areas or _has_forge_zones(pcb):
         _run(plan, "pour")
     return report
@@ -447,6 +452,8 @@ def _what_pcbnew_said(output: str) -> str:
 
 
 def _run(plan: dict, mode: str = "sync") -> dict:
+    # Every step reads the board in the frame recorded for it.
+    plan = {**plan, "kept_frame": kept_frame(Path(plan["pcb"]))}
     with tempfile.TemporaryDirectory() as td:
         plan_path, report_path = Path(td) / "plan.json", Path(td) / "report.json"
         plan_path.write_text(json.dumps(plan))

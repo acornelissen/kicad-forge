@@ -31,12 +31,30 @@ def _new_board(create):
     return board
 
 
+def _frame_origin(board, plan):
+    """Where the drawing frame's origin is on this board: the frame a sync
+    recorded for it (kforge.board.project), or on a board from before one
+    was recorded, the Drill/Place origin, which is where it used to be
+    kept."""
+    kept = plan.get("kept_frame")
+    if kept:
+        return pcbnew.VECTOR2I(int(kept[0]), int(kept[1]))
+    return board.GetDesignSettings().GetAuxOrigin()
+
+
 def _frame(board, plan, created):
-    """The drawing frame's origin in KiCad coordinates. Kept in the board as
-    the aux origin, so a later sync uses the same frame."""
+    """The drawing frame's origin in KiCad coordinates.
+
+    It was kept in the Drill/Place origin alone, which is a setting of the
+    person's: fab guides tell them to move it before exporting, and the
+    next sync then redrew the outline and re-placed every part in the new
+    frame while the tracks stayed. The origin is still set when the frame
+    is first made, so drill and placement files start from the drawing's
+    corner; after that it is theirs to move, and the frame is the one
+    recorded."""
     ds = board.GetDesignSettings()
-    origin = ds.GetAuxOrigin()
-    if created or (origin.x == 0 and origin.y == 0):
+    origin = _frame_origin(board, plan)
+    if created or (not plan.get("kept_frame") and origin.x == 0 and origin.y == 0):
         origin = pcbnew.VECTOR2I(MM(plan["frame"]["x0_mm"]), MM(plan["frame"]["y0_mm"]))
         ds.SetAuxOrigin(origin)
         ds.SetGridOrigin(origin)
@@ -250,6 +268,7 @@ def main(plan_path, report_path):
     board = _new_board(plan["create"]) if created else _open(path)
     origin = _frame(board, plan, created)
     report = {"added": [], "replaced": [], "removed": [], "placed": []}
+    report["frame"] = [origin.x, origin.y]
 
     wanted = {c["ref"]: c for c in plan["components"]}
     on_board = {fp.GetReference(): fp for fp in board.GetFootprints()}
@@ -1378,10 +1397,10 @@ def _label_spots(box, lw, lh, gap):
                     yield right, cy + dx
 
 
-def _frame_of(board):
+def _frame_of(board, plan):
     """Board coordinates to the outline drawing's frame (mm, y up), whose
-    origin sync keeps as the aux origin."""
-    o = board.GetDesignSettings().GetAuxOrigin()
+    origin sync records for the board (_frame)."""
+    o = _frame_origin(board, plan)
 
     def pt(v):
         return [round(pcbnew.ToMM(v.x - o.x), 4), round(-pcbnew.ToMM(v.y - o.y), 4)]
@@ -1524,7 +1543,7 @@ def layout(plan_path, report_path):
     board = _open(plan["pcb"])
     if board is None:
         raise SystemExit("cannot load " + plan["pcb"])
-    pt, box = _frame_of(board)
+    pt, box = _frame_of(board, plan)
     edges = pcbnew.SHAPE_POLY_SET()
     board.GetBoardPolygonOutlines(edges, False)
     outline, holes = _polys(pt, edges)

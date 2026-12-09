@@ -2208,3 +2208,131 @@ def test_a_file_kicad_cannot_open_as_a_board_is_one_line(tmp_path):
         ForgeError, match="^KiCad could not open t.kicad_pcb as a board$"
     ):
         unroute(pcb)
+
+
+# --- the drawing frame is kforge's own, not a setting someone else moves
+
+
+def _move_drill_origin(pcb, tmp_path, dx_mm, dy_mm):
+    """Move the board's Drill/Place file origin, as File > Fabrication
+    Outputs guides tell a person to do in KiCad before exporting."""
+    import subprocess
+
+    from kforge.board import kicad_python
+
+    script = tmp_path / "move_origin.py"
+    script.write_text(
+        "import pcbnew, os\n"
+        f"b = pcbnew.LoadBoard({str(pcb)!r})\n"
+        "ds = b.GetDesignSettings()\n"
+        "o = ds.GetAuxOrigin()\n"
+        f"ds.SetAuxOrigin(pcbnew.VECTOR2I(o.x + pcbnew.FromMM({dx_mm}), o.y + pcbnew.FromMM({dy_mm})))\n"
+        f"pcbnew.SaveBoard({str(pcb)!r}, b)\n"
+        "os._exit(0)\n"
+    )
+    subprocess.run([kicad_python(), str(script)], check=True, capture_output=True)
+
+
+def _where(pcb):
+    design = load_pcb(pcb)
+    box = design.outline
+    parts = {
+        ref: (round(p.x_mm, 4), round(p.y_mm, 4)) for ref, p in design.parts.items()
+    }
+    return (round(box.min_x_mm, 4), round(box.min_y_mm, 4)), parts
+
+
+@pytest.mark.kicad
+def test_moving_the_drill_origin_does_not_move_the_next_sync(tmp_path):
+    """sync kept its frame in the Drill/Place origin. Someone who moved that
+    origin, as fab guides advise, had the next sync redraw the outline and
+    put every placed part in the new frame, while the tracks stayed."""
+    pcb = tmp_path / "small.kicad_pcb"
+    placements = {"U1": (30.0, 20.0, 0.0, "F"), "R1": (5.0, 5.0, 0.0, "F")}
+    sync(SMALL, pcb, outline=OUTLINE, placements=placements)
+    before = _where(pcb)
+    _move_drill_origin(pcb, tmp_path, 7.0, 3.0)
+    sync(SMALL, pcb, outline=OUTLINE, placements=placements)
+    assert _where(pcb) == before
+
+
+@pytest.mark.kicad
+def test_packing_reads_the_board_in_the_same_frame_after_the_origin_moves(tmp_path):
+    """`board place` reads where everything is, in the drawing's frame, and
+    sync puts its answers back in that frame: the two must agree."""
+    from kforge.board.place import board_layout
+
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(SMALL, pcb, outline=OUTLINE, placements={"U1": (30.0, 20.0, 0.0, "F")})
+    before = board_layout(pcb).parts["U1"]["pos"]
+    _move_drill_origin(pcb, tmp_path, 7.0, 3.0)
+    assert board_layout(pcb).parts["U1"]["pos"] == before == [30.0, 20.0]
+
+
+def _frame_variable(pcb):
+    import json
+
+    pro = json.loads(pcb.with_suffix(".kicad_pro").read_text())
+    return pro.get("text_variables", {}).get("KFORGE_FRAME_NM")
+
+
+@pytest.mark.kicad
+def test_the_frame_is_kept_in_the_project_file_beside_its_rules(tmp_path):
+    """A text variable of the project: KiCad keeps those through every
+    save and shows them in Board Setup. A property set on the board from
+    Python is overwritten from the project the next time it is loaded."""
+    import json
+
+    pro = tmp_path / "small.kicad_pro"
+    pro.write_text(json.dumps({
+        "board": {"design_settings": {"rules": {"min_clearance": 0.123}}},
+        "meta": {"filename": "small.kicad_pro", "version": 3},
+        "text_variables": {"REV": "A"},
+    }, indent=2) + "\n")  # fmt: skip
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(SMALL, pcb, outline=OUTLINE)
+    after = json.loads(pro.read_text())
+    assert after["text_variables"]["REV"] == "A"
+    assert after["board"]["design_settings"]["rules"]["min_clearance"] == 0.123
+    x, y = (int(n) for n in after["text_variables"]["KFORGE_FRAME_NM"].split(","))
+    box = load_pcb(pcb).outline
+    # The frame's origin is the drawing's: the outline's bottom-left corner.
+    assert (x / 1e6, y / 1e6) == (
+        pytest.approx(box.min_x_mm),
+        pytest.approx(box.max_y_mm),
+    )
+    # KiCad rewrites the project when it saves an existing board. What was
+    # there is still there after a second sync.
+    sync(SMALL, pcb, outline=OUTLINE)
+    again = json.loads(pro.read_text())
+    assert again["text_variables"] == after["text_variables"]
+    assert again["board"]["design_settings"]["rules"]["min_clearance"] == 0.123
+
+
+@pytest.mark.kicad
+def test_a_board_with_no_project_file_gets_one_holding_its_frame(tmp_path):
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(SMALL, pcb, outline=OUTLINE)
+    assert _frame_variable(pcb) is not None
+
+
+@pytest.mark.kicad
+def test_a_board_synced_before_the_frame_was_kept_takes_it_from_the_origin(tmp_path):
+    """A board from an older kforge has no frame recorded. Its Drill/Place
+    origin is the frame, as it was then, and the next sync records it so
+    that the board stops depending on it."""
+    import json
+
+    pcb = tmp_path / "small.kicad_pcb"
+    placements = {"U1": (30.0, 20.0, 0.0, "F")}
+    sync(SMALL, pcb, outline=OUTLINE, placements=placements)
+    recorded = _frame_variable(pcb)
+    # As an older kforge left it: no record.
+    pro = pcb.with_suffix(".kicad_pro")
+    data = json.loads(pro.read_text())
+    del data["text_variables"]["KFORGE_FRAME_NM"]
+    pro.write_text(json.dumps(data, indent=2) + "\n")
+    before = _where(pcb)
+    sync(SMALL, pcb, outline=OUTLINE, placements=placements)
+    assert _where(pcb) == before
+    assert _frame_variable(pcb) == recorded

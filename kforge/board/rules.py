@@ -14,11 +14,11 @@ needs is a decision about the board, and stays.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from kforge import ForgeError
+from kforge.board.project import read_project, write_project
 from kforge.config import board_config, board_names
 from kforge.facts import FabProfile, load_fab_profile
 
@@ -141,26 +141,12 @@ class RulesReport:
 
 def _stated(pro: Path) -> tuple[dict, dict]:
     """(the whole project file, its design rules table). A board with no
-    project file gets one holding only the rules: KiCad fills in everything
-    it does not find."""
-    if not pro.exists():
-        rules: dict = {}
-        data = {
-            "board": {"design_settings": {"rules": rules}},
-            "meta": {"filename": pro.name, "version": 3},
-        }
-        return data, rules
-    try:
-        data = json.loads(pro.read_text())
-    except (json.JSONDecodeError, UnicodeDecodeError) as e:
-        raise ForgeError(f"{pro} is not a KiCad project file: {e}") from e
-    if not isinstance(data, dict):
-        raise ForgeError(f"{pro} is not a KiCad project file")
-    rules = (
-        data.setdefault("board", {})
-        .setdefault("design_settings", {})
-        .setdefault("rules", {})
-    )
+    project file gets one holding only the rules."""
+    data = read_project(pro)
+    board = data.get("board")
+    if not isinstance(board, dict):
+        board = data["board"] = {}
+    rules = board.setdefault("design_settings", {}).setdefault("rules", {})
     return data, rules
 
 
@@ -213,9 +199,6 @@ def raise_rules(
         else:
             report.kept.append(change)
     if write and report.raised:
-        # KiCad writes its project files this way, so nothing else in the
-        # file changes: a round trip of one it wrote is byte for byte.
-        end = "\n" if not pro.exists() or pro.read_text().endswith("\n") else ""
-        pro.write_text(json.dumps(data, indent=2, ensure_ascii=False) + end)
+        write_project(pro, data)
         report.written = True
     return report

@@ -24,7 +24,11 @@ lock, and `board place` packs around a locked part as an anchor. The DXF (LINE, 
 one that declares inches is scaled, any other unit or a tilted entity is
 refused) is redrawn onto the mapped layers each run, and placements are written in the
 DXF's own frame, mm with y up: `[place.U1] x = 12.0, y = 8.5, rot = 90,
-side = "F"`. That frame is stored as the board's aux origin. Stackup
+side = "F"`. That frame is recorded in the project file beside the board, as
+the text variable `KFORGE_FRAME_NM`: commit the `.kicad_pro` with the board, and
+leave that variable alone. The Drill/Place origin is set to the frame's corner
+when the board is made and is the person's to move after that; a board synced
+by an older kforge takes its frame from that origin once, on its next sync. Stackup
 options apply only when the board is created. `--refresh` reloads every
 footprint from its library in place; use it after a library fix instead of
 deleting the board, which would lose what only the board holds (its

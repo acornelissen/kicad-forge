@@ -12,6 +12,15 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **Moving a board's Drill/Place origin no longer moves the next sync.**
+  `board sync` kept its drawing frame in that origin, which fab guides
+  tell people to move before exporting; the next sync then redrew the
+  outline and re-placed every part in the new frame while the tracks
+  stayed. The frame is now recorded in the project file as the text
+  variable `KFORGE_FRAME_NM`. A board synced before takes its frame from
+  the origin once, on its next sync: check the origin is where kforge
+  left it before that sync, and commit the `.kicad_pro`.
+
 ## 0.2.5 (2026-12-09)
 
 Two checks for things a board could get wrong and still pass: where a
