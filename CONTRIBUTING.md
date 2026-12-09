@@ -124,6 +124,11 @@ change: `tests/test_docs_commands.py` checks every `kforge` command the
 docs show against the real parser, and that the skill names every
 command.
 
+## Conduct
+
+This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md). It
+says how to report a problem privately.
+
 ## Issues
 
 Use the issue templates: a gate that passed something wrong or refused
