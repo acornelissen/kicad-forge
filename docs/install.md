@@ -14,7 +14,7 @@ names what each missing piece blocks.
 | KiCad's symbol libraries | `kforge sch render`, SKiDL | the macOS app, or `/usr/share/kicad/symbols` | `KICAD10_SYMBOL_DIR` |
 | KiCad's footprint libraries | every `kforge board` command | the macOS app, or `/usr/share/kicad/footprints` | `KICAD10_FOOTPRINT_DIR` |
 | A Python that has KiCad's `pcbnew` | every `kforge board` command | the macOS app's own Python, or a system `python3` that can import it | `KFORGE_KICAD_PYTHON` |
-| [SKiDL](https://github.com/devbisme/skidl) 2.3 | writing the circuit as code | installed beside kforge by the `skidl` extra | |
+| [SKiDL](https://github.com/devbisme/skidl) 2.3 or 3.0 | writing the circuit as code | installed beside kforge by the `skidl` extra | |
 | Java 25 | `kforge board route` | `java` on `PATH` | `KFORGE_JAVA` |
 | [Freerouting](https://github.com/freerouting/freerouting) 2.4.1 | `kforge board route` | `~/.cache/kforge/freerouting-2.4.1.jar` | `KFORGE_FREEROUTING_JAR` |
 

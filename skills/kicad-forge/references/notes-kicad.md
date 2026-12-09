@@ -146,10 +146,13 @@ commands already do what they say.
 
 ### SKiDL circuits
 
-SKiDL (MIT, 2.3.0) is a sound way to write a circuit, and kforge draws it
+SKiDL (MIT) is a sound way to write a circuit, and kforge draws it
 (`kforge sch render --circuit board.py`), because SKiDL's own schematic
-output is not usable. SKiDL 3.0 is out and untried here; the `skidl`
-extra holds to 2.x.
+output is not usable. Both 2.3 and 3.0 work: a 74-part board's netlist
+came out the same under each, part for part and net for net, and drew
+byte-identical schematics (MRBP v3, SKiDL 2.3.0 and 3.0.0, 2026-12-09).
+The one difference is the order the sheets are listed in the netlist's
+header, which nothing reads.
 
 - **Let kforge run the circuit.** SKiDL writes `.log`, `.erc` and
   `_sklib.py` files into the working folder and warns about every KiCad

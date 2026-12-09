@@ -12,6 +12,10 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **SKiDL 3.0 is supported** beside 2.3: the `skidl` extra now takes
+  either. A real board's netlist and drawn schematic came out the same
+  under both.
+
 ## 0.2.6 (2026-12-09)
 
 A fab package that no longer matches its board is refused, a part fact
