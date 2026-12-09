@@ -17,7 +17,9 @@ cross-probing works and Update PCB from Schematic in KiCad matches the
 parts it finds. A netlist passed with `--netlist` links them only if
 KiCad wrote it: SKiDL's cannot say which drawn symbol a part is, and a
 footprint keeps the link it has. Parts keep their positions unless
-the placement file names them. A footprint locked in KiCad is never moved:
+the placement file names them. A part new to the board that the file does
+not name is parked below the outline, in rows, for `board place` to pack
+(sync prints them as `parked`). A footprint locked in KiCad is never moved:
 a placement that would move one stops the sync before anything is written
 (unlock it, or take it out of the file), a replaced footprint keeps its
 lock, and `board place` packs around a locked part as an anchor. The DXF (LINE, ARC and CIRCLE only, in millimetres;

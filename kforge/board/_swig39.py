@@ -268,7 +268,7 @@ def main(plan_path, report_path):
     created = not os.path.exists(path)
     board = _new_board(plan["create"]) if created else _open(path)
     origin = _frame(board, plan, created)
-    report = {"added": [], "replaced": [], "removed": [], "placed": []}
+    report = {"added": [], "replaced": [], "removed": [], "placed": [], "parked": []}
     report["frame"] = [origin.x, origin.y]
 
     wanted = {c["ref"]: c for c in plan["components"]}
@@ -363,6 +363,9 @@ def main(plan_path, report_path):
         fp.SetOrientation(pcbnew.EDA_ANGLE(float(rot), pcbnew.DEGREES_T))
         report["placed"].append(ref)
 
+    report["parked"] = sorted(r for r in report["added"] if r not in plan["placements"])
+    _park(board, [current[r] for r in report["parked"]], origin)
+
     for name in plan.get("power_layers", []):
         board.SetLayerType(_layer(board, name), pcbnew.LT_POWER)
     if plan["shapes"]:
@@ -375,6 +378,35 @@ def main(plan_path, report_path):
 
     with open(report_path, "w") as f:
         json.dump(report, f)
+
+
+def _park(board, footprints, origin):
+    """Put new parts that have no placement below the board outline, in
+    rows, each clear of the last. They used to go to the frame's corner,
+    all on one spot, and KiCad's DRC, which caps its findings per type,
+    then had no room left to report the placed parts' own overlaps (MRBP
+    v3, 2026-10-15). Off the board they are plainly not placed yet."""
+    if not footprints:
+        return
+    edges = board.GetBoardEdgesBoundingBox()
+    if edges.GetWidth() > 0:
+        left, top, width = edges.GetLeft(), edges.GetBottom() + MM(5), edges.GetWidth()
+    else:
+        left, top, width = origin.x, origin.y + MM(5), 0
+    width = max(width, MM(50))
+    gap = MM(1)
+    x, y, row = left, top, 0
+    for fp in footprints:
+        box = fp.GetBoundingBox(False)
+        w, h = box.GetWidth(), box.GetHeight()
+        if x > left and x + w > left + width:
+            x, y, row = left, y + row + gap, 0
+        at = fp.GetPosition()
+        fp.SetPosition(
+            pcbnew.VECTOR2I(x + at.x - box.GetLeft(), y + at.y - box.GetTop())
+        )
+        x += w + gap
+        row = max(row, h)
 
 
 def pour(plan_path, report_path):

@@ -1759,6 +1759,7 @@ def _cmd_board_sync(args: argparse.Namespace) -> int:
         ("replaced", report.replaced),
         ("removed", report.removed),
         ("placed", report.placed),
+        ("parked", report.parked),
     ):
         if refs:
             print(f"{label:9} {len(refs):3}  {' '.join(refs)}")

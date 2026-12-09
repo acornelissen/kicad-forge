@@ -12,6 +12,11 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge board sync` parks new parts that have no placement** in rows
+  below the outline, and prints them. They all went to the frame's
+  corner, on one spot, and KiCad's DRC, which caps its findings per type,
+  then had no room left to report the placed parts' own overlaps.
+
 - **`kforge board stackup --epsilon-r N=ER`** sets one dielectric's
   relative permittivity, as the fab quotes it per material, where kforge
   wrote 4.5 for every dielectric. KiCad's IPC-2581 export reads it back.

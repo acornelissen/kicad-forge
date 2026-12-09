@@ -69,6 +69,8 @@ class SyncReport:
     replaced: list[str] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
     placed: list[str] = field(default_factory=list)
+    # New parts with no placement, put in rows below the outline.
+    parked: list[str] = field(default_factory=list)
 
 
 # Where to look for a Python that has pcbnew when none is named and there is

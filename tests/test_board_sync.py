@@ -2330,7 +2330,12 @@ def test_join_between_parts_on_one_spot_says_so(tmp_path):
     from kforge.board import join
 
     pcb = tmp_path / "small.kicad_pcb"
-    sync(SMALL, pcb)  # nothing placed: every part is at the origin
+    # Sync parks unplaced parts apart now, so put the two on one spot.
+    sync(
+        SMALL,
+        pcb,
+        placements={"R1": (10.0, 10.0, 0.0, "F"), "R2": (10.0, 10.0, 0.0, "F")},
+    )
     with pytest.raises(ForgeError, match="R1 and R2 are on the same spot"):
         join(pcb, "R1", "R2", mirror=True, pads=["2"])  # both on /DISCH
 
@@ -2568,3 +2573,40 @@ def test_route_net_leaves_the_outer_pours_out_of_the_routers_copy(tmp_path):
     assert "(plane GND" in texts["all"]
     assert "(plane GND" not in texts["one"]
     assert "kforge:plane:GND" in pcb.read_text()  # the board keeps it
+
+
+@pytest.mark.kicad
+def test_parts_with_no_placement_are_parked_off_the_board_apart(tmp_path):
+    """MRBP v3, 2026-10-15: after a sync with anchors only, every unplaced
+    passive sat on one spot, the frame's corner. KiCad's DRC caps its
+    findings per type (about 500 clearance, 200 courtyard), so the pile
+    hid the anchors' own overlaps. New parts with no placement are parked
+    below the outline, in rows, none on another."""
+    pcb = tmp_path / "small.kicad_pcb"
+    report = sync(
+        SMALL, pcb, outline=OUTLINE, placements={"U1": (20.0, 15.0, 0.0, "F")}
+    )
+    d = load_pcb(pcb)
+    parked = sorted(set(report.added) - {"U1"})
+    assert parked and report.parked == parked
+    boxes = []
+    for ref in parked:
+        p = d.parts[ref]
+        xs = [p.x_mm + land.x_mm for land in p.lands]
+        ys = [p.y_mm + land.y_mm for land in p.lands]
+        boxes.append((min(xs), min(ys), max(xs), max(ys)))
+    u1 = d.parts["U1"]
+    # Below the board: further down the page than anything placed on it.
+    assert all(b[1] > u1.y_mm + 5 for b in boxes)
+    # And apart: no two parked parts at one spot.
+    assert len(
+        {(round(d.parts[r].x_mm, 1), round(d.parts[r].y_mm, 1)) for r in parked}
+    ) == len(parked)
+
+
+@pytest.mark.kicad
+def test_a_part_already_on_the_board_is_not_parked(tmp_path):
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(SMALL, pcb, outline=OUTLINE, placements={"R1": (10.0, 25.0, 0.0, "F")})
+    again = sync(SMALL, pcb, outline=OUTLINE)
+    assert again.parked == []
