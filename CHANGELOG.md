@@ -12,12 +12,18 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.2.5 (2026-12-09)
+
+Two checks for things a board could get wrong and still pass: where a
+datasheet's capacitors stand, and what its resistors are worth. A board
+that passed 0.2.4 can fail this release; that is the point of it.
+
 - **PCB-PLACE** (layout and fab stages): each capacitor a part's
   datasheet fact asks for must stand within 3 mm of the pin it serves,
   measured between the two pads' copper. Every request needs a capacitor
   of its own in reach. `[board] cap_distance_mm` in `kforge.toml` sets
   another reach; a finding's key ends in the distance in whole mm
-  (`U4:8:cap@4mm`). A board that passed 0.2.4 can fail this.
+  (`U4:8:cap@4mm`).
 - **SCH-DATASHEET checks three more things.** A `pull` can give the
   resistor's range (`min_ohm`, `max_ohm`); `series` asks for one resistor
   of a given value as the only thing on a pin; `unconnected = true` is
@@ -32,6 +38,20 @@ sync` and then the gates.
 - **The skill is a short core with a reference for each stage**, and
   covers the eight commands it never mentioned. A test checks every
   `kforge` command the docs show against the real parser.
+- The LTR-308ALS-01 fact cites the datasheet's current revision (C,
+  2024), and says why its NC pin has no rule.
+- `CHANGELOG.md` holds every release's notes; a change adds its line
+  under Unreleased.
+
+```sh
+uv tool install --upgrade "kicad-forge[skidl]"
+```
+
+After upgrading in a board repo, run `kforge harness sync`, then the sch
+and layout gates. For each PCB-PLACE finding, move the capacitor to its
+pin or accept it with the reason it cannot be nearer. A repo's own part
+fact keeps working unchanged; add `min_ohm`, `max_ohm`, `series` or
+`unconnected` to it where its datasheet states them.
 
 ## 0.2.4 (2026-12-08)
 
