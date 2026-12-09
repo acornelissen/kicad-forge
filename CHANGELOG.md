@@ -12,6 +12,11 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.2.7 (2026-12-09)
+
+PCB-PLACE checks exposed pads and pour islands, the `forge` command is
+gone, and SKiDL 3 is supported.
+
 - **PCB-PLACE checks two more things**, from the board alone, so it now
   also runs on a board with no schematic. An exposed pad on a poured net
   must have at least one via in it (`U4:41:no-via`). A pour island of
@@ -19,7 +24,6 @@ sync` and then the gates.
   net (`island:GND:F.Cu@32,32`). Expect findings on boards that passed:
   small ground pads under DFN and SON parts, and scraps of pour that
   nothing stitched.
-
 - **The `forge` command is gone**, with the names that went with it:
   `forge.toml`, `forge.facts/`, `forge.overrides.toml`, `FORGE_*`
   variables, the `forge:*` task aliases, the `forge-ref` workflow input
@@ -29,10 +33,23 @@ sync` and then the gates.
   blocks in CLAUDE.md and mise.toml) are still read. If Freerouting was
   cached under the old name, move it:
   `mv ~/.cache/forge ~/.cache/kforge`.
-
 - **SKiDL 3.0 is supported** beside 2.3: the `skidl` extra now takes
   either. A real board's netlist and drawn schematic came out the same
   under both.
+
+```sh
+uv tool install --upgrade "kicad-forge[skidl]"
+```
+
+After upgrading in a board repo, run `kforge harness sync`, then the
+layout gate:
+
+- **PCB-PLACE** may now find exposed pads with no via and pour islands
+  with none. Add the vias (`kforge board stitch` for the islands), or
+  accept each with the reason it stands.
+- **If anything still calls `forge`**, change it to `kforge`. If
+  Freerouting is cached in `~/.cache/forge`, move the folder to
+  `~/.cache/kforge`, and change any path that names it.
 
 ## 0.2.6 (2026-12-09)
 
