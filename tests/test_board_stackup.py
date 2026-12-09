@@ -306,3 +306,68 @@ def test_kicad_reads_back_what_forge_wrote(tmp_path):
          copper_layers=2, thickness_mm=1.6)  # fmt: skip
     report = set_stackup(pcb, finish="ENIG", copper_oz=1.0)
     assert report.finish == "ENIG" and report.thickness_mm == pytest.approx(1.6)
+
+
+# --- Er per dielectric
+
+
+def test_each_dielectric_takes_its_own_er():
+    """MRBP v3: JLC04161H-7628 quotes 4.4 for its prepreg and 4.6 for its
+    core; kforge wrote 4.5 for both, which moves a USB pair's impedance."""
+    from kforge.board.stackup import stackup_text
+
+    out = stackup_text(
+        _four_layer(), finish=None, copper_oz=None, dielectric_er={1: 4.6, 2: 4.4}
+    )
+    layers = out.split('(layer "')
+    er = {
+        name.split('"')[0]: name.split("(epsilon_r ")[1].split(")")[0]
+        for name in layers
+        if name.startswith("dielectric")
+    }
+    assert er == {"dielectric 1": "4.6", "dielectric 2": "4.4", "dielectric 3": "4.5"}
+    # Er alone changes no thickness.
+    assert out.split("(setup")[0] == _four_layer().split("(setup")[0]
+
+
+def test_an_er_is_added_where_the_stackup_has_none():
+    from kforge.board.stackup import stackup_text
+
+    bare = _four_layer().replace("\t\t\t\t(epsilon_r 4.5)\n", "", 1)
+    out = stackup_text(bare, finish=None, copper_oz=None, dielectric_er={1: 4.6})
+    d1 = out.split('(layer "dielectric 1"')[1].split('(layer "')[0]
+    assert "\t\t\t\t(thickness 0.213333)\n\t\t\t\t(epsilon_r 4.6)\n" in d1
+
+
+def test_a_new_two_layer_stackup_takes_an_er():
+    from kforge.board.stackup import stackup_text
+
+    out = stackup_text(BARE, finish="ENIG", copper_oz=1.0, dielectric_er={1: 4.3})
+    assert "(epsilon_r 4.3)" in out and "(epsilon_r 4.5)" not in out
+
+
+@pytest.mark.parametrize(
+    "er, message",
+    [({4: 4.4}, "dielectric 4"), ({2: 0.9}, "vacuum"), ({2: 4.4}, "sublayer")],
+)
+def test_an_er_kforge_cannot_set_is_refused(er, message):
+    from kforge.board.stackup import stackup_text
+
+    with pytest.raises(ForgeError, match=message):
+        stackup_text(
+            _four_layer(SUBLAYER), finish=None, copper_oz=None, dielectric_er=er
+        )
+
+
+@pytest.mark.kicad
+def test_kicad_reads_back_each_er(tmp_path):
+    from kforge.board import sync
+    from kforge.board.stackup import set_stackup
+
+    pcb = tmp_path / "four.kicad_pcb"
+    sync(FIX / "render" / "small.net", pcb, outline=FIX / "board" / "outline.dxf",
+         copper_layers=4, thickness_mm=0.8)  # fmt: skip
+    text = pcb.read_text()
+    pcb.write_text(text.replace("\t(setup\n", "\t(setup\n" + _four_layer_stackup(), 1))
+    set_stackup(pcb, dielectric_er={1: 4.6, 2: 4.4, 3: 4.6})
+    assert pcb.read_text().count("(epsilon_r 4.6)") == 2

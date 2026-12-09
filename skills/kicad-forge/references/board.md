@@ -43,6 +43,14 @@ are named `kforge:...` and replaced on each sync. `--power-layer In1.Cu` types
 a plane layer as power, which the Specctra export marks `(type power)`: without
 it Freerouting routes signals across the planes and cuts them into islands.
 
+`kforge board stackup --pcb board.kicad_pcb` sets what pcbnew's API cannot:
+`--finish`, `--copper-oz`, `--inner-copper-oz`, `--dielectric N=MM` and
+`--epsilon-r N=ER`. Take each dielectric's Er from the fab's stackup, not
+the 4.5 kforge writes by default: JLC04161H-7628 is 4.4 for its prepreg
+and 4.6 for its core, which matters for a controlled-impedance pair. Each
+value is read back through kicad-cli, and the file is put back if KiCad
+reads anything else.
+
 `kforge board rules --pcb board.kicad_pcb [--fab HOUSE] [--dry-run]` raises
 every design rule in the board's `.kicad_pro` that is under the fab
 house's floor up to it, for the board's own layer count and copper

@@ -12,6 +12,10 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge board stackup --epsilon-r N=ER`** sets one dielectric's
+  relative permittivity, as the fab quotes it per material, where kforge
+  wrote 4.5 for every dielectric. KiCad's IPC-2581 export reads it back.
+
 - **`kforge board route --net NET` routes only the nets named** (repeatable),
   holding every other track and via where it is and keeping only those
   nets' copper from the router. A finished board's last few unrouted nets

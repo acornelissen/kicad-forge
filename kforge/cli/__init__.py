@@ -1637,6 +1637,14 @@ def _add_board_subcommand(subparsers) -> None:
         help='thickness of the stackup\'s "dielectric N", repeatable; an existing'
         " stackup only",
     )
+    bstack.add_argument(
+        "--epsilon-r",
+        action="append",
+        default=[],
+        metavar="N=ER",
+        help='relative permittivity of "dielectric N" as the fab quotes it,'
+        " e.g. 1=4.4; repeatable",
+    )
     bstack.set_defaults(func=_cmd_board_stackup, _parser=bstack)
 
 
@@ -1948,23 +1956,31 @@ def _cmd_board_rules(args: argparse.Namespace) -> int:
 def _cmd_board_stackup(args: argparse.Namespace) -> int:
     from kforge.board.stackup import set_stackup
 
-    dielectric_mm = {}
-    for spec in args.dielectric:
-        n, sep, mm = spec.partition("=")
-        try:
-            dielectric_mm[int(n)] = float(mm)
-        except ValueError:
-            sep = ""
-        if not sep:
-            args._parser.error(f"--dielectric takes N=MM, e.g. 2=0.475, not {spec!r}")
+    def pairs(flag: str, specs: list[str], example: str) -> dict[int, float]:
+        out = {}
+        for spec in specs:
+            n, sep, value = spec.partition("=")
+            try:
+                out[int(n)] = float(value)
+            except ValueError:
+                sep = ""
+            if not sep:
+                args._parser.error(
+                    f"{flag} takes N=VALUE, e.g. {example}, not {spec!r}"
+                )
+        return out
+
+    dielectric_mm = pairs("--dielectric", args.dielectric, "2=0.475")
+    dielectric_er = pairs("--epsilon-r", args.epsilon_r, "1=4.4")
     if (
         args.finish is None
         and args.copper_oz is None
         and args.inner_copper_oz is None
         and not dielectric_mm
+        and not dielectric_er
     ):
         args._parser.error(
-            "give --finish, --copper-oz, --inner-copper-oz or --dielectric"
+            "give --finish, --copper-oz, --inner-copper-oz, --dielectric or --epsilon-r"
         )
     r = set_stackup(
         Path(args.pcb),
@@ -1972,6 +1988,7 @@ def _cmd_board_stackup(args: argparse.Namespace) -> int:
         copper_oz=args.copper_oz,
         inner_copper_oz=args.inner_copper_oz,
         dielectric_mm=dielectric_mm,
+        dielectric_er=dielectric_er,
     )
     copper = ", ".join(f"{k} {v:g} mm" for k, v in r.copper_mm.items())
     made = "created a stackup" if r.created else "updated the stackup"
@@ -1979,6 +1996,8 @@ def _cmd_board_stackup(args: argparse.Namespace) -> int:
         f"{made} -> {args.pcb}: finish {r.finish}, {copper}, board "
         f"{r.thickness_mm:g} mm (read back by kicad-cli)"
     )
+    for n, er in sorted(dielectric_er.items()):
+        print(f"  dielectric {n}: Er {er:g} (read back by kicad-cli)")
     return 0
 
 

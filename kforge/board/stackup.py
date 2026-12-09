@@ -1,5 +1,5 @@
-"""Set a board's stackup: its copper finish, copper weights and dielectric
-thicknesses.
+"""Set a board's stackup: its copper finish, copper weights, and each
+dielectric's thickness and relative permittivity (Er).
 
 pcbnew's SWIG API does not wrap BOARD_STACKUP (GetStackupDescriptor
 returns an opaque object), so none of these can be set through pcbnew, and
@@ -26,6 +26,7 @@ for that reason only. It is held narrow:
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -215,6 +216,34 @@ def _edit_stackup(
     return block
 
 
+def _set_er(block: str, n: int, er: float) -> str:
+    """Set "dielectric n"'s relative permittivity. A fab quotes it per
+    material: JLCPCB's JLC04161H-7628 is 4.4 for its prepreg and 4.6 for
+    its core, where kforge wrote 4.5 for every dielectric, and that is the
+    difference between a USB pair at 90 ohms and not (MRBP v3)."""
+    name = f"dielectric {n}"
+    span = _layer_span(block, name)
+    if span is None:
+        raise ForgeError(f'the stackup has no layer "{name}"')
+    body = block[span[0] : span[1]]
+    if _has_sublayers(body):
+        raise ForgeError(
+            f"{name} has sublayers; one Er cannot say which of them it is. "
+            "Set it in Board Setup"
+        )
+    new = f"(epsilon_r {_fmt(er)})"
+    er_span = child_span(body, 0, len(body), "epsilon_r")
+    if er_span is not None:
+        body = body[: er_span[0]] + new + body[er_span[1] :]
+    else:
+        th = child_span(body, 0, len(body), "thickness")
+        if th is None:
+            raise ForgeError(f"stackup layer {name} carries no thickness")
+        indent = body[body.rindex("\n", 0, th[0]) + 1 : th[0]]
+        body = body[: th[1]] + "\n" + indent + new + body[th[1] :]
+    return block[: span[0]] + body + block[span[1] :]
+
+
 def _layer_span(block: str, name: str) -> tuple[int, int] | None:
     i = block.find(f'(layer "{name}"')
     return (i, close_span(block, i)) if i >= 0 else None
@@ -247,11 +276,33 @@ def stackup_text(
     copper_oz: float | None,
     inner_copper_oz: float | None = None,
     dielectric_mm: dict[int, float] | None = None,
+    dielectric_er: dict[int, float] | None = None,
 ) -> str:
     """The board file text with its stackup set. Pure: no file is touched."""
     given = [copper_oz, inner_copper_oz, *(dielectric_mm or {}).values()]
     if any(v is not None and v <= 0 for v in given):
         raise ForgeError("every copper weight and dielectric thickness must be above 0")
+    if any(er < 1 for er in (dielectric_er or {}).values()):
+        raise ForgeError("a dielectric's Er is 1 or more: 1 is a vacuum")
+    text = _stackup_text(text, finish, copper_oz, inner_copper_oz, dielectric_mm)
+    if not dielectric_er:
+        return text
+    whole = (0, len(text))
+    setup = child_span(text, *whole, "setup")
+    stack = child_span(text, *setup, "stackup")
+    block = text[stack[0] : stack[1]]
+    for n, er in sorted(dielectric_er.items()):
+        block = _set_er(block, n, er)
+    return text[: stack[0]] + block + text[stack[1] :]
+
+
+def _stackup_text(
+    text: str,
+    finish: str | None,
+    copper_oz: float | None,
+    inner_copper_oz: float | None,
+    dielectric_mm: dict[int, float] | None,
+) -> str:
     copper = _copper_layers(parse(text))
     cu_mm = copper_oz * _OZ_MM if copper_oz is not None else None
     inner_mm = inner_copper_oz * _OZ_MM if inner_copper_oz is not None else None
@@ -303,6 +354,26 @@ def stackup_text(
     return text
 
 
+def _check_er(pcb: Path, wanted: dict[int, float]) -> None:
+    """Prove KiCad reads each dielectric's Er as written. Its gerber job
+    file leaves Er out; its IPC-2581 export states it for each dielectric
+    (to two places), so that is what is read."""
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td) / "board.xml"
+        _run(["pcb", "export", "ipc2581", "-o", str(out), str(pcb)])
+        xml = out.read_text()
+    for n, er in sorted(wanted.items()):
+        m = re.search(
+            rf'<Spec name="DIELECTRIC_{n}_1">.*?type="DIELECTRIC_CONSTANT">\s*'
+            r'<Property value="([0-9.]+)"',
+            xml,
+            re.DOTALL,
+        )
+        if m is None or abs(float(m.group(1)) - er) > 0.005:
+            read = m.group(1) if m else "nothing"
+            raise ForgeError(f"KiCad reads dielectric {n}'s Er as {read}, not {er:g}")
+
+
 def set_stackup(
     pcb: Path,
     *,
@@ -310,6 +381,7 @@ def set_stackup(
     copper_oz: float | None = None,
     inner_copper_oz: float | None = None,
     dielectric_mm: dict[int, float] | None = None,
+    dielectric_er: dict[int, float] | None = None,
 ) -> StackupReport:
     """Write the stackup into `pcb`, then prove KiCad reads it back."""
     pcb = Path(pcb)
@@ -322,6 +394,7 @@ def set_stackup(
             copper_oz=copper_oz,
             inner_copper_oz=inner_copper_oz,
             dielectric_mm=dielectric_mm,
+            dielectric_er=dielectric_er,
         )
     )
     try:
@@ -348,6 +421,8 @@ def set_stackup(
                 f"KiCad reads the board as {specs['BoardThickness']} mm thick, "
                 f"kforge wrote {s.board_thickness_mm}"
             )
+        if dielectric_er:
+            _check_er(pcb, dielectric_er)
     except Exception:
         pcb.write_bytes(original)
         raise
