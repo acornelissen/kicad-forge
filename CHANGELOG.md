@@ -12,6 +12,12 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.2.6 (2026-12-09)
+
+A fab package that no longer matches its board is refused, a part fact
+can state five more things, and a moved Drill/Place origin no longer
+moves a board.
+
 - **Part facts can state five more things**, so SCH-DATASHEET can check
   them: a capacitance maximum (`max_uf`, counted over every capacitor on
   the net); a minimum met by capacitors added up (`together = true`); an
@@ -20,7 +26,6 @@ sync` and then the gates.
   rule for one configuration only (`when`, read from how the board is
   wired). PCB-PLACE adds up the capacitors in reach for a `together`
   rule.
-
 - **FAB-PACKAGE** (fab stage): the fab package on disk must have been
   written from the board as it is now. `kforge board fab` writes
   `kforge.package.json` beside the package, holding a SHA-256 of the
@@ -29,7 +34,6 @@ sync` and then the gates.
   `kforge next` says which. **A package written by an older kforge has
   no record and fails until it is written again**, or is accepted as
   the record of an order already placed.
-
 - **Moving a board's Drill/Place origin no longer moves the next sync.**
   `board sync` kept its drawing frame in that origin, which fab guides
   tell people to move before exporting; the next sync then redrew the
@@ -38,6 +42,27 @@ sync` and then the gates.
   variable `KFORGE_FRAME_NM`. A board synced before takes its frame from
   the origin once, on its next sync: check the origin is where kforge
   left it before that sync, and commit the `.kicad_pro`.
+- **The field notes were read against the gates as they are.** One was
+  wrong and is corrected: it recommended swapping a 27 ohm USB series
+  resistor for a Basic 22 ohm, which SCH-DATASHEET now refuses for an
+  RP2350. Others name the gate or command that has since taken them over.
+- The project has a code of conduct (the Contributor Covenant).
+
+```sh
+uv tool install --upgrade "kicad-forge[skidl]"
+```
+
+After upgrading in a board repo, run `kforge harness sync`, then:
+
+- **Fab packages.** A package already in the repo has no record and
+  fails FAB-PACKAGE. Write it again with `kforge board fab`, or, if it
+  is the record of an order already placed, accept the finding with
+  that reason.
+- **The drawing frame.** The next `kforge board sync` records the
+  board's frame in its `.kicad_pro` as `KFORGE_FRAME_NM`, taking it once
+  from the Drill/Place origin. If that origin has been moved since the
+  outline was drawn, put it back first. Commit the `.kicad_pro`.
+- **Part facts.** A repo's own facts keep working unchanged.
 
 ## 0.2.5 (2026-12-09)
 
