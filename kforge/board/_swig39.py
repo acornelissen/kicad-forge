@@ -9,6 +9,7 @@ import json
 import math
 import os
 import sys
+import zlib
 
 import pcbnew
 
@@ -409,6 +410,7 @@ def dsn(plan_path, report_path):
     board = _open(plan["pcb"])
     if plan.get("fresh"):
         _strip_loose_routing(board)
+    _drop_part_only_areas(board)
     if not pcbnew.ExportSpecctraDSN(board, plan["dsn"]):
         raise SystemExit("Specctra DSN export failed")
     with open(report_path, "w") as f:
@@ -419,6 +421,20 @@ def dsn(plan_path, report_path):
             },
             f,
         )
+
+
+def _drop_part_only_areas(board):
+    """Take out of the copy in memory each rule area that lets tracks and
+    vias through: a parts keep-out over an FPC corridor, say. KiCad's
+    export writes every rule area as a copper keep-out, so the router
+    would not run where copper is allowed (MRBP v3, 2026-10-15)."""
+    for zone in list(board.Zones()):
+        if (
+            zone.GetIsRuleArea()
+            and not zone.GetDoNotAllowTracks()
+            and not zone.GetDoNotAllowVias()
+        ):
+            board.Delete(zone)
 
 
 def _own_clearance_pins(board):
@@ -1876,8 +1892,30 @@ MODES = {
     "copper": copper,
 }
 
+
+def _seed(plan_path, mode):
+    """Make the ids KiCad gives new items follow from what the run starts
+    from: the board as it is on disk, and the step.
+
+    KiCad draws each new item's id at random, writes items in id order and
+    exports them to the router in that order, so two syncs of the same
+    netlist gave two boards that routed differently (MRBP v3, 2026-10-15).
+    Freerouting itself repeats exactly given the same input. Seeding from
+    the board's own bytes keeps the new ids clear of the ones it holds,
+    which a fixed seed would hand out again on the next run."""
+    with open(plan_path) as f:
+        pcb = json.load(f).get("pcb")
+    seed = zlib.crc32(mode.encode())
+    if pcb and os.path.exists(pcb):
+        with open(pcb, "rb") as f:
+            seed = zlib.crc32(f.read(), seed)
+    pcbnew.KIID.SeedGenerator(seed)
+
+
 if __name__ == "__main__":
-    MODES[sys.argv[3] if len(sys.argv) > 3 else "sync"](sys.argv[1], sys.argv[2])
+    _mode = sys.argv[3] if len(sys.argv) > 3 else "sync"
+    _seed(sys.argv[1], _mode)
+    MODES[_mode](sys.argv[1], sys.argv[2])
     # Everything is saved and reported. pcbnew can segfault destroying a board
     # that carries filled zones at interpreter exit, so skip the teardown.
     sys.stdout.flush()

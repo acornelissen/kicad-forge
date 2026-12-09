@@ -126,12 +126,12 @@ before routing a board.
   MRBP v3). The same DSN gives a byte-identical SES, but two runs of the
   same sync + hand route gave different routes: the DSN lists wires and
   zones in UUID order, and KiCad draws UUIDs at random (kforge's
-  parts-keepout zones also came out in a different order each sync). Seed
-  `pcbnew.KIID.SeedGenerator(n)` before adding copper, and re-create the
-  zones from a seeded generator, and the route repeats; then hand fixes
-  written against its result hold. Parts-keepout rule areas also go to
-  Freerouting as copper keep-outs; drop them for the route. Any change to
-  the hand route reshuffles the whole result, so expect to re-derive fixes.
+  parts-keepout zones also came out in a different order each sync). Every
+  kforge board step now seeds KiCad's id generator from the board file and
+  the step, so the same sync gives the same board and the same route, and
+  `board route` leaves part-only rule areas out of the router's input
+  (KiCad exported them as copper keep-outs). Any change to the hand route
+  still reshuffles the whole result, so expect to re-derive fixes.
 - **Freerouting routes plane nets and necks them** (2026-10-15, MRBP v3,
   Freerouting 2.4.1). With In1/In2 typed power and poured, it still ran GND
   and V3V3 as tracks between pads, necked to 0.11 mm at fine-pitch pads

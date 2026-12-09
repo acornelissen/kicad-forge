@@ -12,6 +12,15 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **The same board steps give the same board, and the same route.** KiCad
+  drew each new item's id at random and hands items to the router in id
+  order, so two syncs of one netlist routed differently. Every board step
+  now seeds the ids from the board file and the step.
+- **`kforge board route` lets tracks run through a parts keep-out.** KiCad's
+  export wrote a rule area that refuses only footprints (an FPC corridor)
+  as a copper keep-out. It is left out of the router's input; the board
+  keeps it.
+
 - **`kforge board route` keeps tracks as far from a netted pad as it
   asks.** KiCad's export drops a pad's own clearance. A pad on no net was
   already passed to Freerouting as a keep-out; a pad on a net now gets a

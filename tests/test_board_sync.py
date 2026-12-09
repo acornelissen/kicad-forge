@@ -455,6 +455,60 @@ def test_parts_keepouts_block_footprints_loop_by_loop(tmp_path):
 
 
 @pytest.mark.kicad
+def test_a_parts_keepout_does_not_reach_the_router(tmp_path):
+    """KiCad's export writes a rule area that refuses only footprints as a
+    copper keep-out, so the router would not run under an FPC corridor
+    that allows tracks (MRBP v3, 2026-10-15). It is left out of the
+    router's input; a keep-out that refuses copper still goes."""
+    from kforge.board import _run
+
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(
+        SMALL, pcb, outline=FIX / "board" / "parts_keepout.dxf",
+        layer_map={"OUTLINE": "Edge.Cuts"}, parts_keepouts=["KEEPOUT_PARTS"],
+        keepouts=["KEEPOUT_PARTS"],
+    )  # fmt: skip
+    dsn = tmp_path / "b.dsn"
+    _run({"pcb": str(pcb), "dsn": str(dsn), "fresh": False}, "dsn")
+    keepouts = [ln for ln in dsn.read_text().splitlines() if "(keepout" in ln]
+    # Only the copper keep-out, the layer's extent on each copper layer;
+    # the parts keep-out's two loops on two layers made it 6.
+    assert len(keepouts) == 2
+    assert "kforge:parts-keepout" in pcb.read_text()  # the board keeps it
+
+
+@pytest.mark.kicad
+def test_the_same_sync_gives_the_same_board(tmp_path):
+    """KiCad gives each new item a random id, writes items in id order and
+    hands them to the router in that order: two syncs of one netlist routed
+    differently (MRBP v3, 2026-10-15). Freerouting repeats exactly on the
+    same input, so the board must too."""
+    placements = {"J1": (5.0, 15.0, 90.0, "F"), "U1": (20.0, 15.0, 0.0, "F")}
+    boards = []
+    for name in ("a", "b"):
+        pcb = tmp_path / f"{name}.kicad_pcb"
+        sync(SMALL, pcb, outline=OUTLINE, placements=placements, zones={"GND": "B.Cu"})
+        boards.append(pcb.read_text())
+    assert boards[0] == boards[1]
+
+
+@pytest.mark.kicad
+def test_a_second_sync_gives_no_id_twice(tmp_path):
+    """The ids follow from the board as it is on disk, so a sync onto a
+    board the same sync made does not hand out its ids again."""
+    import re
+
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(SMALL, pcb, outline=OUTLINE, zones={"GND": "B.Cu"})
+    sync(
+        SMALL, pcb, outline=OUTLINE, placements={"R3": (25.0, 22.0, 90.0, "F")},
+        zones={"GND": "B.Cu"},
+    )  # fmt: skip
+    ids = re.findall(r'\(uuid "([^"]+)"\)', pcb.read_text())
+    assert ids and len(ids) == len(set(ids))
+
+
+@pytest.mark.kicad
 def test_parts_keepout_refuses_a_layer_with_an_open_loop(tmp_path):
     """A loop that does not close has no inside to keep parts out of."""
     dxf = tmp_path / "open.dxf"
