@@ -40,8 +40,6 @@ Changelog = "https://github.com/acornelissen/kicad-forge/releases"
 
 [project.scripts]
 kforge = "kforge.cli:main"
-# Deprecated alias for board repos that still call `forge`.
-forge = "kforge.cli:forge_alias"
 
 [project.optional-dependencies]
 # Writing the circuit as code. kforge reads the netlist SKiDL writes and

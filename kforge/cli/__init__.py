@@ -2307,16 +2307,5 @@ def _unusable(e: OSError) -> str | None:
     return None
 
 
-def forge_alias() -> int:
-    """The old `forge` command. Board repos still call it until they re-sync
-    their harness, so it keeps working, with a warning on stderr."""
-    print(
-        "warning: 'forge' is now 'kforge'; the 'forge' command will be removed"
-        " in a later release",
-        file=sys.stderr,
-    )
-    return main()
-
-
 if __name__ == "__main__":
     raise SystemExit(main())

@@ -18,20 +18,8 @@ def test_version_names_kforge(capsys):
     assert capsys.readouterr().out.startswith("kforge ")
 
 
-def test_forge_alias_warns_and_forwards(capsys, monkeypatch):
-    from kforge.cli import forge_alias
-
-    monkeypatch.setattr(sys, "argv", ["forge", "--version"])
-    assert forge_alias() == 0
-    captured = capsys.readouterr()
-    assert captured.out.startswith("kforge ")
-    assert "'forge' is now 'kforge'" in captured.err
-
-
-@pytest.mark.parametrize("script", ["kforge", "forge"])
-def test_installed_entry_points_run(script):
-    # Both console scripts are installed beside the interpreter by uv sync;
-    # board repos still call `forge` until they re-sync their harness.
+def test_the_installed_entry_point_runs():
+    script = "kforge"
     bin_dir = Path(sys.executable).parent
     out = subprocess.run(
         [str(bin_dir / script), "--version"],

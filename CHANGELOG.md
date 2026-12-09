@@ -12,6 +12,16 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **The `forge` command is gone**, with the names that went with it:
+  `forge.toml`, `forge.facts/`, `forge.overrides.toml`, `FORGE_*`
+  variables, the `forge:*` task aliases, the `forge-ref` workflow input
+  and the `~/.cache/forge` folder. A repo that still has a file under an
+  old name is told the `git mv` that renames it. Markers inside files
+  kforge once wrote (zones named `forge:`, sheets drawn by `forge`, old
+  blocks in CLAUDE.md and mise.toml) are still read. If Freerouting was
+  cached under the old name, move it:
+  `mv ~/.cache/forge ~/.cache/kforge`.
+
 - **SKiDL 3.0 is supported** beside 2.3: the `skidl` extra now takes
   either. A real board's netlist and drawn schematic came out the same
   under both.

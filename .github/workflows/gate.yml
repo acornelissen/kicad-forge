@@ -53,11 +53,6 @@ on:
         required: false
         type: string
         default: ""
-      forge-ref:
-        description: "Old name for kforge-ref; still read, to be removed"
-        required: false
-        type: string
-        default: ""
 
 # The token this job gets can read the repo and nothing else.
 permissions:
@@ -92,7 +87,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: acornelissen/kicad-forge
-          ref: ${{ inputs.kforge-ref || inputs.forge-ref || 'main' }}
+          ref: ${{ inputs.kforge-ref || 'main' }}
           path: kicad-forge-src
           persist-credentials: false
 

@@ -140,8 +140,6 @@ def _task(name: str, desc: str, run) -> list[str]:
     return [
         f"[tasks.{quoted(name)}]",
         f"description = {quoted(desc)}",
-        # The task's name while the command was `forge`; goes when it does.
-        f"alias = {quoted(name.removeprefix('k'))}",
         f"run = {value}",
         "",
     ]

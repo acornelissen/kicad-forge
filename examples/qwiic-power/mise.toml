@@ -61,26 +61,21 @@ run = [
 # kforge:begin v0.2.6
 [tasks."kforge:gate-sch"]
 description = "Run kforge's schematic-stage gates"
-alias = "forge:gate-sch"
 run = "kforge gate --stage sch"
 
 [tasks."kforge:gate-layout"]
 description = "Run kforge's layout-stage gates"
-alias = "forge:gate-layout"
 run = "kforge gate --stage layout"
 
 [tasks."kforge:gate-fab"]
 description = "Run kforge's fab-stage gates"
-alias = "forge:gate-fab"
 run = "kforge gate --stage fab"
 
 [tasks."kforge:doctor"]
 description = "Check this repo is ready for kforge"
-alias = "forge:doctor"
 run = "kforge doctor"
 
 [tasks."kforge:harness-sync"]
 description = "Refresh the generated CLAUDE.md block and mise tasks"
-alias = "forge:harness-sync"
 run = "kforge harness sync"
 # kforge:end

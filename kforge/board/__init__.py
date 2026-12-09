@@ -527,10 +527,7 @@ def freerouting_jar() -> Path:
     if named:
         return Path(named)
     jar = f"freerouting-{FREEROUTING_VERSION}.jar"
-    new = Path.home() / ".cache" / "kforge" / jar
-    # Where it was cached while the command was still `forge`.
-    old = Path.home() / ".cache" / "forge" / jar
-    return old if old.exists() and not new.exists() else new
+    return Path.home() / ".cache" / "kforge" / jar
 
 
 # Freerouting 2.4.1 is compiled for Java 25 (class file 69).

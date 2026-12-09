@@ -329,9 +329,9 @@ routing, gates and fab output are proven in hardware. The front of the
 pipeline (brief, part selection, writing SKiDL) and placement of main
 parts still lean on the agent and you; see [ROADMAP.md](ROADMAP.md).
 
-Names from before the command was called `kforge` still work, with a
-notice: the `forge` command, `forge.toml`, `forge.facts/`,
-`forge.overrides.toml` and `FORGE_*` variables.
+The command was called `forge` until 0.1. That name is gone: a repo
+that still has `forge.toml`, `forge.facts/` or `forge.overrides.toml` is
+told the `git mv` that renames it.
 
 ## License
 

@@ -11,7 +11,6 @@ variables are called, and what they were called before.
 from __future__ import annotations
 
 import os
-import sys
 import tomllib
 from pathlib import Path
 
@@ -21,8 +20,9 @@ CONFIG = "kforge.toml"
 OVERRIDES = "kforge.overrides.toml"
 FACTS_DIR = "kforge.facts"
 
-# What each was called while the command was still `forge`. They are still
-# read, with a notice, until the `forge` command itself is removed.
+# What each was called while the command was still `forge`. They are no
+# longer read. A repo that still has one is refused by name: passing over a
+# file of overrides or facts in silence would cost a board.
 OLD_NAMES = {
     CONFIG: "forge.toml",
     OVERRIDES: "forge.overrides.toml",
@@ -34,47 +34,28 @@ OLD_NAMES = {
 # workflow checks kicad-forge out. A search of the tree skips them.
 COPIES = (".claude/worktrees", "kicad-forge-src")
 
-_noticed: set[str] = set()
-
-
-def _notice(message: str) -> None:
-    """One line on stderr, once per run however many gates ask."""
-    if message not in _noticed:
-        _noticed.add(message)
-        print(f"note: {message}", file=sys.stderr)
-
 
 def repo_path(repo: Path, name: str) -> Path:
-    """<repo>/<name>, or the old spelling when only that exists.
-
-    Both present is refused: picking one would quietly drop the overrides
-    or facts in the other, and a dropped rotation fact costs a board.
-    """
+    """<repo>/<name>. A repo that still holds the file under its old name
+    is refused, with the command that renames it."""
     new = Path(repo) / name
     old_name = OLD_NAMES.get(name)
-    if old_name is None:
-        return new
-    old = Path(repo) / old_name
-    if not old.exists():
-        return new
-    if new.exists():
+    if old_name is not None and (Path(repo) / old_name).exists():
+        if new.exists():
+            raise ForgeError(
+                f"{repo} has both {name} and {old_name}; move what {old_name} "
+                f"holds into {name} and delete it"
+            )
         raise ForgeError(
-            f"{repo} has both {name} and {old_name}; move what {old_name} "
-            f"holds into {name} and delete it"
+            f"{repo} has {old_name}, the name from before the command was "
+            f"kforge, and it is no longer read. Run: git mv {old_name} {name}"
         )
-    _notice(f"{old_name} is now {name}; run: git mv {old_name} {name}")
-    return old
+    return new
 
 
 def env(name: str) -> str | None:
-    """KFORGE_<name>, or FORGE_<name> (the old spelling) with a notice."""
-    value = os.environ.get(f"KFORGE_{name}")
-    if value:
-        return value
-    value = os.environ.get(f"FORGE_{name}")
-    if value:
-        _notice(f"FORGE_{name} is now KFORGE_{name}")
-    return value or None
+    """The value of KFORGE_<name>, or None when it is unset or empty."""
+    return os.environ.get(f"KFORGE_{name}") or None
 
 
 def read_toml(path: Path) -> dict:
