@@ -880,6 +880,90 @@ def test_dsn_keeps_the_router_clear_of_such_pads():
     assert _keep_clear(dsn, []) == dsn
 
 
+def test_dsn_gives_a_netted_pad_its_own_clearance():
+    """A pad on a net cannot be kept clear of, the router has to reach it.
+    Freerouting takes a clearance class per pin instead: one class for
+    each clearance asked for, defined as a net class with no nets."""
+    from kforge.board import _pin_clearances
+
+    dsn = (
+        "(pcb x\n  (placement\n    (component R_0603\n"
+        "      (place R1 28800 -26640 front 90 (PN 5.1k))\n"
+        '      (place "R 2" 1 2 back 0 (PN "a (b)"))\n'
+        "    )\n  )\n  (network\n    (net GND)\n"
+        "    (class kicad_default GND\n      (rule (clearance 200))\n    )\n  )\n)\n"
+    )
+    pins = [
+        {"ref": "R1", "pin": "2", "clearance_um": 600},
+        {"ref": "R 2", "pin": "A 1", "clearance_um": 600},
+        {"ref": "R1", "pin": "1", "clearance_um": 800},
+    ]
+    out = _pin_clearances(dsn, pins)
+    assert (
+        "(place R1 28800 -26640 front 90 (PN 5.1k) "
+        "(pin 2 (clearance_class kforge600)) (pin 1 (clearance_class kforge800)))"
+    ) in out
+    assert (
+        '(place "R 2" 1 2 back 0 (PN "a (b)") (pin "A 1" (clearance_class kforge600)))'
+        in out
+    )
+    assert out.count("(class kforge600 (rule (clearance 600)))") == 1
+    assert out.count("(class kforge800 (rule (clearance 800)))") == 1
+    assert out.index("(class kforge600") < out.index("(class kicad_default")
+    assert _pin_clearances(dsn, []) == dsn
+
+
+def test_dsn_refuses_a_pin_it_cannot_place():
+    from kforge import ForgeError
+    from kforge.board import _pin_clearances
+
+    with pytest.raises(ForgeError, match="R9"):
+        _pin_clearances(
+            "(pcb x\n  (placement\n  )\n  (network\n    (class a\n    )\n  )\n)\n",
+            [{"ref": "R9", "pin": "1", "clearance_um": 600}],
+        )
+
+
+@pytest.mark.kicad
+@pytest.mark.skipif(
+    not FREEROUTING.exists() or _java_major() < 25,
+    reason="needs Freerouting 2.4 cached and Java 25 (KFORGE_JAVA)",
+)
+def test_the_router_keeps_its_distance_from_a_netted_pad_that_asks_for_more(tmp_path):
+    """The example board with 0.6 mm asked for round R1's ground pad: the
+    router ran a VBUS track 0.235 mm from it, because KiCad's export drops
+    a pad's own clearance."""
+    import shutil
+
+    from kforge.board import route
+    from kforge.kicad import drc_json
+
+    ex = Path(__file__).parent.parent / "examples" / "qwiic-power"
+    for suffix in (".kicad_pcb", ".kicad_pro"):
+        shutil.copy(ex / f"qwiic-power{suffix}", tmp_path / f"b{suffix}")
+    pcb = tmp_path / "b.kicad_pcb"
+    text = pcb.read_text()
+    at = text.index('(property "Reference" "R1"')
+    pad = text.index('(pad "2"', at)
+    net = text.index('(net "GND")', pad) + len('(net "GND")')
+    pcb.write_text(text[:net] + "\n\t\t\t(clearance 0.6)" + text[net:])
+
+    plan = {"pcb": str(pcb), "dsn": str(tmp_path / "b.dsn"), "fresh": True}
+    from kforge.board import _run
+
+    assert _run(plan, "dsn")["own_clearance"] == [
+        {"ref": "R1", "pin": "2", "clearance_um": 600}
+    ]
+    route(pcb, jar=FREEROUTING, passes=20, fresh=True)
+    near = [
+        v["description"]
+        for v in drc_json(pcb)["violations"]
+        if v["type"] == "clearance"
+        and any("of R1" in i["description"] for i in v["items"])
+    ]
+    assert near == []
+
+
 @pytest.mark.kicad
 @pytest.mark.skipif(
     not FREEROUTING.exists() or _java_major() < 25,

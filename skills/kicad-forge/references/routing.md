@@ -33,6 +33,12 @@ dangling, locked fanout vias included (KiCad's own cleanup skips locked ones).
 `kforge board route` also tells Freerouting `(control (via_at_smd off))`, which
 KiCad's export leaves unset, so it no longer drops vias inside SMD pads.
 
+KiCad's export also drops a pad's own clearance (Pad Properties, Clearance
+Overrides). `board route` passes it on: a pad on no net (a fiducial) becomes
+a keep-out of the pad grown by its clearance, and a pad on a net gets a
+clearance class of its own, so tracks keep that far from it. A pad whose
+number its part repeats is not passed on; PCB-DRC still checks it.
+
 `kforge board fanout --pcb board.kicad_pcb --ref U2 [--net VBUS] [--no-via]`
 does before routing what a person does for a tight part: a thin locked stub
 off each pad along its escape direction, ending in a via of its net class's

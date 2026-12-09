@@ -12,6 +12,12 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge board route` keeps tracks as far from a netted pad as it
+  asks.** KiCad's export drops a pad's own clearance. A pad on no net was
+  already passed to Freerouting as a keep-out; a pad on a net now gets a
+  clearance class of its own. On the example board, with 0.6 mm asked
+  round a ground pad, the router had run a VBUS track 0.235 mm from it.
+
 - **`kforge facts verify-rotation` checks a two-pad part's polarity dots.**
   It matched pads by number alone, so where two libraries number the
   marked end differently it gave a clean fit at the wrong angle: MRBP v3's

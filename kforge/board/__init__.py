@@ -602,6 +602,57 @@ def _keep_clear(dsn: str, pads: list[dict]) -> str:
     return head[:-1].rstrip() + "\n" + lines + "  )" + dsn[end:]
 
 
+def _dsn_name(name: str) -> str:
+    """A name as the router's input writes it: bare when it is plain,
+    quoted otherwise."""
+    if re.fullmatch(r"[A-Za-z0-9_.+-]+", name):
+        return name
+    return '"' + name.replace('"', "") + '"'
+
+
+def _pin_clearances(dsn: str, pins: list[dict]) -> str:
+    """Give each pin that asks for a clearance of its own (see
+    _swig39._own_clearance_pins) a clearance class in the router's input.
+
+    Freerouting reads `(pin N (clearance_class C))` on a part's placement,
+    and makes a clearance class of every net class with a clearance rule,
+    held that far from everything. So each clearance asked for becomes a
+    net class with no nets, and each pin is put in its class. On the
+    example board this took a VBUS track from 0.235 mm off a ground pad
+    asking for 0.6 mm to clear of it."""
+    if not pins:
+        return dsn
+    lines = dsn.split("\n")
+    by_ref: dict[str, list[str]] = {}
+    for p in pins:
+        by_ref.setdefault(p["ref"], []).append(
+            f"(pin {_dsn_name(p['pin'])} (clearance_class kforge{p['clearance_um']}))"
+        )
+    for ref, extra in by_ref.items():
+        head = f"(place {_dsn_name(ref)} "
+        at = next(
+            (i for i, ln in enumerate(lines) if ln.lstrip().startswith(head)), None
+        )
+        if at is None or not lines[at].rstrip().endswith(")"):
+            raise ForgeError(
+                f"the router's input has no placement for {ref}, so its pad "
+                "clearance cannot be passed on"
+            )
+        line = lines[at].rstrip()
+        lines[at] = line[:-1] + " " + " ".join(extra) + ")"
+    classes = sorted({p["clearance_um"] for p in pins})
+    at = next(
+        (i for i, ln in enumerate(lines) if ln.lstrip().startswith("(class ")), None
+    )
+    if at is None:
+        raise ForgeError("the router's input has no net class to add to")
+    indent = lines[at][: len(lines[at]) - len(lines[at].lstrip())]
+    lines[at:at] = [
+        f"{indent}(class kforge{um} (rule (clearance {um})))" for um in classes
+    ]
+    return "\n".join(lines)
+
+
 def _require(pcb: Path, nets=(), refs=()) -> None:
     """Refuse a net or a part the board does not have, before anything runs.
 
@@ -649,7 +700,10 @@ def route(
         plan = {"pcb": str(pcb), "dsn": str(dsn), "ses": str(ses), "fresh": fresh}
         exported = _run(plan, "dsn")
         dsn.write_text(
-            _keep_clear(_no_vias_in_pads(dsn.read_text()), exported["keep_clear"])
+            _pin_clearances(
+                _keep_clear(_no_vias_in_pads(dsn.read_text()), exported["keep_clear"]),
+                exported.get("own_clearance", []),
+            )
         )
         try:
             r = subprocess.run(

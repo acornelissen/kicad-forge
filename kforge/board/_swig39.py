@@ -412,7 +412,38 @@ def dsn(plan_path, report_path):
     if not pcbnew.ExportSpecctraDSN(board, plan["dsn"]):
         raise SystemExit("Specctra DSN export failed")
     with open(report_path, "w") as f:
-        json.dump({"keep_clear": _keep_clear_pads(board)}, f)
+        json.dump(
+            {
+                "keep_clear": _keep_clear_pads(board),
+                "own_clearance": _own_clearance_pins(board),
+            },
+            f,
+        )
+
+
+def _own_clearance_pins(board):
+    """Pads on a net with a clearance of their own, by part and pad number,
+    in micrometres. KiCad's Specctra export drops it, and the router cannot
+    be kept off a pad it must reach; it takes a clearance class per pin
+    instead. A pad whose number its part repeats is left out: the export
+    names those pins apart, and which one is which is not known here."""
+    out = []
+    for fp in sorted(board.GetFootprints(), key=lambda f: f.GetReference()):
+        numbers = [pad.GetNumber() for pad in fp.Pads()]
+        for pad in fp.Pads():
+            own = pad.GetLocalClearance()
+            if not own or pad.GetNetCode() <= 0:
+                continue
+            if numbers.count(pad.GetNumber()) > 1:
+                continue
+            out.append(
+                {
+                    "ref": fp.GetReference(),
+                    "pin": pad.GetNumber(),
+                    "clearance_um": round(own / 1000.0),
+                }
+            )
+    return out
 
 
 def _keep_clear_pads(board):
