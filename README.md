@@ -214,8 +214,8 @@ time:
 
 | Board | Fab house | Notes |
 | --- | --- | --- |
-| Diptynch Rev A main and half-b | NextPCB | Assembled |
-| Diptynch Rev A hinge flex | JLCPCB | Single-layer flex with stiffeners |
+| dyad.ink Rev A main and half-b | NextPCB | Assembled |
+| dyad.ink Rev A hinge flex | JLCPCB | Single-layer flex with stiffeners |
 | MRBP v3 | JLCPCB | 4-layer PCBA with per-part rotation facts |
 
 ## Install

@@ -17,7 +17,7 @@ own angle) gets NA rather than findings for facts it will never use.
 A fact holds only on the footprint it was measured on, angle and origin
 both: C189624 measures 270 on KiCad's stock LGA-12 and 0 on a footprint
 made from EasyEDA's drawing. A part moved to another footprint fails here,
-as kforge board fab refuses it (Diptynch's Q1, 2026-10-03, passed this gate
+as kforge board fab refuses it (dyad.ink's Q1, 2026-10-03, passed this gate
 and was then refused). So does a polarised part whose fact has no origin at
 all: board fab will not guess where EasyEDA's origin sits. The gate and the
 package ask kforge.facts.resolve_placement the same question, so they

@@ -55,7 +55,7 @@ running KiCad in CI.
   that has not moved; PCB-ZONEFILL sets those aside, and a re-pour on the
   current KiCad takes them to zero.
 - **KiCad compares a board only with a schematic of its own name** (KiCad
-  10.0.8, 2026-12-07, Diptynch's hinge flex: one schematic, five boards of
+  10.0.8, 2026-12-07, dyad.ink's hinge flex: one schematic, five boards of
   different lengths). `kicad-cli pcb drc --schematic-parity` looks for
   `<board>.kicad_sch` beside the board. When it is not there it prints
   "Failed to fetch schematic netlist for parity tests", exits 0 and writes
@@ -90,7 +90,7 @@ commands already do what they say.
   `.kicad_pcb` at all (hook-enforced).
 - `pcbnew`'s `SetField()` creates **visible** text on F.SilkS. One board
   shipped 84 LCSC numbers printed across its pads this way, and kforge's own
-  `board sync` put 466 (LCSC, MPN, SKiDL line and tag) on Diptynch's main
+  `board sync` put 466 (LCSC, MPN, SKiDL line and tag) on dyad.ink's main
   board. Hide each field after setting it; sync now does. KiCad's DRC names
   no item for these (`silk_overlap` with an empty item list), so hiding the
   Reference fields looks like it changes nothing: list every field with

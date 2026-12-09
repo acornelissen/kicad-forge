@@ -5,7 +5,7 @@ This file drifts; the tracker doesn't.
 
 ## Where things stand
 
-**Shipped and proven in hardware.** Diptynch Rev A (NextPCB, plus a
+**Shipped and proven in hardware.** dyad.ink Rev A (NextPCB, plus a
 JLCPCB flex) and MRBP v3 (JLCPCB PCBA) were built from kforge's fab
 packages with no DFM queries, no rotation corrections and no hand
 rework, and worked first time. ICARUS Rev A (PCBWay,

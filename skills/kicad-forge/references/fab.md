@@ -20,7 +20,7 @@ also as bom.xlsx and cpl.xlsx; a part with no Manufacturer field takes its
 maker from LCSC when LCSC's part number for its code is its MPN, and any
 still unknown is printed. Its CPL is as NextPCB's own KiCad plugin writes
 it: KiCad's angle on top, 180 minus it on the bottom; NextPCB calls the rotation reference only and checks
-it; Diptynch Rev A's NextPCB assembly confirmed it, with no part placed
+it; dyad.ink Rev A's NextPCB assembly confirmed it, with no part placed
 rotated or offset (2026-11-03). FAB-ROT is NA for both. A board with laser microvias, blind or buried vias
 is held to the house's `[hdi]` process by FAB-DFM automatically, and fails
 at a house that declares none.

@@ -124,7 +124,7 @@ def _c1(shape="rect"):
 
 
 def test_via_ring_over_a_pad_edge_is_touching():
-    """Diptynch main, 2026-10-04: stitch kept the 0.2 mm hole 0.05 mm clear
+    """dyad.ink main, 2026-10-04: stitch kept the 0.2 mm hole 0.05 mm clear
     of C8's pad, so its 0.4 mm ring lapped 0.004 mm onto the pad. With the
     hole outside the pad, vias_in_pads says nothing; tented, the pad's mask
     aperture still opens onto the ring and leaves the hole under a sliver
@@ -174,7 +174,7 @@ def _roundrect(sx, sy):
 
 
 def test_roundrect_corner_measures_round():
-    # Diptynch main R11:2, a 0.54 x 0.64 mm roundrect (rratio 0.25), via at
+    # dyad.ink main R11:2, a 0.54 x 0.64 mm roundrect (rratio 0.25), via at
     # (-0.403, -0.403): 0.157 mm from the box corner, 0.212 mm from the
     # rounded one pcbnew draws. Clear of a 0.2 mm ring.
     via = Via(x_mm=-0.403, y_mm=-0.403, drill_mm=0.2, size_mm=0.4)
@@ -182,7 +182,7 @@ def test_roundrect_corner_measures_round():
 
 
 def test_roundrect_straight_edge_is_exact():
-    # Diptynch main C4:2: 0.195 mm off a straight edge laps a 0.2 mm ring
+    # dyad.ink main C4:2: 0.195 mm off a straight edge laps a 0.2 mm ring
     # by 5 um. pcbnew's exact shape agrees; its polygon cuts the corner.
     via = Via(x_mm=0.45 + 0.195, y_mm=0.1, drill_mm=0.2, size_mm=0.4)
     assert vias_touching_pads(_design(_roundrect(0.9, 0.95), (via,))) == (("R11", "2"),)

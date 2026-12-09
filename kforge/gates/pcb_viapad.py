@@ -16,7 +16,7 @@ it - not that the fab order actually selected it, which is a separate,
 manual step (declare_l45_via_protection.py's own reminder: declaring it
 does not order it).
 
-A via beside a pad can do the same. Diptynch main (2026-10-04) kept each
+A via beside a pad can do the same. dyad.ink main (2026-10-04) kept each
 hole 0.05 mm clear of its pad, so the 0.4 mm rings lapped onto C8 and
 C26: the pad's aperture opened onto the ring and left the hole under a
 sliver of mask narrower than the fab's registration. A ring that reaches

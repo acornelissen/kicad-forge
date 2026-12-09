@@ -57,7 +57,7 @@ before routing a board.
 - Hand-route switching nodes tight per the regulator datasheet; give power
   nets a pour or island instead of leaving them to the autorouter.
 - **Size battery and supply paths before routing, not after** (2026-10-10,
-  Diptynch main and half-b). A "Power" class at 0.25 mm left each board's
+  dyad.ink main and half-b). A "Power" class at 0.25 mm left each board's
   VBAT as one 0.25 mm, 35 mm track, about 70 mOhm on 1 oz, on a path the
   spec asks 1.5 A of. `kforge board widen` afterwards halved half-b's, but
   main's run sat in a 0.5 mm-pitch hinge bus and could not grow without
@@ -92,7 +92,7 @@ before routing a board.
   pass must check collisions against rule areas, pads, vias **and tracks**:
   one that skipped tracks shorted 25 nets.
 - **A via beside a pad is in it if its ring laps the pad** (2026-10-04,
-  Diptynch main). Stitch kept each 0.2 mm hole 0.05 mm clear of its pad,
+  dyad.ink main). Stitch kept each 0.2 mm hole 0.05 mm clear of its pad,
   so 0.4 mm rings sat on C8 and C26. With zero mask expansion the pad's
   aperture opens onto the ring and the hole keeps a mask sliver narrower
   than fab registration. On a tented board, keep the whole ring off every
@@ -103,7 +103,7 @@ before routing a board.
   KiCad only says "Missing connection between items". PCB-DRC reports each
   as an unrouted connection on the pour's net, and `kforge board stitch`
   gives every outer-layer island of the nets it is given a via.
-- **Re-routing a few nets on a finished board** (2026-10-03, Diptynch main:
+- **Re-routing a few nets on a finished board** (2026-10-03, dyad.ink main:
   an inductor moved beside its regulator displaced RTC_INT and a 3V3 feed).
   `kforge board route` without `--fresh` hands every unlocked track to the
   optimiser, which may move any of them, and the outer GND pours block it
@@ -114,7 +114,7 @@ before routing a board.
   "29 unrouted" (plane pads, mostly) and KiCad's DRC showed the one real
   gap. Hand-route that one and let DRC judge.
 - **KiCad's `connection_width` finding says where nothing is** (2026-10-04,
-  Diptynch main after a re-route: a 0.067 mm GND pour neck). kicad-cli's
+  dyad.ink main after a re-route: a 0.067 mm GND pour neck). kicad-cli's
   JSON and text reports give only the zone's own anchor point, and pcbnew's
   `WriteDRCReport` asserts headless. PCB-DRC now adds the position ("; at
   (x, y) mm", board coordinates) by re-running KiCad's own neck search

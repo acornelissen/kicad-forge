@@ -477,7 +477,7 @@ def _hold_all_but(board, nets):
 def _drop_outer_pours(board):
     """Take the pours on the outer layers out of the copy in memory. Filled,
     they leave the router no room for a net added late, and they refill
-    round its tracks afterwards (Diptynch main, 2026-10-03: the outer GND
+    round its tracks afterwards (dyad.ink main, 2026-10-03: the outer GND
     pours blocked a re-route of two nets outright)."""
     for zone in list(board.Zones()):
         if zone.GetIsRuleArea():
@@ -622,7 +622,7 @@ HOLE_TO_HOLE = MM(0.25)
 def _reaches(pad, pos, reach):
     """A pad's exact copper within reach of pos. PAD.HitTest measures the
     pad's polygon, which cuts a roundrect's straight edges by a few um:
-    on Diptynch main it called a via ring that lapped C4 by 5 um clear,
+    on dyad.ink main it called a via ring that lapped C4 by 5 um clear,
     where PCB-VIAPAD, measuring the true shape, refused it."""
     layer = pcbnew.F_Cu if pad.IsOnLayer(pcbnew.F_Cu) else pcbnew.B_Cu
     return pad.GetEffectiveShape(layer).Collide(pcbnew.VECTOR2I(pos), reach)

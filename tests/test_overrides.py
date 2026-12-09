@@ -46,7 +46,7 @@ def test_because_with_newline_is_rejected(tmp_path):
 
 
 def test_an_override_scoped_to_a_board_only_applies_there(tmp_path):
-    """One repo can hold several boards. Diptynch's hinge flex had to accept
+    """One repo can hold several boards. dyad.ink's hinge flex had to accept
     FAB-DFM board_thickness (0.11 mm is not a rigid JLCPCB thickness); left
     repo-wide, that entry would also have silenced a wrong thickness on the
     rigid boards. An entry recorded for a board applies to that board only;

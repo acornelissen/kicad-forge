@@ -280,7 +280,7 @@ def _outline_plan(outline: Path, layer_map: dict[str, str]) -> tuple[list[dict],
 
 
 # Plane pour settings. pcbnew's defaults are 0.5 mm each, coarse for 0.4 mm
-# pitch parts: on Diptynch's main board they left GND fill joined to tracks
+# pitch parts: on dyad.ink's main board they left GND fill joined to tracks
 # by necks under 0.1 mm, and thermals with room for one spoke.
 PLANE_POUR_MM = {"clearance_mm": 0.25, "thermal_gap_mm": 0.25, "spoke_mm": 0.25}
 

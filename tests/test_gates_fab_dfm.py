@@ -160,7 +160,7 @@ def test_copper_heavier_than_any_class_is_reported_not_approximated(tmp_path):
 
 
 def test_board_thickness_allows_float_noise_in_the_stackup_sum(tmp_path):
-    """KiCad sums the stackup's layers into the board thickness; Diptynch's
+    """KiCad sums the stackup's layers into the board thickness; dyad.ink's
     half-b summed to 0.799999 mm and read as unsupported against 0.8."""
     r = FabDfm().run(_ctx(tmp_path, stackup=_stackup(thickness=0.799999)))
     assert "board_thickness" not in [f.key.split("@")[0] for f in r.findings]

@@ -60,7 +60,7 @@ def _fact_on(repo, lcsc, footprint):
 
 
 def test_rot_fails_a_fact_measured_on_another_footprint(tmp_path):
-    """Diptynch 2026-10-03: Q1 moved to a new footprint kept its old fact.
+    """dyad.ink 2026-10-03: Q1 moved to a new footprint kept its old fact.
     FAB-ROT passed and board fab refused it; the gate must refuse it too,
     and say how to re-measure."""
     _fact_on(tmp_path, "C55555", "Package_TO_SOT_SMD:SOT-323_SC-70")

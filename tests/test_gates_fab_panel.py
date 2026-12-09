@@ -245,7 +245,7 @@ def test_corpus_coupon_panel_of_circular_boards(icarus, tmp_path):
     by_ref = {f.key: f.detail for f in r.findings}
     # The four connectors' pads are 1.5705mm from their rim, as measured on
     # the pcbnew side. Their courtyards, which the gate measures too since
-    # Diptynch's switch knobs, come nearer: 0.6696mm. Three fiducials whose
+    # dyad.ink's switch knobs, come nearer: 0.6696mm. Three fiducials whose
     # pads clear the keepout have courtyards that do not.
     assert sorted(by_ref) == ["FID1", "FID2", "FID3", "J1", "J2", "J3", "J4"]
     assert "0.6696" in by_ref["J1"] and "courtyard edge" in by_ref["J1"]
@@ -365,7 +365,7 @@ def test_courtyard_inside_the_edge_passes_and_is_not_na(tmp_path):
 
 @pytest.mark.parametrize("draw", [_rect, _lines, _poly])
 def test_courtyard_past_the_edge_is_a_finding_whatever_shape_draws_it(tmp_path, draw):
-    """Diptynch: a switch knob 0.10mm past the edge, its pad 0.75mm inside."""
+    """dyad.ink: a switch knob 0.10mm past the edge, its pad 0.75mm inside."""
     ctx = _board_ctx(tmp_path, _fp("SW1", 98, 40, draw(-2, -2, 2.1, 2)))
     r = FabPanel().run(ctx)
     assert r.status == "fail"

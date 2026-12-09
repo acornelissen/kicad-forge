@@ -117,7 +117,7 @@ before sourcing a part, trusting a footprint or deriving a rotation.
   would have read as a clash with the panel behind it. The drawing has the
   3.16 mm housing flush with one face. Before a CAD fit check trusts a
   model, compare its height above and below the board with the drawing
-  (Diptynch, 2026-10-20).
+  (dyad.ink, 2026-10-20).
 
 ## Bottom-side parts are reflected, not rotated
 

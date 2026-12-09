@@ -25,7 +25,7 @@ def board_key(ctx: Context, cfg: dict) -> str:
     """Which board in the golden file this schematic is.
 
     A repo with one KiCad project per directory needs no configuration: the
-    directory name is the board name. Diptynch's hardware/main/main.kicad_sch
+    directory name is the board name. dyad.ink's hardware/main/main.kicad_sch
     is "main". `[golden.boards]` maps a path explicitly where that does not
     hold.
     """

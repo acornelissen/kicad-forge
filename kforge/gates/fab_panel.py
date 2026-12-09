@@ -16,7 +16,7 @@ Three things separate this from PCB-OUTLINE and make it worth its own gate:
   * It measures a distance, not a boolean, so the evidence line says how close
     the closest part got even when the board passes - the number a person
     actually wants before committing to a panel.
-  * It measures the COURTYARD too, because pads cannot see a body. Diptynch
+  * It measures the COURTYARD too, because pads cannot see a body. dyad.ink
     main, 2026-10-17: two side switches had knobs standing 0.10mm past the
     right board edge (courtyard to x = 93.44mm, Edge.Cuts at 93.30) with
     their pads 0.75mm inside, onto an edge the fab's panel V-cuts against a
@@ -101,7 +101,7 @@ class FabPanel:
     stages = frozenset({"layout", "fab"})
     origin = (
         "A part 1mm off the edge is on the board, passes "
-        "PCB-OUTLINE and DRC, and still fouls a V-scoring cutter. Diptynch "
+        "PCB-OUTLINE and DRC, and still fouls a V-scoring cutter. dyad.ink "
         "main: two switch knobs stood 0.10mm past an edge that was V-cut, "
         "with their pads 0.75mm inside it"
     )

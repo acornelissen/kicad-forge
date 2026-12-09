@@ -101,7 +101,7 @@ case.
   so record hashes after commit). Verify bbox, seat, pad coverage and pin 1
   per model before trusting a board STEP (MRBP v3 pcb/scripts/check_models.py).
 - **The fab picks the panel, so read it off the working Gerbers.** NextPCB
-  panelised diptynch main (2026-10-17) 1-up with 5 mm rails V-cut onto both
+  panelised dyad.ink main (2026-10-17) 1-up with 5 mm rails V-cut onto both
   long edges and the short edges routed free. Side switches on a long edge
   (EVQP7, knob 3.55 mm from the back of a 2.9 mm body) stood 0.10 mm over
   the V-cut while their pads were 0.75 mm in. FAB-PANEL measured pads only
@@ -110,7 +110,7 @@ case.
   it holds pads and courtyards that far in. It cannot know which edges the
   fab will put rails on: before approving, find them in the working
   Gerbers and check the parts along those edges.
-- **Nothing checks where a card or plug goes.** diptynch main was ordered
+- **Nothing checks where a card or plug goes.** dyad.ink main was ordered
   with an 0603 in front of its microSD socket. The card rides about
   0.62 mm above the board over the tail row, so the part blocked it, and
   DRC, courtyards and every gate passed. Give each socket a footprint rule
@@ -162,14 +162,14 @@ case.
   (tail - pi x bend radius - connector depth) / 2. A rough placement put a
   memory LCD's connector 4.75 mm inside the display edge against a 13.63 mm
   tail (Sharp LD-29205C Fig. 14-1), pushing a 3.7 mm loop over a row of
-  1206 capacitors (Diptynch, 2026-10-06). On that drawing the side
+  1206 capacitors (dyad.ink, 2026-10-06). On that drawing the side
   view's "4.5" is the stiffener length, not the tail: read every tail
   dimension off a high-resolution render, and to scale against a known width.
 
 - **Every gate passing says nothing about whether an FPC reaches its
   connector.** A board passed the fab gate with four panel FPC connectors
   13 mm short of where their tails end, one 1.4 mm off its tail's centre
-  line, and no path for the fold through the board (Diptynch, 2026-09-27).
+  line, and no path for the fold through the board (dyad.ink, 2026-09-27).
   Check three things in the mechanical model before layout: the tail's end
   after its fold (length from the glass minus the bend's arc), the tail's
   centre line, and a notch or slot where the fold passes the board.
@@ -196,7 +196,7 @@ case.
   thickness.** JLCPCB's 0.11 mm single-layer flex includes 0.05 mm of
   coverlay, which is cut away over the gold fingers, so the contacts stand
   on 0.06 mm. "0.11 + 0.20 stiffener = 0.31" was really 0.26, under an
-  FH34SRJ's 0.27 minimum (Diptynch, 2026-10-06). JLCPCB's own
+  FH34SRJ's 0.27 minimum (dyad.ink, 2026-10-06). JLCPCB's own
   capabilities page (0.225) and PI calculator (0.25) disagree for 0.3 mm, and
   neither says whether the stiffener figure includes its adhesive: ask.
 - **A single-layer flex cannot be autorouted.** Freerouting joins a
@@ -209,7 +209,7 @@ case.
   plug in it or the cable leaving it.** A printed case passed every
   clearance test against `kforge board step`'s parts, then had no room for
   the antenna's U.FL plug on the module, no path for its 150 mm cable, and
-  too little for the cell's plug and leads (Diptynch,
+  too little for the cell's plug and leads (dyad.ink,
   2026-11-04). Model each mated plug as its own solid: its mated height and
   its reach from the receptacle's axis, every way it can turn (U.FL with
   1.13 mm cable: 2.5 mm max and 4 mm, Hirose U.FL catalogue p2). Then

@@ -115,7 +115,7 @@ def test_two_layer_flex_may_use_b_cu(tmp_path):
 
 
 def test_nextpcb_flex_is_a_flex_process(tmp_path):
-    """A hinge flex moved to NextPCB for its rolled-annealed copper (diptynch,
+    """A hinge flex moved to NextPCB for its rolled-annealed copper (dyad.ink,
     2026-10-06) is held to the same stiffener and single-layer rules."""
     ctx = _ctx(tmp_path, fab="nextpcb-flex", table=ONE_LAYER,
                parts=_part(), graphics=(STIFFENER,))  # fmt: skip

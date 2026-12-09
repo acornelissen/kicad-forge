@@ -113,7 +113,7 @@ def test_parity_lcsc_mismatch(tmp_path):
 
 def test_parity_reads_every_sheet_not_just_the_root(tmp_path):
     """A hierarchical design keeps most parts on sub-sheets. Reading only
-    the root file compared 5 of Diptynch's 126 parts and passed."""
+    the root file compared 5 of dyad.ink's 126 parts and passed."""
     sch, pcb = _write_pair(tmp_path, "C25804", "C25804")
     sch.write_text(
         sch.read_text()[:-1]

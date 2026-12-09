@@ -22,7 +22,7 @@ evidence than either one alone.
 KiCad compares a board only with <board>.kicad_sch beside it. A run is
 told which schematic the board belongs to, and when that is another file
 the gate has KiCad compare the two on copies (kforge.kicad.parity_json).
-Diptynch's hinge flex is the case: one schematic, five boards of
+dyad.ink's hinge flex is the case: one schematic, five boards of
 different lengths, and until this each of them could not be checked, a
 refusal nothing can accept.
 """

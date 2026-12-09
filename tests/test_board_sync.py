@@ -402,7 +402,7 @@ def test_planes_fill_and_keepouts_block_copper(tmp_path):
     # A plane layer is typed power, so a router keeps its tracks off it.
     assert '"In1.Cu" power)' in text
     # pcbnew's zone defaults are 0.5 mm clearance, thermal gap and spoke:
-    # coarse for 0.4 mm pitch parts. On Diptynch's main board they left four
+    # coarse for 0.4 mm pitch parts. On dyad.ink's main board they left four
     # GND fill necks under 0.1 mm and nine single-spoke thermals.
     import re
 
@@ -417,7 +417,7 @@ def test_planes_fill_and_keepouts_block_copper(tmp_path):
 def test_parts_keepouts_block_footprints_loop_by_loop(tmp_path):
     """--parts-keepout turns each closed loop on a DXF layer into its own
     rule area that refuses footprints and allows copper: the corridor an FPC
-    lies in over a board's component side. Diptynch's panel FPC corridor is a
+    lies in over a board's component side. dyad.ink's panel FPC corridor is a
     T (wide section, then the narrow tail), and one box round both would
     have kept parts off the corners beside the tail."""
     from kforge.sexpr import parse
@@ -531,7 +531,7 @@ def test_parts_keepout_refuses_a_layer_with_an_open_loop(tmp_path):
 def test_sync_prints_no_netlist_field_on_the_silkscreen(tmp_path):
     """sync copies every netlist field (LCSC, MPN, SKiDL's source line) onto
     its footprint. pcbnew adds a new field visible on the silkscreen at the
-    footprint's origin: on Diptynch's main board that was 466 labels piled on
+    footprint's origin: on dyad.ink's main board that was 466 labels piled on
     the parts. KiCad's own Update PCB adds them hidden; so does sync."""
     import re
 
@@ -554,7 +554,7 @@ def test_labels_clear_the_silkscreen_or_go_to_fab(tmp_path):
     """Packed parts leave their library-default reference labels on each
     other's pads and outlines. labels moves each to a spot clear of pads,
     silkscreen, other labels and the edge, at the fab's minimum text size, or
-    to the Fab layer when no spot fits. Diptynch's main board had about 190
+    to the Fab layer when no spot fits. dyad.ink's main board had about 190
     such findings."""
     from kforge.board import labels
     from kforge.kicad import drc_json
@@ -697,7 +697,7 @@ def test_clean_removes_dangling_tracks(tmp_path):
 @pytest.mark.kicad
 def test_creating_a_board_keeps_the_project_file(tmp_path):
     """Design rules and net classes live in the .kicad_pro. Creating a new
-    board beside one wrote KiCad's defaults over it: Diptynch's half-b lost
+    board beside one wrote KiCad's defaults over it: dyad.ink's half-b lost
     every rule it had just been given, and PCB-ARMED read DRC as disarmed."""
     import json
 
@@ -732,7 +732,7 @@ def _declare_via_in_pad(pcb, tmp_path):
 
 @pytest.mark.kicad
 def test_stitch_puts_a_via_in_a_pad_only_as_a_last_resort(tmp_path):
-    """Albert (Diptynch, 2026-09-27): via-in-pad where there is no other
+    """Albert (dyad.ink, 2026-09-27): via-in-pad where there is no other
     choice, on a board built with plugged and capped vias. With no room
     around a pad (a 0.1 mm search here) stitch refuses, unless the board
     declares that build; then it drops the via in the pad itself."""
@@ -831,7 +831,7 @@ def test_fixvias_leaves_a_microvia_alone(tmp_path):
 @pytest.mark.kicad
 def test_copper_drawn_as_shapes_is_an_obstacle(tmp_path):
     """A net tie's copper is a footprint shape, not a pad; kforge's obstacle
-    list held only pads and tracks, so on Diptynch's half-b fixvias kept
+    list held only pads and tracks, so on dyad.ink's half-b fixvias kept
     moving a via to 0.23 mm from NT1's polygon, below the hole clearance.
     Copper shapes, in footprints or on the board, are obstacles too."""
     import subprocess
@@ -1187,7 +1187,7 @@ def _gnd_land(pcb, ref):
 
 @pytest.mark.kicad
 def test_stitch_pad_target_drops_a_via_beside_a_named_pad(tmp_path):
-    """Diptynch (2026-10-03): a converter's ground pads reached the plane
+    """dyad.ink (2026-10-03): a converter's ground pads reached the plane
     through 3 to 19 mm of pour because nothing was stranded, so stitch never
     looked at them. A named pad gets its own via beside it, joined by a
     short track, and a second run adds nothing."""
@@ -1222,7 +1222,7 @@ def test_stitch_pad_target_drops_a_via_beside_a_named_pad(tmp_path):
 @pytest.mark.kicad
 def test_stitch_pad_target_drops_a_via_beside_every_pad_with_that_number(tmp_path):
     """A U.FL receptacle's two ground pads are both pad 2, either side of
-    the centre pin (diptynch's antenna relay, 2026-10-06). A coplanar line
+    the centre pin (dyad.ink's antenna relay, 2026-10-06). A coplanar line
     wants the top ground tied to the plane beside each of them, not beside
     whichever pad KiCad lists first."""
     import math
@@ -1403,7 +1403,7 @@ def test_clean_judges_vias_on_freshly_filled_pours(tmp_path):
 
 def test_dsn_forbids_vias_in_smd_pads():
     """KiCad's Specctra export leaves via_at_smd unset, and Freerouting then
-    drops vias inside SMD pads: eight on Diptynch's main board, which PCB-
+    drops vias inside SMD pads: eight on dyad.ink's main board, which PCB-
     VIAPAD refused. The DSN handed to the router now says no."""
     from kforge.board import _no_vias_in_pads
 
@@ -1467,7 +1467,7 @@ def test_fixvias_moves_a_via_out_of_its_pad_and_keeps_it_connected(tmp_path):
 
 @pytest.mark.kicad
 def test_fixvias_moves_a_via_whose_ring_laps_a_pad(tmp_path):
-    """Diptynch main, 2026-10-04: a via 0.196 mm off C8's pad had its hole
+    """dyad.ink main, 2026-10-04: a via 0.196 mm off C8's pad had its hole
     clear and its ring on the pad, which a tented build cannot cover.
     fixvias moves it until the ring clears every SMD pad, and the pad
     stays joined to it."""
@@ -1531,7 +1531,7 @@ def test_stitch_never_puts_a_via_in_a_pad(tmp_path):
 
 @pytest.mark.kicad
 def test_stitch_searches_the_whole_stranded_island(tmp_path):
-    """DRC names one end of a stranded GND track. On Diptynch's main board
+    """DRC names one end of a stranded GND track. On dyad.ink's main board
     that end sat in J6's pad row, boxed in by the next pads, while the far end
     at J6's mounting tab had room for a via. Stitch reported no clear spot.
     Here the named end sits in a corridor of another net too narrow for a via;
@@ -2500,7 +2500,7 @@ def test_route_net_refuses_fresh(tmp_path):
     reason="needs Freerouting 2.4 cached and Java 25 (KFORGE_JAVA)",
 )
 def test_route_net_routes_that_net_and_moves_nothing_else(tmp_path):
-    """Diptynch main, 2026-10-06: full re-routes traded one set of
+    """dyad.ink main, 2026-10-06: full re-routes traded one set of
     leftover nets for another. Routing only the named nets against held
     copper closed them in one pass, by hand. route --net does it."""
     import shutil
@@ -2556,7 +2556,7 @@ def test_route_net_routes_that_net_and_moves_nothing_else(tmp_path):
 
 @pytest.mark.kicad
 def test_route_net_leaves_the_outer_pours_out_of_the_routers_copy(tmp_path):
-    """Filled outer pours left a re-route of two nets no room (Diptynch
+    """Filled outer pours left a re-route of two nets no room (dyad.ink
     main, 2026-10-03). They refill round the new tracks afterwards."""
     from kforge.board import _run
 

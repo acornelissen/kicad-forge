@@ -1,6 +1,6 @@
 """FAB-FIDUCIAL: a side that carries assembled SMD parts needs three fiducials.
 
-Origin: Diptynch Rev A, 2026-10-09. NextPCB's DFM flagged that the main board
+Origin: dyad.ink Rev A, 2026-10-09. NextPCB's DFM flagged that the main board
 and half-b had no fiducials, though main carries a 0.4 mm-pitch DSBGA; kforge
 had passed both as shippable.
 
@@ -46,7 +46,7 @@ class FabFiducial:
     what = "each side with assembled SMD parts has three fiducials"
     stages = frozenset({"fab"})
     origin = (
-        "Diptynch Rev A: NextPCB's DFM found no fiducials on main or half-b, "
+        "dyad.ink Rev A: NextPCB's DFM found no fiducials on main or half-b, "
         "though main carries a 0.4 mm-pitch DSBGA"
     )
 

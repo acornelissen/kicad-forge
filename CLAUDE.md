@@ -17,7 +17,7 @@ tooling for any one project's boards, and that shapes real decisions:
 
 ## Naming boards
 
-The boards kforge was proven on (IDEN45, ICARUS, Diptynch, MRBP) are the
+The boards kforge was proven on (IDEN45, ICARUS, dyad.ink, MRBP) are the
 case studies, and naming them in provenance, gate origin lines, facts and
 field notes is fine. Never hardcode a path on someone's machine, never
 name a board, repo or organisation that is not public, and never cite an
