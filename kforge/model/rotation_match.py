@@ -189,6 +189,26 @@ def best_fit_rotation(
     return RotationMatch(correction, residual, margin, len(common), note, worst)
 
 
+def marked_pad(
+    pads: tuple[Pad, ...], dots: tuple[tuple[float, float], ...]
+) -> str | None:
+    """The pad a two-pad part's dots mark, or None when it has not exactly
+    two pads, has no dot, a dot sits about as near one pad as the other,
+    or its dots mark different pads. `pads` and `dots` share one frame."""
+    centre = _bucket(pads)
+    if len(centre) != 2:
+        return None
+    marked = set()
+    for dx, dy in dots:
+        (near, d1), (_, d2) = sorted(
+            ((n, math.hypot(x - dx, y - dy)) for n, (x, y) in centre.items()),
+            key=lambda t: t[1],
+        )
+        if d1 < 0.8 * d2:
+            marked.add(near)
+    return marked.pop() if len(marked) == 1 else None
+
+
 def origin_offset(
     kicad: tuple[Pad, ...], easyeda: tuple[Pad, ...], correction_deg: int
 ) -> tuple[float, float]:

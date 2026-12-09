@@ -66,6 +66,9 @@ class Part:
     # both into board coordinates). Closed shapes repeat their first point;
     # arcs and circles are already flattened. Empty when none is drawn.
     courtyard: tuple[tuple[tuple[float, float], ...], ...] = ()
+    # The centres of the small dots drawn on its silkscreen and fab layers,
+    # in the frame its pads are held in: the polarity or pin-1 marks.
+    marks: tuple[tuple[float, float], ...] = ()
 
 
 @dataclass(frozen=True)

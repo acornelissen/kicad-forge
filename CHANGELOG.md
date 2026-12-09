@@ -12,6 +12,14 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge facts verify-rotation` checks a two-pad part's polarity dots.**
+  It matched pads by number alone, so where two libraries number the
+  marked end differently it gave a clean fit at the wrong angle: MRBP v3's
+  VREG inductor measured 0 and would have been placed backwards. Where
+  both footprints draw a dot and they mark different pads, it now gives
+  no angle and names the one that puts the dots together. EasyEDA's
+  pin-1 corner marker (layer 101) is not read as a dot.
+
 ## 0.2.7 (2026-12-09)
 
 PCB-PLACE checks exposed pads and pour islands, the `forge` command is

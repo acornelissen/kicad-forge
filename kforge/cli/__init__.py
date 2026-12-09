@@ -611,6 +611,11 @@ def _cmd_facts_verify_rotation(args: argparse.Namespace) -> int:
         )
     if m.correction_deg is None:
         print(f"  INCONCLUSIVE: {m.note}")
+        if result.marks_deg is not None and existing == result.marks_deg:
+            print(
+                f"  the recorded fact ({existing}) is the angle that puts the "
+                "dots together"
+            )
         return 2
 
     print(

@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import subprocess
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from kforge import ForgeError
 from kforge.model import lcsc_number
@@ -74,6 +75,22 @@ def _curl_fetch(url: str) -> str:
     return r.stdout
 
 
+# EasyEDA's layers that carry a part's own polarity dot: top and bottom
+# silkscreen, and the document layer. Not 101, which holds a tiny marker at
+# pin 1's corner on every part, whichever end its body marks: on MRBP's L1
+# it sits by pad 1 while the silk and document dots sit by pad 2.
+_DOT_LAYERS = ("3", "4", "12")
+_MAX_DOT_RADIUS_MM = 0.5
+
+
+@dataclass(frozen=True)
+class Footprint:
+    """A part's EasyEDA footprint, in the frame component_pads describes."""
+
+    pads: tuple[tuple[str, float, float], ...]
+    dots: tuple[tuple[float, float], ...]  # silk and document dots
+
+
 def component_pads(
     lcsc: str, *, fetch: Fetch | None = None
 ) -> tuple[tuple[str, float, float], ...]:
@@ -82,6 +99,13 @@ def component_pads(
     reports for KiCad pads, so the two are directly comparable. Raises
     SourceError on any transport or shape failure, or if lcsc isn't a
     known EasyEDA component."""
+    return component_footprint(lcsc, fetch=fetch).pads
+
+
+def component_footprint(lcsc: str, *, fetch: Fetch | None = None) -> Footprint:
+    """lcsc's EasyEDA pads, as component_pads gives them, and the centres
+    of the small dots on its silkscreen and document layers, from one
+    request."""
     # It becomes part of the URL.
     if lcsc_number(lcsc, "EasyEDA lookup") is None:
         raise SourceError("an EasyEDA lookup needs an LCSC part number")
@@ -111,15 +135,22 @@ def component_pads(
     head = d["result"]["packageDetail"]["dataStr"].get("head") or {}
     ox, oy = float(head.get("x", 0)), float(head.get("y", 0))
     pads = []
+    dots = []
     for line in shape:
         fields = line.split("~")
-        if fields[0] != "PAD":
-            continue
-        pads.append(
-            (
-                fields[8],
-                (float(fields[2]) - ox) * _MIL10_TO_MM,
-                -(float(fields[3]) - oy) * _MIL10_TO_MM,
+        if fields[0] == "PAD":
+            pads.append(
+                (
+                    fields[8],
+                    (float(fields[2]) - ox) * _MIL10_TO_MM,
+                    -(float(fields[3]) - oy) * _MIL10_TO_MM,
+                )
             )
-        )
-    return tuple(pads)
+        elif fields[0] == "CIRCLE" and len(fields) > 5 and fields[5] in _DOT_LAYERS:
+            try:
+                x, y, r = (float(f) for f in fields[1:4])
+            except ValueError:
+                continue
+            if r * _MIL10_TO_MM <= _MAX_DOT_RADIUS_MM:
+                dots.append(((x - ox) * _MIL10_TO_MM, -(y - oy) * _MIL10_TO_MM))
+    return Footprint(tuple(pads), tuple(dots))

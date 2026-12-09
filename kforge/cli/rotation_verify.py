@@ -10,7 +10,7 @@ kforge.model.rotation_match for the matching primitive underneath.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from kforge import ForgeError
 from kforge.model import Design, Part
@@ -18,9 +18,10 @@ from kforge.model.rotation_match import (
     RotationMatch,
     best_fit_rotation,
     board_pads_for_matching,
+    marked_pad,
     origin_offset,
 )
-from kforge.source.easyeda import Fetch, component_pads
+from kforge.source.easyeda import Fetch, component_footprint
 
 
 @dataclass(frozen=True)
@@ -36,6 +37,9 @@ class RotationVerification:
     # The part's pads, (number, x, y) in its footprint's frame with y up:
     # what a recorded fact keeps so it is not trusted on another drawing.
     pads: tuple[tuple[str, float, float], ...] = ()
+    # For a two-pad part whose dots say the pads' angle is wrong: the angle
+    # that puts EasyEDA's dot on KiCad's. None otherwise.
+    marks_deg: int | None = None
 
 
 def pad_half_sizes(part: Part) -> dict[str, tuple[float, float]]:
@@ -96,8 +100,36 @@ def run_verify_rotation(
         raise ForgeError(f"{ref} has no LCSC number; rotation facts key on LCSC")
 
     kicad_pads = board_pads_for_matching(part)
-    easyeda_pads = component_pads(part.lcsc, fetch=fetch)
+    easyeda = component_footprint(part.lcsc, fetch=fetch)
+    easyeda_pads = easyeda.pads
     match = best_fit_rotation(kicad_pads, easyeda_pads, pad_half_sizes(part))
+
+    # On a part with two pads, nothing in their shape says which end is
+    # which: the fit at 0 against 180 rests on pad numbers alone, and the
+    # libraries do not always number the marked end alike. MRBP v3's L1
+    # fitted cleanly at 0 and JLCPCB's preview showed it backwards. So
+    # where both footprints draw a dot and they mark different pads, the
+    # pads' angle is not given.
+    marks_deg = None
+    if match.correction_deg is not None:
+        own = marked_pad(
+            tuple((land.number, land.x_mm, land.y_mm) for land in part.lands),
+            part.marks,
+        )
+        theirs = marked_pad(easyeda_pads, easyeda.dots)
+        if own and theirs and own != theirs:
+            marks_deg = (match.correction_deg + 180) % 360
+            match = replace(
+                match,
+                correction_deg=None,
+                note=(
+                    f"POLARITY: the pads fit at {match.correction_deg} by "
+                    f"number, but EasyEDA's dot is by its pad {theirs}, "
+                    f"KiCad's by pad {own}. {marks_deg} puts the two dots "
+                    "together. Check which end the datasheet marks, and "
+                    "record the angle by hand"
+                ),
+            )
 
     agrees = (
         None
@@ -118,4 +150,5 @@ def run_verify_rotation(
             if match.correction_deg is not None
             else (0.0, 0.0)
         ),
+        marks_deg=marks_deg,
     )

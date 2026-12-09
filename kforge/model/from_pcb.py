@@ -231,6 +231,25 @@ def _courtyard(fp: Node) -> tuple[tuple[tuple[float, float], ...], ...]:
     return tuple(out)
 
 
+_MARK_LAYERS = ("F.SilkS", "B.SilkS", "F.Fab", "B.Fab")
+# A dot, not a drawn outline: a round body or a mounting ring is larger.
+MAX_MARK_RADIUS_MM = 0.5
+
+
+def _marks(fp: Node) -> tuple[tuple[float, float], ...]:
+    """The centres of the footprint's small circles on its silkscreen and
+    fab layers, in its own frame: where it marks pin 1 or its polarity."""
+    out = []
+    for node in fp.all("fp_circle"):
+        layer = node.first("layer")
+        if not layer or not layer.atoms() or layer.atom() not in _MARK_LAYERS:
+            continue
+        c, e = _xy(node, "center"), _xy(node, "end")
+        if c and e and math.hypot(e[0] - c[0], e[1] - c[1]) <= MAX_MARK_RADIUS_MM:
+            out.append(c)
+    return tuple(out)
+
+
 def _part(fp: Node, names: dict[str, str]) -> Part | None:
     props = fp.properties()
     ref = props.get("Reference")
@@ -258,6 +277,7 @@ def _part(fp: Node, names: dict[str, str]) -> Part | None:
         lands=_lands(fp, names),
         models=tuple(_model(m) for m in fp.all("model") if m.atoms()),
         courtyard=_courtyard(fp),
+        marks=_marks(fp),
     )
 
 

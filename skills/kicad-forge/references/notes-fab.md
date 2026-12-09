@@ -144,9 +144,12 @@ case.
   (C42411119): our pad 1 is Abracon's dot, EasyEDA draws the dot (silk and
   document layers) on its pad 2. It measured 0 with a clean fit and would
   have put the dot on VREG_LX. The tell in JLCPCB's preview is its pink
-  polarity dot opposite the board's silk dot. For inductors, diodes, LEDs
-  and electrolytics, check which pad EasyEDA marks, not just the fit
-  (2026-10-19).
+  polarity dot opposite the board's silk dot (2026-10-19). Since 2026-12-09,
+  `verify-rotation` compares the dots: where both footprints draw a small
+  circle on silk or fab (EasyEDA: silk or document layer) and they mark
+  different pads, it gives no angle and says which one puts the dots
+  together. It reads dots only. A diode's bar or an LED's chamfer is not
+  read, so for those still check which pad EasyEDA marks, not just the fit.
 
 ## FPC tails and their connectors
 

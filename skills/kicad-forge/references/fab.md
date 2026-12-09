@@ -48,6 +48,10 @@ stored - SRC-LIVE re-fetches at gate time.
 - Measure a rotation: `kforge facts verify-rotation U3`. Add `--record`
   to write what it measured as the part's fact: angle, origin, footprint
   and where each pad sits. Nothing is pasted.
+- On a part with two pads, only the pad numbers say which end is which.
+  Where both footprints draw a polarity dot and they mark different pads,
+  `verify-rotation` is INCONCLUSIVE and names the angle that puts the dots
+  together: check the datasheet's mark and record that angle by hand.
 - A rotation holds on the footprint it was measured on and no other. A
   part moved to another footprint is measured again; a fact for the old
   one fails FAB-ROT, and so does one for a footprint of the same name
