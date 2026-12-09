@@ -12,42 +12,10 @@ sync` and then the gates.
 
 ## Unreleased
 
-- **3D model checks read KiCad's own path variables.** `board sync` and
-  `board step` resolved a model path from the environment only, so a model
-  under a variable set in KiCad's Configure Paths (easyeda2kicad's
-  `${EASYEDA2KICAD}`) was never checked. They now read the newest KiCad's
-  settings after the environment. The variable's value is still never
-  printed.
+## 0.2.8 (2026-12-09)
 
-- **`kforge board sync` parks new parts that have no placement** in rows
-  below the outline, and prints them. They all went to the frame's
-  corner, on one spot, and KiCad's DRC, which caps its findings per type,
-  then had no room left to report the placed parts' own overlaps.
-
-- **`kforge board stackup --epsilon-r N=ER`** sets one dielectric's
-  relative permittivity, as the fab quotes it per material, where kforge
-  wrote 4.5 for every dielectric. KiCad's IPC-2581 export reads it back.
-
-- **`kforge board route --net NET` routes only the nets named** (repeatable),
-  holding every other track and via where it is and keeping only those
-  nets' copper from the router. A finished board's last few unrouted nets
-  are one command; it wraps the recipe the field notes gave for doing it
-  by hand.
-
-- **The same board steps give the same board, and the same route.** KiCad
-  drew each new item's id at random and hands items to the router in id
-  order, so two syncs of one netlist routed differently. Every board step
-  now seeds the ids from the board file and the step.
-- **`kforge board route` lets tracks run through a parts keep-out.** KiCad's
-  export wrote a rule area that refuses only footprints (an FPC corridor)
-  as a copper keep-out. It is left out of the router's input; the board
-  keeps it.
-
-- **`kforge board route` keeps tracks as far from a netted pad as it
-  asks.** KiCad's export drops a pad's own clearance. A pad on no net was
-  already passed to Freerouting as a keep-out; a pad on a net now gets a
-  clearance class of its own. On the example board, with 0.6 mm asked
-  round a ground pad, the router had run a VBUS track 0.235 mm from it.
+Routing you can repeat and aim, a polarity check on two-pad parts, and
+per-dielectric Er.
 
 - **`kforge facts verify-rotation` checks a two-pad part's polarity dots.**
   It matched pads by number alone, so where two libraries number the
@@ -56,6 +24,52 @@ sync` and then the gates.
   both footprints draw a dot and they mark different pads, it now gives
   no angle and names the one that puts the dots together. EasyEDA's
   pin-1 corner marker (layer 101) is not read as a dot.
+- **48 shipped rotation facts now record the pads they were measured on**,
+  and hold only on a footprint drawn the same way. Each was re-measured
+  first and came out equal; every placed part on the boards kforge was
+  proven on resolves as before.
+- **`kforge board route` keeps tracks as far from a netted pad as it
+  asks.** KiCad's export drops a pad's own clearance. A pad on no net was
+  already passed to Freerouting as a keep-out; a pad on a net now gets a
+  clearance class of its own. On the example board, with 0.6 mm asked
+  round a ground pad, the router had run a VBUS track 0.235 mm from it.
+- **The same board steps give the same board, and the same route.** KiCad
+  drew each new item's id at random and hands items to the router in id
+  order, so two syncs of one netlist routed differently. Every board step
+  now seeds the ids from the board file and the step.
+- **`kforge board route` lets tracks run through a parts keep-out.** KiCad's
+  export wrote a rule area that refuses only footprints (an FPC corridor)
+  as a copper keep-out. It is left out of the router's input; the board
+  keeps it.
+- **`kforge board route --net NET` routes only the nets named** (repeatable),
+  holding every other track and via where it is and keeping only those
+  nets' copper from the router. A finished board's last few unrouted nets
+  are one command; it wraps the recipe the field notes gave for doing it
+  by hand.
+- **`kforge board stackup --epsilon-r N=ER`** sets one dielectric's
+  relative permittivity, as the fab quotes it per material, where kforge
+  wrote 4.5 for every dielectric. KiCad's IPC-2581 export reads it back.
+- **`kforge board sync` parks new parts that have no placement** in rows
+  below the outline, and prints them. They all went to the frame's
+  corner, on one spot, and KiCad's DRC, which caps its findings per type,
+  then had no room left to report the placed parts' own overlaps.
+- **3D model checks read KiCad's own path variables.** `board sync` and
+  `board step` resolved a model path from the environment only, so a model
+  under a variable set in KiCad's Configure Paths (easyeda2kicad's
+  `${EASYEDA2KICAD}`) was never checked. They now read the newest KiCad's
+  settings after the environment. The variable's value is still never
+  printed.
+
+```sh
+uv tool install --upgrade "kicad-forge[skidl]"
+```
+
+After upgrading in a board repo, run `kforge harness sync`. Nothing
+already on a board moves. A part new to a board with no placement now
+lands below the outline: place it, or run `kforge board place`. If
+FAB-ROT now calls a part "redrawn", its footprint's pads differ from the
+ones its shipped fact was measured on: measure it with
+`kforge facts verify-rotation REF --record`.
 
 ## 0.2.7 (2026-12-09)
 
