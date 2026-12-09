@@ -88,7 +88,10 @@ case.
   before it exports. Fetch missing ones (kicad-packages3D, or the maker's
   model) into the board's own library. It is a note and not a gate: KiCad's
   Docker image has no 3D library at all, and `kforge doctor` says whether
-  this machine has one.
+  this machine has one. A model path's variables are resolved from the
+  environment, then KiCad's Configure Paths (its `kicad_common.json`, the
+  newest version's), so a model under easyeda2kicad's `${EASYEDA2KICAD}`
+  is checked too; one under a variable neither names is left to KiCad.
 - **kicad-packages3D no longer holds generic QFN/DFN models** (checked
   2026-10-15 on master, dev, v5, v6 and tags 5.1.12-10.0.7): fetching the
   missing ones from KiCad does not work. EasyEDA (easyeda2kicad --3d) has

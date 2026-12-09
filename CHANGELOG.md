@@ -12,6 +12,13 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **3D model checks read KiCad's own path variables.** `board sync` and
+  `board step` resolved a model path from the environment only, so a model
+  under a variable set in KiCad's Configure Paths (easyeda2kicad's
+  `${EASYEDA2KICAD}`) was never checked. They now read the newest KiCad's
+  settings after the environment. The variable's value is still never
+  printed.
+
 - **`kforge board sync` parks new parts that have no placement** in rows
   below the outline, and prints them. They all went to the frame's
   corner, on one spot, and KiCad's DRC, which caps its findings per type,

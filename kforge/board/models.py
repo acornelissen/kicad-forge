@@ -12,12 +12,12 @@ machine, not the board: KiCad's own Docker image carries no 3D library at
 all, and a 3D model is not part of a fab package.
 
 A model path usually starts with a variable (${KICAD10_3DMODEL_DIR},
-${KIPRJMOD}). It is resolved from the environment first, then KIPRJMOD (the
-folder holding the board), then KiCad's stock 3dmodels folder, which every
-KICADn_3DMODEL_DIR and KISYS3DMOD stands for. KiCad also keeps variables of
-its own in its settings, which kforge does not read: a model under a
-variable kforge cannot resolve is left for KiCad to find, and is never
-called missing here.
+${KIPRJMOD}). It is resolved from the environment first, then the path
+variables KiCad keeps in its own settings (Configure Paths, in
+kicad_common.json), then KIPRJMOD (the folder holding the board), then
+KiCad's stock 3dmodels folder, which every KICADn_3DMODEL_DIR and
+KISYS3DMOD stands for. A model under a variable none of these resolves is
+left for KiCad to find, and is never called missing here.
 
 A model named X.wrl is satisfied by X.step or X.stp beside it, and only by
 those. board step passes --subst-models, which swaps a .wrl for its STEP
@@ -30,8 +30,10 @@ KiCad's own is used to look for the file and never printed.
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -75,8 +77,55 @@ def fitted_with_models(design: Design):
     return [p for p in design.parts.values() if p.models and not p.dnp]
 
 
-def _variable(name: str, project: Path) -> str:
-    value = os.environ.get(name)
+def _settings_roots() -> list[Path]:
+    """Where KiCad keeps its settings on this machine: KICAD_CONFIG_HOME
+    when it is set, otherwise each system's own place."""
+    named = os.environ.get("KICAD_CONFIG_HOME")
+    if named:
+        return [Path(named)]
+    home = Path.home()
+    if sys.platform == "darwin":
+        return [home / "Library" / "Preferences" / "kicad"]
+    if sys.platform == "win32":
+        appdata = os.environ.get("APPDATA")
+        return [Path(appdata) / "kicad"] if appdata else []
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    return [(Path(xdg) if xdg else home / ".config") / "kicad"]
+
+
+def _version(folder: Path) -> tuple[int, ...]:
+    try:
+        return tuple(int(p) for p in folder.name.split("."))
+    except ValueError:
+        return ()
+
+
+def kicad_path_variables() -> dict[str, str]:
+    """The path variables of the newest KiCad whose settings are here, as
+    its Configure Paths dialog holds them. Empty when there are none, or
+    the file cannot be read: a model under one is then left to KiCad."""
+    for root in _settings_roots():
+        versions = sorted(
+            (d for d in root.glob("*") if d.is_dir() and _version(d)),
+            key=_version,
+            reverse=True,
+        )
+        for folder in versions:
+            path = folder / "kicad_common.json"
+            if not path.is_file():
+                continue
+            try:
+                found = json.loads(path.read_text()).get("environment", {}).get("vars")
+            except (OSError, ValueError, AttributeError):
+                return {}
+            if not isinstance(found, dict):
+                return {}
+            return {k: v for k, v in found.items() if isinstance(v, str) and v}
+    return {}
+
+
+def _variable(name: str, project: Path, kept: dict[str, str]) -> str:
+    value = os.environ.get(name) or kept.get(name)
     stock = bool(_STOCK_VARIABLE.fullmatch(name))
     if not value and name == "KIPRJMOD":
         return str(project)
@@ -90,9 +139,9 @@ def _variable(name: str, project: Path) -> str:
     return value
 
 
-def _resolve(path: str, project: Path) -> Path:
+def _resolve(path: str, project: Path, kept: dict[str, str]) -> Path:
     expanded = _VARIABLE.sub(
-        lambda m: _variable(m.group(1) or m.group(2), project), path
+        lambda m: _variable(m.group(1) or m.group(2), project, kept), path
     )
     p = Path(expanded)
     return p if p.is_absolute() else project / p
@@ -114,7 +163,7 @@ def _printable(path: str, looked: Path) -> str:
     if all(n == "KIPRJMOD" or _STOCK_VARIABLE.fullmatch(n) for n in names):
         where = str(looked)
     else:
-        where = f"{path}, as the environment sets its variables"
+        where = f"{path}, as the environment or KiCad's settings set its variables"
     if looked.suffix.lower() == ".wrl":
         return f"a .step or .stp beside {where}"
     return where
@@ -130,9 +179,10 @@ def check_model_files(design: Design, project: Path) -> ModelCheck:
             users.setdefault(model.path, []).append(part.ref)
 
     missing, no_library, checked = [], False, 0
+    kept = kicad_path_variables()
     for path in sorted(users):
         try:
-            looked = _resolve(path, project)
+            looked = _resolve(path, project, kept)
         except _NoLibrary:
             no_library = True
             continue

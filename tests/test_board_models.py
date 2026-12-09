@@ -31,6 +31,25 @@ def _check(tmp_path, *footprints):
     return check_model_files(load_pcb(board), board.parent)
 
 
+@pytest.fixture(autouse=True)
+def kicad_settings(tmp_path, monkeypatch):
+    """KiCad's settings folder, empty unless a test writes to it, so the
+    machine's own settings never decide a test."""
+    folder = tmp_path / "kicad-settings"
+    folder.mkdir()
+    monkeypatch.setenv("KICAD_CONFIG_HOME", str(folder))
+    return folder
+
+
+def _kicad_vars(settings, version, **values):
+    import json
+
+    (settings / version).mkdir(parents=True, exist_ok=True)
+    (settings / version / "kicad_common.json").write_text(
+        json.dumps({"environment": {"vars": values}})
+    )
+
+
 @pytest.fixture
 def models(tmp_path, monkeypatch):
     """A stand-in 3D model folder, named the way KiCad 10 names it."""
@@ -134,8 +153,8 @@ def test_no_3d_library_is_said_once_not_once_per_model(tmp_path, monkeypatch):
 
 
 def test_a_variable_kforge_cannot_resolve_is_left_to_kicad(tmp_path, models):
-    """KiCad keeps path variables in its own settings, which kforge does not
-    read. Calling such a model missing would refuse boards KiCad exports."""
+    """Neither the environment nor KiCad's settings name it. Calling such a
+    model missing would refuse boards KiCad exports."""
     found = _check(tmp_path, _fp("U1", "${EASYEDA2KICAD}/lib.3dshapes/U.wrl"))
     assert found.missing == () and not found.no_library and found.checked == 0
 
@@ -214,3 +233,61 @@ def test_doctor_says_whether_the_3d_library_is_installed(tmp_path, monkeypatch):
     monkeypatch.setenv("KICAD10_3DMODEL_DIR", str(tmp_path / "nowhere"))
     (check,) = [c for c in run_doctor(tmp_path) if c.name == "3dmodels"]
     assert not check.ok and check.needed_for == "kforge board step"
+
+
+# --- path variables kept in KiCad's own settings
+
+
+def test_a_variable_from_kicads_settings_finds_the_model(tmp_path, kicad_settings):
+    """easyeda2kicad sets EASYEDA2KICAD in KiCad's Configure Paths, which
+    lives in kicad_common.json, not the environment. A model under it was
+    never checked."""
+    lib = tmp_path / "easyeda"
+    (lib / "lib.3dshapes").mkdir(parents=True)
+    (lib / "lib.3dshapes" / "U.step").write_text("")
+    _kicad_vars(kicad_settings, "10.0", EASYEDA2KICAD=str(lib))
+    found = _check(
+        tmp_path,
+        _fp("U1", "${EASYEDA2KICAD}/lib.3dshapes/U.step"),
+        _fp("U2", "${EASYEDA2KICAD}/lib.3dshapes/Gone.step"),
+    )
+    (missing,) = found.missing
+    assert missing.refs == ("U2",) and found.checked == 2
+    # Its value is the person's own path, and is not printed.
+    assert str(lib) not in missing.looked
+    assert "${EASYEDA2KICAD}/lib.3dshapes/Gone.step" in missing.looked
+
+
+def test_the_environment_wins_over_kicads_settings(
+    tmp_path, kicad_settings, monkeypatch
+):
+    """As in KiCad, which marks a path the environment sets as overridden."""
+    here, there = tmp_path / "env", tmp_path / "settings"
+    here.mkdir()
+    there.mkdir()
+    (there / "U.step").write_text("")  # only where the settings point
+    _kicad_vars(kicad_settings, "10.0", LIB=str(there))
+    monkeypatch.setenv("LIB", str(here))
+    assert [m.refs for m in _check(tmp_path, _fp("U1", "${LIB}/U.step")).missing] == [
+        ("U1",)
+    ]
+
+
+def test_the_newest_kicads_settings_are_read(tmp_path, kicad_settings):
+    old, new = tmp_path / "old", tmp_path / "new"
+    old.mkdir()
+    new.mkdir()
+    (old / "U.step").write_text("")  # only where the older settings point
+    _kicad_vars(kicad_settings, "9.0", LIB=str(old))
+    _kicad_vars(kicad_settings, "10.0", LIB=str(new))
+    found = _check(tmp_path, _fp("U1", "${LIB}/U.step"))
+    assert [m.refs for m in found.missing] == [("U1",)]
+
+
+def test_a_settings_file_kforge_cannot_read_leaves_the_model_to_kicad(
+    tmp_path, kicad_settings
+):
+    (kicad_settings / "10.0").mkdir()
+    (kicad_settings / "10.0" / "kicad_common.json").write_text("{not json")
+    found = _check(tmp_path, _fp("U1", "${LIB}/U.step"))
+    assert found.missing == () and found.checked == 0
