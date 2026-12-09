@@ -2547,3 +2547,24 @@ def test_route_net_routes_that_net_and_moves_nothing_else(tmp_path):
         v for v in drc_json(pcb)["violations"]
         if v["type"] in ("clearance", "shorting_items")
     ] == []  # fmt: skip
+
+
+@pytest.mark.kicad
+def test_route_net_leaves_the_outer_pours_out_of_the_routers_copy(tmp_path):
+    """Filled outer pours left a re-route of two nets no room (Diptynch
+    main, 2026-10-03). They refill round the new tracks afterwards."""
+    from kforge.board import _run
+
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(SMALL, pcb, outline=OUTLINE, zones={"GND": "F.Cu"})
+    texts = {}
+    for name, nets in (("all", None), ("one", ["/OUT"])):
+        dsn = tmp_path / f"{name}.dsn"
+        plan = {"pcb": str(pcb), "dsn": str(dsn), "fresh": False}
+        if nets:
+            plan["nets"] = nets
+        _run(plan, "dsn")
+        texts[name] = dsn.read_text()
+    assert "(plane GND" in texts["all"]
+    assert "(plane GND" not in texts["one"]
+    assert "kforge:plane:GND" in pcb.read_text()  # the board keeps it
