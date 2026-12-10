@@ -54,7 +54,7 @@ from kforge.facts import (
 from kforge.kicad import _run
 from kforge.model import Design, library_basename
 from kforge.model.from_pcb import load_pcb
-from kforge.model.rotation_match import board_pads_for_matching
+from kforge.model.rotation_match import fact_pads
 from kforge.source.jlcpcb import Fetch, stock
 
 # Copper layers come from the board; these are the rest JLCPCB needs.
@@ -141,9 +141,7 @@ def cpl_rows(design: Design, repo: Path | None) -> list[dict[str, str]]:
         # records where that origin sits in our footprint (Y-up); a listed
         # non-polar chip has both origins at the body centre.
         fact = rotations.on(p.lcsc, p.footprint)
-        placed = resolve_placement(
-            p.footprint, fact, nonpolar, board_pads_for_matching(p)
-        )
+        placed = resolve_placement(p.footprint, fact, nonpolar, fact_pads(p))
         if placed.status != "ok":
             refused.setdefault(placed.status, []).append(
                 f"{p.ref} (measured on {fact.footprint})"

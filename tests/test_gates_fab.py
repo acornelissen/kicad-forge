@@ -211,6 +211,30 @@ def test_rot_fails_a_fact_measured_on_a_footprint_drawn_differently(tmp_path):
     assert "kforge facts verify-rotation Q9 --record" in q9.detail
 
 
+def test_rot_fact_holds_whatever_thermal_vias_a_board_adds(tmp_path):
+    """Thermal vias are through-hole pads inside a larger pad with the same
+    number. Boards add or drop them (IDEN45's T45 v6 has 12 fewer under
+    the ESP32-S3's ground pad than KiCad's library), but the part lands on
+    the same copper either way, so a fact recorded without them still
+    holds. A through-hole pad that is not inside its namesake still counts."""
+    ground = '(pad "2" smd rect (at 1 0) (size 1.2 1.2))'
+    vias = (
+        '(pad "2" thru_hole circle (at 0.7 0.3) (size 0.6 0.6) (drill 0.3))'
+        '(pad "2" thru_hole circle (at 1.3 -0.3) (size 0.6 0.6) (drill 0.3))))'
+    )
+    q9 = '(pad "1" smd rect (at -1 -0.95) (size 0.6 0.7))))'
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(PCB.replace(q9, q9[:-2] + ground + vias, 1))
+    _fact_with_pads(tmp_path, (("1", -1.0, 0.95), ("2", 1.0, 0.0)))
+    r = FabRot().run(Context(repo=tmp_path, pcb=pcb))
+    assert "Q9" not in [f.key for f in r.findings]
+
+    stray = '(pad "2" thru_hole circle (at 3 3) (size 0.6 0.6) (drill 0.3))))'
+    pcb.write_text(PCB.replace(q9, q9[:-2] + ground + stray, 1))
+    r = FabRot().run(Context(repo=tmp_path, pcb=pcb))
+    assert "drawn differently" in next(f for f in r.findings if f.key == "Q9").detail
+
+
 def test_rot_is_na_for_a_house_that_places_kicad_s_own_footprints(tmp_path):
     """Rotation facts correct KiCad's angle to EasyEDA's library, which only
     JLCPCB places from. At PCBWay an unmeasured part is not a finding."""

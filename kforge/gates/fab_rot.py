@@ -38,7 +38,7 @@ from kforge.facts import (
     rotation_coverage,
 )
 from kforge.gates.base import Context, Finding, finish, na
-from kforge.model.rotation_match import board_pads_for_matching
+from kforge.model.rotation_match import fact_pads
 
 
 def _overlay_findings(ctx, kind: str) -> list[Finding]:
@@ -134,9 +134,7 @@ class FabRot:
         for ref in covered:
             part = design.parts[ref]
             fact = rotations.on(part.lcsc, part.footprint)
-            placed = resolve_placement(
-                part.footprint, fact, nonpolar, board_pads_for_matching(part)
-            )
+            placed = resolve_placement(part.footprint, fact, nonpolar, fact_pads(part))
             why = _REFUSALS.get(placed.status)
             if why is None:
                 continue

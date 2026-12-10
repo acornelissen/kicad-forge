@@ -18,6 +18,7 @@ from kforge.model.rotation_match import (
     RotationMatch,
     best_fit_rotation,
     board_pads_for_matching,
+    fact_pads,
     marked_pad,
     origin_offset,
 )
@@ -144,7 +145,7 @@ def run_verify_rotation(
         existing_rotation=existing_rotation,
         agrees=agrees,
         other_footprints=other_footprints_sharing_lcsc(design, part),
-        pads=kicad_pads,
+        pads=fact_pads(part),
         origin=(
             origin_offset(_local(part), easyeda_pads, match.correction_deg)
             if match.correction_deg is not None

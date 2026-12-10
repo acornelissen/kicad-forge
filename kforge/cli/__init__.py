@@ -568,7 +568,7 @@ def _cmd_facts_verify_rotation(args: argparse.Namespace) -> int:
     from kforge.facts import load_rotations, same_pads
     from kforge.model import same_land
     from kforge.model.from_pcb import load_pcb
-    from kforge.model.rotation_match import board_pads_for_matching
+    from kforge.model.rotation_match import fact_pads
 
     repo = Path(args.repo).resolve()
     pcb = Path(args.pcb) if args.pcb else discover(repo)[1]
@@ -587,11 +587,7 @@ def _cmd_facts_verify_rotation(args: argparse.Namespace) -> int:
         # does not contradict it.
         if fact and fact.footprint and not same_land(fact.footprint, part.footprint):
             elsewhere = f"{fact.footprint}, another footprint"
-        elif (
-            fact
-            and fact.pads
-            and not same_pads(fact.pads, board_pads_for_matching(part))
-        ):
+        elif fact and fact.pads and not same_pads(fact.pads, fact_pads(part)):
             elsewhere = f"a footprint called {fact.footprint} that is drawn differently"
         elif fact:
             existing = fact.rotation

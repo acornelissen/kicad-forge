@@ -12,6 +12,17 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **Rotation facts ignore thermal vias.** A rotation fact that records its
+  footprint's pads used to stop holding on a board that added or dropped
+  the vias inside a ground pad. Through-hole pads inside a larger pad with
+  the same number are now left out when a fact's pads are recorded and when
+  they are compared.
+- **The ESP32-S3-WROOM-1 (C2913198) and GCT USB4085 (C7095263) facts now
+  record their pads**, from KiCad's library drawing. A board whose USB4085
+  footprint renames the shield pads (S1 for SH) fails FAB-ROT as drawn
+  differently; put the footprint back to the library's, or re-measure the
+  part on it.
+
 ## 0.2.8 (2026-12-09)
 
 Routing you can repeat and aim, a polarity check on two-pad parts, and

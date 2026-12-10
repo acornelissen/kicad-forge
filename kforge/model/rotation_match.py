@@ -12,7 +12,7 @@ supply pad lists already in each side's own local frame, Y-up, mm.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -249,3 +249,32 @@ def board_pads_for_matching(part: Part) -> tuple[tuple[str, float, float], ...]:
     if part.side == "B":
         return tuple((land.number, land.x_mm, land.y_mm) for land in part.lands)
     return tuple((land.number, land.x_mm, -land.y_mm) for land in part.lands)
+
+
+def fact_pads(part: Part) -> tuple[tuple[str, float, float], ...]:
+    """The pads a rotation fact records and is matched on: the part's pads as
+    board_pads_for_matching gives them, less its thermal vias. A thermal via
+    is a through-hole pad whose centre lies inside a larger pad with the same
+    number. Boards add and drop them freely (IDEN45's T45 v6 has 12 fewer
+    under the ESP32-S3's ground pad than KiCad's library), and the part
+    lands on the same copper either way."""
+    turn = part.rotation_deg or 0.0
+
+    def inside(via, pad) -> bool:
+        t = math.radians(pad.rotation_deg - turn)
+        c, s = abs(math.cos(t)), abs(math.sin(t))
+        hx = (c * pad.size_x_mm + s * pad.size_y_mm) / 2
+        hy = (s * pad.size_x_mm + c * pad.size_y_mm) / 2
+        return abs(via.x_mm - pad.x_mm) <= hx and abs(via.y_mm - pad.y_mm) <= hy
+
+    def via(land) -> bool:
+        return land.pad_type == "thru_hole" and any(
+            pad is not land
+            and pad.number == land.number
+            and pad.size_x_mm * pad.size_y_mm > land.size_x_mm * land.size_y_mm
+            and inside(land, pad)
+            for pad in part.lands
+        )
+
+    keep = tuple(land for land in part.lands if not via(land))
+    return board_pads_for_matching(replace(part, lands=keep))
