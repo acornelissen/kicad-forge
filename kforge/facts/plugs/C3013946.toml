@@ -1,0 +1,15 @@
+lcsc = "C3013946"
+mpn = "ESP32-S3-WROOM-1U-N16R8"
+footprint = "WIRELM-SMD_ESP32-S3-WROOM-1U"
+kind = "turns"
+# The module's U.FL receptacle: 3 mm in from its right edge and 2.46 mm
+# down from its top in the top view, on a module 18 x 19.2, so (6.0, -7.14)
+# from its middle, on its 0.8 mm PCB. The plug for 1.13 mm cable
+# (U.FL-LP-068HF) reaches 4 mm from the post and stands 2.5 mm max above
+# the module's PCB, so 3.3 above the board.
+axis_mm = [6.0, -7.14]
+reach_mm = 4.0
+base_mm = 0.8
+height_mm = 3.3
+source = "Espressif ESP32-S3-WROOM-1/1U datasheet v1.8, p.42, fig. 10-2 (top and side view) and p.43 (U.FL connector); Hirose U.FL catalogue (Dec. 2026), p.2, U.FL-LP-066HF/068HF: 4 mm, 2.4 mm (2.5 Max)"
+verified_on = "2026-12-11"

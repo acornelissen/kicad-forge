@@ -44,7 +44,7 @@ def test_the_store_has_only_the_kinds_of_fact_there_are_readers_for():
     kinds = sorted(
         p.name for p in STORE.iterdir() if p.is_dir() and p.name != "__pycache__"
     )
-    assert kinds == ["bodies", "fab", "lands", "parts", "rotations"]
+    assert kinds == ["bodies", "fab", "lands", "parts", "plugs", "rotations"]
     for kind in kinds:
         assert _files(kind), kind
         strays = [p.name for p in (STORE / kind).iterdir() if p.suffix != ".toml"]

@@ -58,8 +58,8 @@ it. See `tests/conftest.py` and CONTRIBUTING.md.
   `pcbnew`. `fab.py`, `rules.py`, `stackup.py`, `place.py` and `dxf.py`
   need no pcbnew.
 - `kforge/facts/`: the facts store. The loaders are the Python files;
-  the facts are the TOML in `parts/`, `rotations/`, `lands/`, `bodies/`
-  and `fab/`. `plugs/` is read too, for a board repo's own plug facts.
+  the facts are the TOML in `parts/`, `rotations/`, `lands/`, `bodies/`,
+  `plugs/` and `fab/`.
 - `kforge/source/`: supplier lookups (JLCPCB, EasyEDA). All of kforge's
   network code is here.
 - `kforge/lib/`: builds and checks a repo's own symbols and footprints.

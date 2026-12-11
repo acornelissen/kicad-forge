@@ -18,7 +18,8 @@ sync` and then the gates.
   (`kforge/facts/plugs/<LCSC>.toml`) gets a solid named `<ref> mated
   plug`, placed on its body: a prism around the circle a turning plug
   sweeps (a U.FL), or a box out of the side a fixed plug goes in at.
-  `--no-plugs` leaves them out.
+  `--no-plugs` leaves them out. Two facts ship: the ESP32-S3-WROOM-1U's
+  U.FL (C3013946) and a side-entry SH 1.0 header (C7430445).
 
 - **`kforge board step` checks where each body sits.** A part with a body
   fact (`kforge/facts/bodies/<LCSC>.toml`: height above the face it is
