@@ -12,6 +12,11 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.2.9 (2026-12-11)
+
+Courtyards tested against their outline, mated plugs and body heights in
+`board step`, and rotation facts that ignore thermal vias.
+
 - **`kforge lib courtyard` tests each pad against the courtyard's outline,
   not its bounding box.** A notched courtyard whose edge ran through a pad
   passed: EasyEDA's FH34SRJ-24S (C324726) cuts through the middle of both
