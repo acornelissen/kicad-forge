@@ -89,6 +89,14 @@ before sourcing a part, trusting a footprint or deriving a rotation.
   courtyard overlaps where parts were packed against the old outline.
 - KiCad's `Device:D_TVS` is **bidirectional** (pins A1/A2). Draw a
   unidirectional TVS with `Device:D_Zener` (K/A).
+- **A 3D model's Y runs opposite to the footprint's.** KiCad draws the
+  board with Y down and the model with Y up, so footprint y = -model y.
+  Reading a model's bounding box straight onto the footprint mirrors it:
+  a courtyard drawn round FH34SRJ-30S (C324727) from its STEP's
+  y -1.55..2.25 came out round the tab side when the body reaches the
+  contact side, y -2.25..1.55 (2026-12-11). Check on a part with a known
+  side: KiCad's stock Hirose FH12-6S has its pads at y -1.85 and its
+  model's contact feet at model y +0.2..+2.0.
 - **Never trust an `easyeda2kicad` footprint on sight.** Read the
   `.kicad_mod`, compute the pad envelope, compare it with the datasheet's
   recommended land, and subtract it from the placement pitch before drawing.
