@@ -19,6 +19,10 @@ A model can also come out the right size at the wrong height: dyad.ink
 main's mid-mount USB-C receptacle sat 0.7 mm deeper than its drawing. Where
 a part has a body fact (kforge/facts/bodies), its body in the STEP is
 measured from the face it is mounted on and must agree with the fact.
+
+And a STEP has each receptacle, never the plug in it: a case can pass every
+check against the parts and have no room for the plug. Each part with a plug
+fact (kforge/facts/plugs) gets its mated plug added as a solid of its own.
 """
 
 from __future__ import annotations
@@ -32,7 +36,9 @@ from pathlib import Path
 from kforge import ForgeError
 from kforge.board.models import check_model_files, fitted_with_models
 from kforge.board.step_bodies import Body, bodies
+from kforge.board.step_plugs import add_plugs_to_file, plugs_for
 from kforge.facts.bodies import BodyFact, load_bodies
+from kforge.facts.plugs import load_plugs
 from kforge.kicad import _run
 from kforge.model import Design
 from kforge.model.from_pcb import load_pcb
@@ -49,6 +55,7 @@ class StepReport:
     out: Path
     modelled: int
     bodies: int
+    plugs: int = 0
 
 
 def check_models(design: Design) -> None:
@@ -154,11 +161,14 @@ def height_problems(
     return problems
 
 
-def export_step(pcb: Path, out: Path, repo: Path | None = None) -> StepReport:
-    """Write the board as STEP to `out`, fitted parts only. Nothing is
-    written to `out` unless every modelled part came out, and every part
-    with a body fact sits where its fact says. `repo` is the board repo
-    whose own facts count too."""
+def export_step(
+    pcb: Path, out: Path, repo: Path | None = None, plugs: bool = True
+) -> StepReport:
+    """Write the board as STEP to `out`, fitted parts only, with each
+    connector's mated plug unless `plugs` is False. Nothing is written to
+    `out` unless every modelled part came out, and every part with a body
+    fact sits where its fact says. `repo` is the board repo whose own facts
+    count too."""
     pcb = Path(pcb).resolve()
     design = load_pcb(pcb)
     check_models(design)
@@ -179,8 +189,12 @@ def export_step(pcb: Path, out: Path, repo: Path | None = None) -> StepReport:
                 "model path resolves to a .step or .wrl beside one"
             )
         facts = load_bodies(repo)
+        plug_facts = load_plugs(repo) if plugs else {}
+        fitted = [p for p in design.parts.values() if not p.dnp]
+        wanted = [p for p in fitted if p.lcsc in plug_facts]
+        found = bodies(text) if wanted or any(p.lcsc in facts for p in fitted) else {}
         if any(p.lcsc in facts for p in fitted_with_models(design)):
-            wrong = height_problems(design, bodies(text), facts)
+            wrong = height_problems(design, found, facts)
             if wrong:
                 raise ForgeError(
                     f"{len(wrong)} model(s) sit at the wrong height:\n"
@@ -188,8 +202,12 @@ def export_step(pcb: Path, out: Path, repo: Path | None = None) -> StepReport:
                     + "\nfix the model's offset or rotation in its footprint, "
                     "or the fact if the datasheet says otherwise"
                 )
+        added = []
+        if wanted:
+            added = plugs_for(design, found, faces(design, found), plug_facts)
+            add_plugs_to_file(step, added, text)
         out = Path(out)
         out.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(step, out)
     modelled = len(fitted_with_models(design))
-    return StepReport(out=out, modelled=modelled, bodies=modelled)
+    return StepReport(out=out, modelled=modelled, bodies=modelled, plugs=len(added))

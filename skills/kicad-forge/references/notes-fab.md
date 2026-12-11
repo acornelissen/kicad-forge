@@ -215,9 +215,12 @@ case.
   clearance test against `kforge board step`'s parts, then had no room for
   the antenna's U.FL plug on the module, no path for its 150 mm cable, and
   too little for the cell's plug and leads (dyad.ink,
-  2026-11-04). Model each mated plug as its own solid: its mated height and
-  its reach from the receptacle's axis, every way it can turn (U.FL with
-  1.13 mm cable: 2.5 mm max and 4 mm, Hirose U.FL catalogue p2). Then
-  route each cable to where it goes, with its length budget: a cable's
-  datasheet length runs from connector to the far part's edge, and its exit
-  point along that edge may not be dimensioned at all (Kyocera AVX W3).
+  2026-11-04). `kforge board step` now adds each mated plug that has a
+  plug fact (`kforge/facts/plugs/`) as a solid named `<ref> mated plug`,
+  so a check that reads every solid keeps clear of it. A part without one
+  gets nothing: write its fact from the connector maker's mated drawing
+  (U.FL with 1.13 mm cable: 2.5 mm max high, 4 mm reach, Hirose U.FL
+  catalogue p2). The plug is all it adds. Route each cable to where it
+  goes yourself, with its length budget: a cable's datasheet length runs
+  from connector to the far part's edge, and its exit point along that
+  edge may not be dimensioned at all (Kyocera AVX W3).

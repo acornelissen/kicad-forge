@@ -12,6 +12,14 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge board step` adds each connector's mated plug.** A STEP has
+  the receptacle and never the plug in it, so a case could pass a fit
+  check and have no room for the plug. A part with a plug fact
+  (`kforge/facts/plugs/<LCSC>.toml`) gets a solid named `<ref> mated
+  plug`, placed on its body: a prism around the circle a turning plug
+  sweeps (a U.FL), or a box out of the side a fixed plug goes in at.
+  `--no-plugs` leaves them out.
+
 - **`kforge board step` checks where each body sits.** A part with a body
   fact (`kforge/facts/bodies/<LCSC>.toml`: height above the face it is
   mounted on, and below it for a mid-mount or through-hole part, with the

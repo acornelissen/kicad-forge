@@ -99,6 +99,24 @@ fact; the same name in a project library does.
   outline: 0.5 MAX`
 - `verified_on`: the date
 
+**Plugs** (`kforge/facts/plugs/<LCSC>.toml`) must give:
+
+- `footprint`: the footprint its positions are measured in. A plug fact
+  is refused on a part drawn by any other
+- `kind`: `turns` for a plug that turns on its post (a U.FL), with
+  `axis_mm`, the post's place from the centre of the part's body in the
+  footprint's frame (x right, y down), and `reach_mm`, how far the mated
+  plug reaches from it; or `fixed` for a plug that goes in one way, with
+  `side`, the side of the body it comes out of (`+x`, `-x`, `+y`, `-y`),
+  `length_mm` past that side and `width_mm` across it
+- `height_mm`: the mated plug's top above the face the part is mounted on,
+  and `base_mm` where it starts, when that is above the face (a plug on a
+  module). Take the maximum a drawing gives, not the nominal
+- `source`: every drawing the numbers come from, with its page: a plug on
+  a module takes the module's drawing for where the receptacle is and the
+  connector maker's for the mated plug
+- `verified_on`: the date
+
 **Part requirements** (`kforge/facts/parts/<LCSC>.toml`) must give:
 
 - `source`: the datasheet and its revision, for example `TI TPS7A02

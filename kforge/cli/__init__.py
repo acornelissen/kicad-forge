@@ -1565,15 +1565,21 @@ def _add_board_subcommand(subparsers) -> None:
 
     bstep = board_sub.add_parser(
         "step",
-        help="write the fitted board as STEP, refusing scaled models and checking"
-        " every modelled part came out at the height its body fact gives",
+        help="write the fitted board as STEP, refusing scaled models, checking"
+        " every modelled part came out at the height its body fact gives, and"
+        " adding each connector's mated plug from its plug fact",
     )
     bstep.add_argument("--pcb", required=True)
     bstep.add_argument("--out", required=True, help="the .step file to write")
     bstep.add_argument(
         "--repo",
         default=".",
-        help="the board repo, whose own body facts count too (default: here)",
+        help="the board repo, whose own body and plug facts count too (default: here)",
+    )
+    bstep.add_argument(
+        "--no-plugs",
+        action="store_true",
+        help="leave the mated plugs out: the STEP holds only what KiCad wrote",
     )
     bstep.set_defaults(func=_cmd_board_step)
 
@@ -1916,8 +1922,13 @@ def _cmd_board_fab(args: argparse.Namespace) -> int:
 def _cmd_board_step(args: argparse.Namespace) -> int:
     from kforge.board.step import export_step
 
-    report = export_step(Path(args.pcb), Path(args.out), Path(args.repo))
-    print(f"wrote {report.out}: {report.bodies} of {report.modelled} modelled parts")
+    report = export_step(
+        Path(args.pcb), Path(args.out), Path(args.repo), plugs=not args.no_plugs
+    )
+    line = f"wrote {report.out}: {report.bodies} of {report.modelled} modelled parts"
+    if report.plugs:
+        line += f", and {_count(report.plugs, 'mated plug')}"
+    print(line)
     return 0
 
 
