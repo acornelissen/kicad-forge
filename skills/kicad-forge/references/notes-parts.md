@@ -121,7 +121,13 @@ before sourcing a part, trusting a footprint or deriving a rotation.
   `kforge board step` refuses a part whose body disagrees with
   `kforge/facts/bodies/<LCSC>.toml`. Its first run found three more on the
   same board: the TPS63802, BQ25180 and TPS610997 models sat 0.5 to 0.95 mm
-  inside the board, tops level with its face.
+  inside the board, tops level with its face. Their .wrl models were right,
+  and the 3D viewer shows the .wrl, so raising the footprint's model offset
+  would have lifted the viewer's parts off the board. Fix the .step itself:
+  raise every CARTESIAN_POINT by the depth, except the origin of a placement
+  the shape representation lists among its items, which OpenCascade (and
+  so KiCad) applies to the whole shape. Moving that one too doubles the
+  shift.
 
 ## Bottom-side parts are reflected, not rotated
 
