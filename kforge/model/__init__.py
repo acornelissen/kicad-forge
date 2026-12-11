@@ -41,6 +41,9 @@ class Model3d:
 
     path: str
     scale: tuple[float, float, float] = (1.0, 1.0, 1.0)
+    # Where the model sits against the footprint's origin, in millimetres,
+    # z up from the side the part is on.
+    offset: tuple[float, float, float] = (0.0, 0.0, 0.0)
 
 
 @dataclass(frozen=True)

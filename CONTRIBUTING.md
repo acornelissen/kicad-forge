@@ -88,6 +88,17 @@ fact; the same name in a project library does.
   pattern`
 - `verified_on`: the date
 
+**Bodies** (`kforge/facts/bodies/<LCSC>.toml`) must give:
+
+- `height_above_mm`: the body's top above the face it is mounted on, and
+  `height_below_mm` when it reaches into or through the board (a
+  mid-mount or through-hole part). Where the drawing gives a range, take
+  the middle; where it gives only a maximum, take that
+- `source`: the datasheet or drawing, its revision, the page and the view,
+  for example `TI BQ25180 datasheet SLUSE99C, p.52, YBG0008-C01 package
+  outline: 0.5 MAX`
+- `verified_on`: the date
+
 **Part requirements** (`kforge/facts/parts/<LCSC>.toml`) must give:
 
 - `source`: the datasheet and its revision, for example `TI TPS7A02

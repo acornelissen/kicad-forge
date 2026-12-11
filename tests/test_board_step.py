@@ -87,3 +87,29 @@ def test_export_step_writes_every_modelled_part(tmp_path):
     report = export_step(pcb, out)
 
     assert out.is_file() and report.bodies == report.modelled > 0
+
+
+@pytest.mark.kicad
+@pytest.mark.skipif(
+    not _MODELS.is_dir(), reason="KiCad's 3D model library not installed"
+)
+def test_export_step_refuses_a_body_its_fact_says_is_elsewhere(tmp_path):
+    """U1 is an NE555P (C46749) in DIP-8: a body fact that has it 20 mm
+    tall disagrees with KiCad's model, so nothing is written."""
+    from kforge.board import sync
+    from kforge.board.step import export_step
+
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(FIX / "render" / "small.net", pcb, outline=FIX / "board" / "outline.dxf",
+         placements={"U1": (20.0, 15.0, 0.0, "F")}, copper_layers=2)  # fmt: skip
+    facts = tmp_path / "kforge.facts" / "bodies"
+    facts.mkdir(parents=True)
+    (facts / "C46749.toml").write_text(
+        'lcsc = "C46749"\nmpn = "NE555P"\nheight_above_mm = 20\n'
+        'height_below_mm = 3\nsource = "a test, p.1"\nverified_on = "2026-12-11"\n'
+    )
+    out = tmp_path / "out" / "small.step"
+
+    with pytest.raises(ForgeError, match=r"U1 \(C46749\): its top is [0-9.]+ mm"):
+        export_step(pcb, out, repo=tmp_path)
+    assert not out.exists()

@@ -76,7 +76,12 @@ case.
   `--subst-models` KiCad drops every part whose footprint names a .wrl (89 of
   107 on one board), and it ignores a model's scale in the footprint. The
   command passes the flag, refuses a scaled model, and fails if any modelled
-  part has no body in the STEP.
+  part has no body in the STEP. It also measures each body that has a body
+  fact (`kforge/facts/bodies/`, or the repo's own `kforge.facts/bodies/`)
+  from the face its part is mounted on, and refuses one more than 0.15 mm
+  off. KiCad 10 mounts parts 0.085 mm beyond the bare laminate on each
+  side, not on the board's nominal faces, so measure from where the parts
+  sit, not from the board's thickness.
 - **KiCad 10.0.3's macOS bundle lacks many stock 3D models** (2026-10-15,
   MRBP v3). `kforge board step` refused six parts whose stock footprints name
   a `${KICAD10_3DMODEL_DIR}` .step that is not in the 3.1 GB bundle:

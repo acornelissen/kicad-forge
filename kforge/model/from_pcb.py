@@ -333,7 +333,10 @@ def _model(node: Node) -> Model3d:
     scale = node.first("scale")
     xyz = scale.first("xyz") if scale else None
     factors = tuple(float(v) for v in xyz.atoms()[:3]) if xyz else (1.0, 1.0, 1.0)
-    return Model3d(path=node.atom(), scale=factors)
+    offset = node.first("offset")
+    at = offset.first("xyz") if offset else None
+    moved = tuple(float(v) for v in at.atoms()[:3]) if at else (0.0, 0.0, 0.0)
+    return Model3d(path=node.atom(), scale=factors, offset=moved)
 
 
 def _copper_layers(root: Node) -> tuple[str, ...]:

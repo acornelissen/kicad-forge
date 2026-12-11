@@ -1,0 +1,6 @@
+lcsc = "C2906289"
+mpn = "TYPE-C 16P CB0.8 073"
+height_above_mm = 2.36
+height_below_mm = 0.8
+source = "SHOU HAN TYPE-C 16P CB0.8 073 specification for approval, p.6, side view: 3.16 overall, 0.80 of it below the plane of the leads, for a 0.80 mm board"
+verified_on = "2026-12-11"

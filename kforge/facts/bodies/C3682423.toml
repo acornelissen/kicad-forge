@@ -1,0 +1,5 @@
+lcsc = "C3682423"
+mpn = "BQ25180YBGR"
+height_above_mm = 0.5
+source = "TI BQ25180 datasheet SLUSE99C, p.52, YBG0008-C01 package outline: 0.5 MAX"
+verified_on = "2026-12-11"

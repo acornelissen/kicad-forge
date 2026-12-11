@@ -14,6 +14,11 @@ that reads it:
 So the flags are spelled out here, a scaled model is refused before export,
 and every fitted part with a model must come out as a body in the STEP,
 which KiCad names by reference designator.
+
+A model can also come out the right size at the wrong height: dyad.ink
+main's mid-mount USB-C receptacle sat 0.7 mm deeper than its drawing. Where
+a part has a body fact (kforge/facts/bodies), its body in the STEP is
+measured from the face it is mounted on and must agree with the fact.
 """
 
 from __future__ import annotations
@@ -26,9 +31,15 @@ from pathlib import Path
 
 from kforge import ForgeError
 from kforge.board.models import check_model_files, fitted_with_models
+from kforge.board.step_bodies import Body, bodies
+from kforge.facts.bodies import BodyFact, load_bodies
 from kforge.kicad import _run
 from kforge.model import Design
 from kforge.model.from_pcb import load_pcb
+
+# How far a body may sit from its fact: datasheet heights carry about
+# +-0.1 mm, and the box can come out a little large around a curved body.
+HEIGHT_TOLERANCE_MM = 0.15
 
 _OCCURRENCE = re.compile(r"NEXT_ASSEMBLY_USAGE_OCCURRENCE\('[^']*','([^']*)'")
 
@@ -79,9 +90,75 @@ def missing_bodies(design: Design, step_text: str) -> list[str]:
     return sorted(p.ref for p in fitted_with_models(design) if p.ref not in names)
 
 
-def export_step(pcb: Path, out: Path) -> StepReport:
+def faces(design: Design, found: dict[str, Body]) -> dict[str, float]:
+    """The z of the face KiCad mounted each side's parts on. A part placed
+    by one model sits at the face plus that model's z offset (minus it on
+    the back), so every such part says where its face is, and they must
+    agree."""
+    seen: dict[str, list[float]] = {"F": [], "B": []}
+    for part in fitted_with_models(design):
+        body = found.get(part.ref)
+        if body is None or len(part.models) != 1 or len(body.placed_z) != 1:
+            continue
+        side = "B" if part.side == "B" else "F"
+        dz = part.models[0].offset[2]
+        seen[side].append(body.placed_z[0] + (dz if side == "B" else -dz))
+    out = {}
+    for side, zs in seen.items():
+        if not zs:
+            continue
+        if max(zs) - min(zs) > 0.001:
+            raise ForgeError(
+                f"the STEP's {'back' if side == 'B' else 'front'} parts do not "
+                "sit on one face, so their heights cannot be measured"
+            )
+        out[side] = sum(zs) / len(zs)
+    return out
+
+
+def height_problems(
+    design: Design, found: dict[str, Body], facts: dict[str, BodyFact]
+) -> list[str]:
+    """Each fitted part whose body in the STEP disagrees with its fact."""
+    checked = [p for p in fitted_with_models(design) if p.lcsc in facts]
+    if not checked:
+        return []
+    face = faces(design, found)
+    problems = []
+    for part in sorted(checked, key=lambda p: p.ref):
+        fact = facts[part.lcsc]
+        side = "B" if part.side == "B" else "F"
+        if part.ref not in found or side not in face:
+            raise ForgeError(f"{part.ref} has no body in the STEP to measure")
+        box, z = found[part.ref].box, face[side]
+        if side == "F":
+            above, below = box.hi[2] - z, z - box.lo[2]
+        else:
+            above, below = z - box.lo[2], box.hi[2] - z
+        below = max(below, 0.0)
+        wrong = []
+        if abs(above - fact.height_above_mm) > HEIGHT_TOLERANCE_MM:
+            wrong.append(
+                f"its top is {above:.2f} mm above the board, the fact says "
+                f"{fact.height_above_mm:g}"
+            )
+        if abs(below - fact.height_below_mm) > HEIGHT_TOLERANCE_MM:
+            wrong.append(
+                f"it reaches {below:.2f} mm below the face, the fact says "
+                f"{fact.height_below_mm:g}"
+            )
+        if wrong:
+            problems.append(
+                f"{part.ref} ({part.lcsc}): {'; '.join(wrong)} ({fact.source})"
+            )
+    return problems
+
+
+def export_step(pcb: Path, out: Path, repo: Path | None = None) -> StepReport:
     """Write the board as STEP to `out`, fitted parts only. Nothing is
-    written to `out` unless every modelled part came out."""
+    written to `out` unless every modelled part came out, and every part
+    with a body fact sits where its fact says. `repo` is the board repo
+    whose own facts count too."""
     pcb = Path(pcb).resolve()
     design = load_pcb(pcb)
     check_models(design)
@@ -101,6 +178,16 @@ def export_step(pcb: Path, out: Path) -> StepReport:
                 f"no body in the STEP for {', '.join(missing)}: check each "
                 "model path resolves to a .step or .wrl beside one"
             )
+        facts = load_bodies(repo)
+        if any(p.lcsc in facts for p in fitted_with_models(design)):
+            wrong = height_problems(design, bodies(text), facts)
+            if wrong:
+                raise ForgeError(
+                    f"{len(wrong)} model(s) sit at the wrong height:\n"
+                    + "\n".join(f"  {w}" for w in wrong)
+                    + "\nfix the model's offset or rotation in its footprint, "
+                    "or the fact if the datasheet says otherwise"
+                )
         out = Path(out)
         out.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(step, out)

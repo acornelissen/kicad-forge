@@ -12,6 +12,16 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge board step` checks where each body sits.** A part with a body
+  fact (`kforge/facts/bodies/<LCSC>.toml`: height above the face it is
+  mounted on, and below it for a mid-mount or through-hole part, with the
+  datasheet page) must come out of the STEP within 0.15 mm of it, or
+  nothing is written. The STEP is read as KiCad wrote it, assemblies and
+  back-side parts included, so what is measured is what a fit check will
+  get. Four facts ship: a mid-mount USB-C (C2906289) and three TI chips
+  whose EasyEDA models sit inside the board on one of the case-study
+  boards. `board step` takes `--repo` for the repo's own facts.
+
 - **Rotation facts ignore thermal vias.** A rotation fact that records its
   footprint's pads used to stop holding on a board that added or dropped
   the vias inside a ground pad. Through-hole pads inside a larger pad with

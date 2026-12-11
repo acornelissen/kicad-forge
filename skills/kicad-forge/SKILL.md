@@ -202,7 +202,7 @@ One line each; the reference named has the detail. `kforge <command>
 | `kforge board route` | autoroute with Freerouting | `routing.md` |
 | `kforge board fanout`, `stitch`, `join`, `fixvias`, `widen`, `clean`, `unroute` | prepare for the router and finish after it; each takes `--dry-run` | `routing.md` |
 | `kforge board labels` | place reference labels clear of pads and the edge | `notes-fab.md` |
-| `kforge board step` | write the fitted board as STEP | `notes-fab.md` |
+| `kforge board step` | write the fitted board as STEP, holding each body to its body fact | `notes-fab.md` |
 | `kforge board fab` | write the fab house's package | `fab.md` |
 | `kforge board diff`, `kforge bom diff` | what changed between two revisions | `fab.md` |
 | `kforge bom html` | one page with the BOM beside the board | `fab.md` |

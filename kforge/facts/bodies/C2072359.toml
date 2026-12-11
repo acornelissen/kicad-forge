@@ -1,0 +1,5 @@
+lcsc = "C2072359"
+mpn = "TPS610997YFFR"
+height_above_mm = 0.625
+source = "TI TPS61099x datasheet SLVSD88M, p.31, YFF0006 package outline: 0.625 MAX"
+verified_on = "2026-12-11"
