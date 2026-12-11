@@ -178,7 +178,8 @@ COURTYARD_MARGIN_MM = 0.25  # KiCad's usual courtyard clearance round a part
 
 def courtyard_text(text: str, margin: float = COURTYARD_MARGIN_MM) -> str | None:
     """The footprint with its courtyard grown round every pad, or None when
-    the courtyard already covers them.
+    the courtyard already covers them: each pad wholly inside the outline
+    the courtyard draws, not merely inside its bounding box.
 
     Imported footprints drew the courtyard round the body and left pads
     outside it (KLC F5.3), which neither KiCad's courtyard DRC nor kforge
@@ -186,18 +187,23 @@ def courtyard_text(text: str, margin: float = COURTYARD_MARGIN_MM) -> str | None
     courtyard and every pad grown by `margin`, snapped outward to a 0.01 mm
     grid. Everything else in the file is kept as written.
     """
-    from kforge.model.footprint_lib import _courtyard_box, _pad_boxes
+    from kforge.model.footprint_lib import (
+        _courtyard_box,
+        _courtyard_outlines,
+        _pad_boxes,
+        pad_covered,
+    )
 
     root = parse(text)
     box = _courtyard_box(root)
     pads = [b for _, b in _pad_boxes(root)]
     if box is None or not pads:
         return None
-    if all(
-        b[0] >= box[0] - 0.005 and b[1] >= box[1] - 0.005
-        and b[2] <= box[2] + 0.005 and b[3] <= box[3] + 0.005
-        for b in pads
-    ):  # fmt: skip
+    # Each pad against the outline itself, so a notched courtyard whose edge
+    # runs through a pad is caught; lines that close no outline leave only
+    # the courtyard's bounding box to test against.
+    outlines = _courtyard_outlines(root)
+    if all(pad_covered(b, box, outlines) for b in pads):
         return None
     x0 = math.floor(min([box[0]] + [b[0] - margin for b in pads]) * 100 + 1e-6) / 100
     y0 = math.floor(min([box[1]] + [b[1] - margin for b in pads]) * 100 + 1e-6) / 100

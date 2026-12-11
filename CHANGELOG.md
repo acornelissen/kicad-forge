@@ -12,6 +12,14 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge lib courtyard` tests each pad against the courtyard's outline,
+  not its bounding box.** A notched courtyard whose edge ran through a pad
+  passed: EasyEDA's FH34SRJ-24S (C324726) cuts through the middle of both
+  mounting tabs, and was left as it was. A pad must now lie wholly inside
+  one closed shape the courtyard draws, or the courtyard is grown to a
+  rectangle as before. Courtyard lines that close no outline, and arcs,
+  are still tested against the bounding box.
+
 - **`kforge board step` adds each connector's mated plug.** A STEP has
   the receptacle and never the plug in it, so a case could pass a fit
   check and have no room for the plug. A part with a plug fact

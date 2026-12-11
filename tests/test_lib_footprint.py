@@ -164,6 +164,145 @@ def test_a_courtyard_that_covers_its_pads_is_left_alone():
     assert courtyard_text(good) is None
 
 
+# EasyEDA's FH34SRJ-24S-0.5SH (LCSC C324726), courtyard and end pads as
+# easyeda2kicad drew them: a notched outline whose edges at x = +/-6.75
+# run through the middle of the 0.4 mm mounting tabs (pads 25, 26).
+_FH34_OUTLINE = [
+    ((-7.01, 0.76), (-6.76, 0.76)),
+    ((-7, -1.34), (-7, 0.75)),
+    ((-7, 0.75), (-7.01, 0.76)),
+    ((-6.76, 0.76), (-6.76, 1.73)),
+    ((-6.76, 1.73), (-6.74, 1.75)),
+    ((-6.74, 1.75), (6.75, 1.75)),
+    ((-6.7, -2.04), (-6.7, -1.34)),
+    ((-6.7, -1.34), (-7, -1.34)),
+    ((-6.68, -2.06), (-6.7, -2.04)),
+    ((6.67, -2.06), (-6.68, -2.06)),
+    ((6.69, -2.04), (6.67, -2.06)),
+    ((6.69, -1.35), (6.69, -2.04)),
+    ((6.75, 0.75), (7, 0.75)),
+    ((6.75, 1.75), (6.75, 0.75)),
+    ((7, -1.34), (7.01, -1.35)),
+    ((7, 0.75), (7, -1.34)),
+    ((7.01, -1.35), (6.69, -1.35)),
+]
+FH34 = (
+    '(footprint "FFC-SMD_24P-P0.50_FH34SRJ-24S-0.5SH"\n'
+    "\t(version 20241229)\n"
+    '\t(layer "F.Cu")\n'
+    + "".join(
+        f"\t(fp_line (start {a[0]} {a[1]}) (end {b[0]} {b[1]}) "
+        '(stroke (width 0.05) (type solid)) (layer "F.CrtYd"))\n'
+        for a, b in _FH34_OUTLINE
+    )
+    + '\t(pad "1" smd rect (at 5.75 -1.25) (size 0.3 0.8) (layers "F.Cu" "F.Mask" "F.Paste"))\n'
+    '\t(pad "24" smd rect (at -5.75 -1.25) (size 0.3 0.8) (layers "F.Cu" "F.Mask" "F.Paste"))\n'
+    '\t(pad "25" smd rect (at -6.75 1.25) (size 0.4 0.8) (layers "F.Cu" "F.Mask" "F.Paste"))\n'
+    '\t(pad "26" smd rect (at 6.75 1.25) (size 0.4 0.8) (layers "F.Cu" "F.Mask" "F.Paste"))\n'
+    ")\n"
+)
+
+
+def test_a_notched_courtyard_whose_edge_runs_through_pads_is_grown():
+    """The pads are tested against the courtyard's outline, not its box: the
+    FH34SRJ's tabs sit inside the outline's bounding box but half outside
+    the outline, so the courtyard becomes a rectangle round both tabs plus
+    0.25 mm."""
+    from kforge.lib.footprint import courtyard_text
+    from kforge.model.footprint_lib import _courtyard_box
+    from kforge.sexpr import parse
+
+    out = courtyard_text(FH34)
+    assert out is not None
+    assert _courtyard_box(parse(out)) == (-7.2, -2.06, 7.2, 1.9)
+    assert out.count('"F.CrtYd"') == 1
+    assert out.count("(pad ") == 4
+
+
+def test_a_notched_courtyard_that_covers_its_pads_is_left_alone():
+    from kforge.lib.footprint import courtyard_text
+
+    inside = FH34.replace("(at -6.75 1.25)", "(at -6.5 1.25)")
+    inside = inside.replace("(at 6.75 1.25)", "(at 6.5 1.25)")
+    assert courtyard_text(inside) is None
+
+
+def test_a_courtyard_whose_lines_do_not_close_falls_back_to_its_box():
+    """Lines that form no closed outline have no inside to test, so the pads
+    are tested against the courtyard's bounding box, as before."""
+    from kforge.lib.footprint import courtyard_text
+
+    a, b = _FH34_OUTLINE[5]
+    gap = f"(fp_line (start {a[0]} {a[1]}) (end {b[0]} {b[1]}) "
+    opened = "".join(line for line in FH34.splitlines(True) if gap not in line)
+    assert opened != FH34
+    assert courtyard_text(opened) is None
+
+
+def _fh34_with(lines, extra=""):
+    """FH34 with its courtyard drawn from `lines`, and `extra` nodes added."""
+    head, _, rest = FH34.partition("\t(fp_line")
+    pads = rest[rest.index("\t(pad ") :]
+    return (
+        head
+        + "".join(
+            f"\t(fp_line (start {a[0]} {a[1]}) (end {b[0]} {b[1]}) "
+            '(stroke (width 0.05) (type solid)) (layer "F.CrtYd"))\n'
+            for a, b in lines
+        )
+        + extra
+        + pads
+    )
+
+
+def test_line_order_and_direction_do_not_matter():
+    """The outline is chained from its ends, so shuffled and reversed lines
+    give the same result as the drawing order."""
+    from kforge.lib.footprint import courtyard_text
+
+    shuffled = [(b, a) if i % 2 else (a, b) for i, (a, b) in enumerate(_FH34_OUTLINE)]
+    shuffled = shuffled[7:] + shuffled[:7][::-1]
+    assert courtyard_text(_fh34_with(shuffled)) == courtyard_text(FH34)
+
+
+def test_ends_a_fraction_of_a_micron_apart_still_close_the_outline():
+    """Ends are matched by distance, so two ends either side of a rounding
+    boundary (0.0004 and 0.0006 mm apart from 0.0005) still meet."""
+    from kforge.lib.footprint import courtyard_text
+
+    nudged = list(_FH34_OUTLINE)
+    (a, b) = nudged[5]
+    nudged[5] = ((a[0], a[1] + 0.0006), b)
+    nudged[4] = (nudged[4][0], (nudged[4][1][0], nudged[4][1][1] - 0.0004))
+    assert courtyard_text(_fh34_with(nudged)) == courtyard_text(FH34)
+
+
+def test_text_on_the_courtyard_layer_does_not_hide_the_outline():
+    from kforge.lib.footprint import courtyard_text
+    from kforge.model.footprint_lib import _courtyard_box
+    from kforge.sexpr import parse
+
+    text = (
+        '\t(fp_text user "CY" (at 0 0) (layer "F.CrtYd") (effects (font (size 1 1))))\n'
+    )
+    out = courtyard_text(_fh34_with(_FH34_OUTLINE, text))
+    assert out is not None
+    assert _courtyard_box(parse(out)) == (-7.2, -2.06, 7.2, 1.9)
+
+
+def test_a_notched_fp_poly_courtyard_is_tested_by_its_outline():
+    from kforge.lib.footprint import courtyard_text
+
+    pts = [(-7, -2.06), (7, -2.06), (7, 0.75), (6.75, 0.75), (6.75, 1.75),
+           (-6.75, 1.75), (-6.75, 0.75), (-7, 0.75)]  # fmt: skip
+    poly = (
+        "\t(fp_poly (pts " + " ".join(f"(xy {x} {y})" for x, y in pts) + ") "
+        '(stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))\n'
+    )
+    out = courtyard_text(_fh34_with([], poly))
+    assert out is not None and out.count('"F.CrtYd"') == 1
+
+
 @pytest.mark.kicad
 def test_forge_lib_courtyard_fixes_a_library_and_kicad_reads_it(tmp_path, capsys):
     from kforge.cli import main
