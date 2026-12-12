@@ -324,6 +324,11 @@ def sync(
     Raises ForgeError, before writing anything, on a footprint no library
     has or a placement for a part the netlist does not have.
     """
+    for pour in pours or []:
+        if len(pour.get("outline", [])) < 3:
+            raise ForgeError(
+                f"pour {pour.get('net')!r}: its outline needs at least three points"
+            )
     pcb = Path(pcb)
     nl = load_netlist_file(Path(netlist))
     libs = footprint_libraries(pcb)
@@ -409,11 +414,7 @@ def sync(
                     }
                 )
         for pour in pours or []:
-            pts = [tuple(float(v) for v in p) for p in pour.get("outline", [])]
-            if len(pts) < 3:
-                raise ForgeError(
-                    f"pour {pour.get('net')!r}: its outline needs at least three points"
-                )
+            pts = [tuple(float(v) for v in p) for p in pour["outline"]]
             xs, ys = [p[0] for p in pts], [p[1] for p in pts]
             areas.append(
                 {

@@ -12,7 +12,15 @@ sync` and then the gates.
 
 ## Unreleased
 
-## 0.2.10 (2026-12-12)
+## 0.2.11 (2026-12-12)
+
+0.2.10's release run failed before publishing; 0.2.11 is the same release
+with one fix.
+
+- **A pour with fewer than three points is refused before anything is
+  read**, so it names the pour even where KiCad's libraries are absent.
+
+## 0.2.10 (2026-12-12, not published)
 
 Pours: a net's copper over an outline of its own, kept whole through routing.
 
