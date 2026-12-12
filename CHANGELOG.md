@@ -20,6 +20,13 @@ sync` and then the gates.
   draws it as `kforge:pour:NET` above the planes, pads joined solidly, and
   redraws it each run. On dyad.ink Rev B main, VBAT from the hinge
   connector carried 0.86 A at a 10 K rise against a 2 A peak as routed.
+- **`kforge board route` keeps the router off each pour, and `stitch` and
+  `fanout` keep other nets out of it.** Freerouting treats a pour as no
+  obstacle: on dyad.ink Rev B main it ran other nets across the VBAT pour on
+  F.Cu and cut it in three, and stitch then joined a ground pad to its via
+  straight across it. Each `kforge:pour:` zone now goes to the router as a
+  keep-out on its layers, so other nets take the other layers, and the
+  placer behind stitch and fanout refuses another net's via or track in it.
 
 ## 0.2.9 (2026-12-11)
 

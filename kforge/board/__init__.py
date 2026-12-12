@@ -601,12 +601,15 @@ def _no_vias_in_pads(dsn: str) -> str:
     return dsn.replace("(structure", "(structure\n    (control (via_at_smd off))", 1)
 
 
-def _keep_clear(dsn: str, pads: list[dict]) -> str:
+def _keep_clear(dsn: str, pads: list[dict], pours: list[dict] = ()) -> str:
     """Give the router a keepout over each pad that has no net and a
     clearance of its own, which KiCad's export leaves out (see
     _swig39._keep_clear_pads). Each is the pad grown by its clearance, so
-    copper stays at least that far away."""
-    if not pads:
+    copper stays at least that far away. And one over each pour's outline
+    on its layers (_swig39._pour_outlines): the router crosses a pour
+    otherwise; other nets take the other layers, and the pour carries its
+    own net."""
+    if not pads and not pours:
         return dsn
     lines = "".join(
         f'    (keepout "" (circle {layer} {p["diameter_um"]} '
@@ -614,6 +617,13 @@ def _keep_clear(dsn: str, pads: list[dict]) -> str:
         for p in pads
         for layer in p["layers"]
     )
+    for pour in pours:
+        ring = [*pour["points_um"], pour["points_um"][0]]
+        coords = " ".join(f"{x} {y}" for x, y in ring)
+        lines += "".join(
+            f'    (keepout "" (polygon {layer} 0 {coords}))\n'
+            for layer in pour["layers"]
+        )
     # The last thing in (structure ...), which ends where (placement begins
     # or, in a board with no parts, with the file.
     end = dsn.find("\n  (placement")
@@ -741,7 +751,11 @@ def route(
             plan["nets"] = nets
         exported = _run(plan, "dsn")
         text = _pin_clearances(
-            _keep_clear(_no_vias_in_pads(dsn.read_text()), exported["keep_clear"]),
+            _keep_clear(
+                _no_vias_in_pads(dsn.read_text()),
+                exported["keep_clear"],
+                exported.get("pours", []),
+            ),
             exported.get("own_clearance", []),
         )
         dsn.write_text(text)

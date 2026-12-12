@@ -991,6 +991,46 @@ def test_dsn_keeps_the_router_clear_of_such_pads():
     assert _keep_clear(dsn, []) == dsn
 
 
+@pytest.mark.kicad
+def test_dsn_export_reports_each_pour_as_a_polygon_to_keep_clear(tmp_path):
+    """A pour is copper the router cannot see as an obstacle: on dyad.ink Rev
+    B main, Freerouting ran other nets across the VBAT pour on F.Cu and cut
+    it in three (2026-12-12). The export reports each kforge:pour zone's
+    outline on its layers, in the DSN's frame (um, y up)."""
+    from kforge.board import _run
+
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(
+        SMALL,
+        pcb,
+        outline=OUTLINE,
+        layer_map={"OUTLINE": "Edge.Cuts"},
+        pours=[
+            {
+                "net": "+5V",
+                "layers": ["F.Cu"],
+                "outline": [[2, 2], [12, 2], [12, 6], [2, 6]],
+            }
+        ],
+    )
+    plan = {"pcb": str(pcb), "dsn": str(tmp_path / "b.dsn"), "fresh": False}
+    (pour,) = _run(plan, "dsn")["pours"]
+    assert pour["layers"] == ["F.Cu"]
+    xs = [x for x, _ in pour["points_um"]]
+    ys = [y for _, y in pour["points_um"]]
+    assert (max(xs) - min(xs), max(ys) - min(ys)) == (10000, 4000)
+
+
+def test_dsn_keeps_the_router_off_each_pour():
+    from kforge.board import _keep_clear
+
+    dsn = "(pcb x\n  (structure\n    (layer F.Cu\n      (type signal))\n  )\n)\n"
+    pours = [{"layers": ["F.Cu"], "points_um": [[0, 0], [10000, 0], [10000, -4000]]}]
+    out = _keep_clear(dsn, [], pours)
+    assert '(keepout "" (polygon F.Cu 0 0 0 10000 0 10000 -4000 0 0))' in out
+    assert out.index("(layer F.Cu") < out.index("(keepout") < out.rindex(")\n)")
+
+
 def test_dsn_gives_a_netted_pad_its_own_clearance():
     """A pad on a net cannot be kept clear of, the router has to reach it.
     Freerouting takes a clearance class per pin instead: one class for
@@ -1273,6 +1313,38 @@ def test_stitch_pad_target_drops_a_via_beside_a_named_pad(tmp_path):
     assert [v for v in drc_json(pcb)["violations"] if v["type"] in SPACING] == []
     again = stitch(pcb, ["GND"], pads=[target])
     assert again.vias == 0 and again.unplaced == []
+
+
+@pytest.mark.kicad
+def test_stitch_keeps_another_nets_copper_out_of_a_pour(tmp_path):
+    """dyad.ink Rev B main (2026-12-12): stitch joined C4's ground pad to a
+    via by a track straight across the VBAT pour on F.Cu and cut it in two.
+    A pour is copper too: another net's via or track stays out of it."""
+
+    from kforge.board import stitch
+    from kforge.model.vias import absolute_pad_center
+
+    placements = {
+        "J1": (5.0, 15.0, 90.0, "F"), "U1": (20.0, 15.0, 0.0, "F"),
+        "R1": (10.0, 25.0, 0.0, "F"), "R2": (15.0, 25.0, 0.0, "F"),
+        "R3": (30.0, 25.0, 0.0, "F"), "C1": (10.0, 5.0, 0.0, "F"),
+        "C2": (15.0, 5.0, 0.0, "F"), "D1": (30.0, 5.0, 0.0, "F"),
+    }  # fmt: skip
+    pcb = tmp_path / "small.kicad_pcb"
+    pour = [[6.0, 1.0], [14.0, 1.0], [14.0, 9.0], [6.0, 9.0]]  # round C1
+    sync(
+        SMALL, pcb, outline=OUTLINE, placements=placements, copper_layers=4,
+        zones={"GND": "In1.Cu"}, power_layers=["In1.Cu"],
+        pours=[{"net": "+5V", "layers": ["F.Cu"], "outline": pour}],
+    )  # fmt: skip
+    land = _gnd_land(pcb, "C1")
+    design = load_pcb(pcb)
+    cx, cy = absolute_pad_center(design.parts["C1"], land)
+    before = {(v.x_mm, v.y_mm) for v in design.vias}
+    stitch(pcb, ["GND"], pads=[f"C1:{land.number}"], have_mm=0.0, search_mm=8.0)
+    new = [v for v in load_pcb(pcb).vias if (v.x_mm, v.y_mm) not in before]
+    # C1 sits 4 mm inside the pour on every side; a via of GND must not.
+    assert all(abs(v.x_mm - cx) > 3.7 or abs(v.y_mm - cy) > 3.7 for v in new), new
 
 
 @pytest.mark.kicad

@@ -457,6 +457,7 @@ def dsn(plan_path, report_path):
         json.dump(
             {
                 "keep_clear": _keep_clear_pads(board),
+                "pours": _pour_outlines(board),
                 "own_clearance": _own_clearance_pins(board),
             },
             f,
@@ -528,6 +529,27 @@ def _own_clearance_pins(board):
                     "clearance_um": round(own / 1000.0),
                 }
             )
+    return out
+
+
+def _pour_outlines(board):
+    """Each kforge:pour zone's outline on its layers, in the DSN's frame
+    (micrometres, y up). The router does not treat a pour as an obstacle:
+    on dyad.ink Rev B main it ran other nets across the VBAT pour on F.Cu
+    and cut it in three (2026-12-12), so it is kept clear of, like a
+    fiducial's ring."""
+    out = []
+    for zone in board.Zones():
+        if not zone.GetZoneName().startswith("kforge:pour:"):
+            continue
+        poly = zone.Outline().Outline(0)
+        pts = [poly.CPoint(i) for i in range(poly.PointCount())]
+        out.append(
+            {
+                "layers": [board.GetLayerName(l) for l in zone.GetLayerSet().CuStack()],
+                "points_um": [[round(p.x / 1000.0), round(-p.y / 1000.0)] for p in pts],
+            }
+        )
     return out
 
 
@@ -653,6 +675,11 @@ class _Placer:
         self.rules = [
             z for z in board.Zones() if z.GetIsRuleArea() and z.GetDoNotAllowVias()
         ]
+        # A pour is copper of its net: another net's via or track stays out
+        # of it, or the pour is cut (dyad.ink Rev B main, 2026-12-12).
+        self.pours = [
+            z for z in board.Zones() if z.GetZoneName().startswith("kforge:pour:")
+        ]
         # A board built with plugged, capped vias may take a via in a pad
         # of its own net, as a last resort (PCB-VIAPAD checks the same
         # declaration).
@@ -690,6 +717,11 @@ class _Placer:
                 return False
         for z in self.rules if rules is None else rules:
             if z.Outline().Contains(pos):
+                return False
+        for z in self.pours:
+            if z.GetNetname() == net or not any(z.IsOnLayer(lid) for lid in layers):
+                continue
+            if z.Outline().Collide(pos, radius + self.clr):
                 return False
         if hole:
             for hp, hr in self.holes:
