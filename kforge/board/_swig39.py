@@ -532,6 +532,9 @@ def _own_clearance_pins(board):
     return out
 
 
+POUR_EDGE_NM = 600_000  # the open strip inside a pour's outline
+
+
 def _pour_outlines(board):
     """Each kforge:pour zone's outline on its layers, in the DSN's frame
     (micrometres, y up). The router does not treat a pour as an obstacle:
@@ -542,7 +545,15 @@ def _pour_outlines(board):
     for zone in board.Zones():
         if not zone.GetZoneName().startswith("kforge:pour:"):
             continue
-        poly = zone.Outline().Outline(0)
+        # Inset, so a strip along the edge is left open: there the router
+        # can bring the pour's own net onto it (KiCad hands the router the
+        # pour as that net's plane copper), and another net there only
+        # trims the fill's edge.
+        inset = zone.Outline().CloneDropTriangulation()
+        inset.Inflate(-POUR_EDGE_NM, pcbnew.CORNER_STRATEGY_CHAMFER_ALL_CORNERS, 5000)
+        if inset.OutlineCount() == 0:
+            continue
+        poly = inset.Outline(0)
         pts = [poly.CPoint(i) for i in range(poly.PointCount())]
         out.append(
             {

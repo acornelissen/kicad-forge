@@ -12,6 +12,12 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **The router's keep-out over a pour is inset 0.6 mm**, so the pour's own
+  net can reach its edge. Over the whole pour it kept that net off too: on
+  dyad.ink Rev B main the charger's VBAT ball and its capacitor were left
+  unjoined to the VBAT pour. With the strip open, VBAT carries 3.5 A from
+  the hinge connector and 2.6 A from the capacitor at a 10 K rise.
+
 ## 0.2.11 (2026-12-12)
 
 0.2.10's release run failed before publishing; 0.2.11 is the same release

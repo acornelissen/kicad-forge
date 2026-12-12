@@ -996,7 +996,10 @@ def test_dsn_export_reports_each_pour_as_a_polygon_to_keep_clear(tmp_path):
     """A pour is copper the router cannot see as an obstacle: on dyad.ink Rev
     B main, Freerouting ran other nets across the VBAT pour on F.Cu and cut
     it in three (2026-12-12). The export reports each kforge:pour zone's
-    outline on its layers, in the DSN's frame (um, y up)."""
+    outline on its layers, in the DSN's frame (um, y up), inset 0.6 mm: a
+    keep-out over the whole pour also kept its own net off it, and the
+    router left the charger's VBAT ball unjoined (dyad.ink, 2026-12-12).
+    The open strip lets it bring the net onto the pour's edge."""
     from kforge.board import _run
 
     pcb = tmp_path / "small.kicad_pcb"
@@ -1018,7 +1021,7 @@ def test_dsn_export_reports_each_pour_as_a_polygon_to_keep_clear(tmp_path):
     assert pour["layers"] == ["F.Cu"]
     xs = [x for x, _ in pour["points_um"]]
     ys = [y for _, y in pour["points_um"]]
-    assert (max(xs) - min(xs), max(ys) - min(ys)) == (10000, 4000)
+    assert (max(xs) - min(xs), max(ys) - min(ys)) == (10000 - 1200, 4000 - 1200)
 
 
 def test_dsn_keeps_the_router_off_each_pour():
