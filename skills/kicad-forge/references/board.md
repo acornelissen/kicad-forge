@@ -45,6 +45,13 @@ are named `kforge:...` and replaced on each sync. `--power-layer In1.Cu` types
 a plane layer as power, which the Specctra export marks `(type power)`: without
 it Freerouting routes signals across the planes and cuts them into islands.
 
+`--pours pours.toml` draws a net's copper where the router's tracks fall
+short, such as a battery path: each `[[pour]]` is a `net`, its `layers` and
+an `outline` of points in the outline drawing's frame. It sits above the
+planes (priority 1), joins pads solidly, and is redrawn each sync, so pass
+the same file to the route task's sync and the router keeps clear of it.
+Check the result with `kforge ampacity check`.
+
 `kforge board stackup --pcb board.kicad_pcb` sets what pcbnew's API cannot:
 `--finish`, `--copper-oz`, `--inner-copper-oz`, `--dielectric N=MM` and
 `--epsilon-r N=ER`. Take each dielectric's Er from the fab's stackup, not

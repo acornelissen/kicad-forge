@@ -214,8 +214,13 @@ def _areas(board, plan, origin):
         for x, y in corners:
             p = _pt(origin, x, y)
             outline.Append(p.x, p.y)
-        if a["kind"] == "plane":
-            zone.SetZoneName("kforge:plane:" + a["net"])
+        if a["kind"] in ("plane", "pour"):
+            zone.SetZoneName("kforge:" + a["kind"] + ":" + a["net"])
+            if a["kind"] == "pour":
+                # Over the planes, and pads joined whole, not by spokes: a
+                # pour is there to carry current.
+                zone.SetAssignedPriority(1)
+                zone.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL)
             layers = [_layer(board, name) for name in a["layer"].split(",")]
             if len(layers) == 1:
                 zone.SetLayer(layers[0])
@@ -226,7 +231,7 @@ def _areas(board, plan, origin):
                 zone.SetLayerSet(lset)
             net = board.FindNet(a["net"])
             if net is None:
-                raise SystemExit("no net " + a["net"] + " for a plane")
+                raise SystemExit("no net " + a["net"] + " for a " + a["kind"])
             zone.SetNet(net)
             zone.SetLocalClearance(MM(a["clearance_mm"]))
             zone.SetThermalReliefGap(MM(a["thermal_gap_mm"]))

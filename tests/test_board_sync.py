@@ -414,6 +414,62 @@ def test_planes_fill_and_keepouts_block_copper(tmp_path):
 
 
 @pytest.mark.kicad
+def test_pours_fill_a_drawn_outline_above_the_planes(tmp_path):
+    """pours draws a net's copper over an outline of its own, in the
+    outline drawing's frame: the battery path's pour between a connector
+    and a charger, where the router's tracks fall short (dyad.ink Rev B,
+    2026-12-12). It sits above the planes, joins pads solidly, fills, and a
+    second sync replaces it."""
+    import re
+
+    pcb = tmp_path / "small.kicad_pcb"
+    kw = {
+        "outline": OUTLINE,
+        "layer_map": {"OUTLINE": "Edge.Cuts"},
+        "zones": {"GND": "F.Cu"},
+        "pours": [
+            {
+                "net": "+5V",
+                "layers": ["F.Cu"],
+                "outline": [[2, 2], [12, 2], [12, 6], [2, 6]],
+            }
+        ],
+    }
+    sync(SMALL, pcb, **kw)
+    sync(SMALL, pcb, **kw)
+    design = load_pcb(pcb)
+    pours = [z for z in design.zone_outlines if z.net == "+5V"]
+    assert len(pours) == 1 and pours[0].layers == ("F.Cu",) and pours[0].is_filled
+    text = pcb.read_text()
+    (block,) = re.findall(
+        r'\(zone\b(?:(?!\(zone\b).)*?\(name "kforge:pour:\+5V"\).*?\(polygon\s*\(pts(.*?)\)\s*\)',
+        text,
+        re.DOTALL,
+    )
+    zone = text[
+        text.index('(name "kforge:pour:+5V")') - 400 : text.index(
+            '(name "kforge:pour:+5V")'
+        )
+        + 400
+    ]
+    assert re.search(r"\(priority 1\)", zone)
+    assert re.search(r"\(connect_pads yes", zone)
+    xs = [float(x) for x in re.findall(r"\(xy ([-\d.]+) [-\d.]+\)", block)]
+    ys = [float(y) for y in re.findall(r"\(xy [-\d.]+ ([-\d.]+)\)", block)]
+    assert (round(max(xs) - min(xs), 3), round(max(ys) - min(ys), 3)) == (10.0, 4.0)
+
+
+def test_pours_refuse_an_outline_of_under_three_points(tmp_path):
+    with pytest.raises(ForgeError, match="three points"):
+        sync(
+            SMALL,
+            tmp_path / "x.kicad_pcb",
+            outline=OUTLINE,
+            pours=[{"net": "+5V", "layers": ["F.Cu"], "outline": [[0, 0], [1, 1]]}],
+        )
+
+
+@pytest.mark.kicad
 def test_parts_keepouts_block_footprints_loop_by_loop(tmp_path):
     """--parts-keepout turns each closed loop on a DXF layer into its own
     rule area that refuses footprints and allows copper: the corridor an FPC
@@ -2610,3 +2666,20 @@ def test_a_part_already_on_the_board_is_not_parked(tmp_path):
     sync(SMALL, pcb, outline=OUTLINE, placements={"R1": (10.0, 25.0, 0.0, "F")})
     again = sync(SMALL, pcb, outline=OUTLINE)
     assert again.parked == []
+
+
+def test_pours_file_reads_each_pour_table(tmp_path):
+    from kforge.cli import _read_pours
+
+    path = tmp_path / "pours.toml"
+    path.write_text(
+        '[[pour]]\nnet = "VBAT"\nlayers = ["F.Cu"]\noutline = [[0, 0], [4, 0], [4, 2]]\n'
+        '[[pour]]\nnet = "SYS"\nlayers = ["F.Cu", "B.Cu"]\noutline = [[5, 5], [6, 5], [6, 6]]\n'
+    )
+    assert [(p["net"], p["layers"]) for p in _read_pours([path])] == [
+        ("VBAT", ["F.Cu"]),
+        ("SYS", ["F.Cu", "B.Cu"]),
+    ]
+    path.write_text('[[pour]]\nnet = "VBAT"\n')
+    with pytest.raises(ForgeError, match="layers, outline"):
+        _read_pours([path])

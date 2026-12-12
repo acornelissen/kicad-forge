@@ -299,6 +299,7 @@ def sync(
     keepouts: list[str] | None = None,
     power_layers: list[str] | None = None,
     parts_keepouts: list[str] | None = None,
+    pours: list[dict] | None = None,
 ) -> SyncReport:
     """Make pcb match netlist: add, replace and remove footprints, set every
     pad's net, redraw the mapped outline layers, and apply placements.
@@ -314,7 +315,10 @@ def sync(
     no-copper rule area on every copper layer. parts_keepouts names DXF
     layers whose every closed loop becomes a rule area that refuses
     footprints and allows copper, such as the corridor an FPC lies in over
-    the component side. All three are redrawn each sync.
+    the component side. pours draws a net's copper over an outline of its
+    own, given as points in the outline drawing's frame ({"net", "layers",
+    "outline"}): above the planes, pads joined solidly, for a path the
+    router's tracks are too thin for. All four are redrawn each sync.
     power_layers are typed power, which KiCad's Specctra export marks as
     planes, so Freerouting routes no tracks on them.
     Raises ForgeError, before writing anything, on a footprint no library
@@ -404,7 +408,24 @@ def sync(
                         "points": [list(p) for p in _loop_points(loop)],
                     }
                 )
-    elif zones or keepouts or parts_keepouts:
+        for pour in pours or []:
+            pts = [tuple(float(v) for v in p) for p in pour.get("outline", [])]
+            if len(pts) < 3:
+                raise ForgeError(
+                    f"pour {pour.get('net')!r}: its outline needs at least three points"
+                )
+            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            areas.append(
+                {
+                    "kind": "pour",
+                    "net": pour["net"],
+                    "layer": ",".join(pour["layers"]),
+                    "box": (min(xs), min(ys), max(xs), max(ys)),
+                    "points": [list(p) for p in pts],
+                    **PLANE_POUR_MM,
+                }
+            )
+    elif zones or keepouts or parts_keepouts or pours:
         raise ForgeError(
             "zones and keepouts are drawn from the outline; pass --outline"
         )

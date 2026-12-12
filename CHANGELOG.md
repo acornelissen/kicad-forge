@@ -12,6 +12,15 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge board sync --pours FILE` draws a net's copper over an outline of
+  its own.** `--zone` pours a net over the whole board; a battery path the
+  router's tracks are too thin for needed copper only between a connector
+  and a charger. Each `[[pour]]` table gives a net, its layers and an
+  outline of points in the outline drawing's frame, as `place.toml`; sync
+  draws it as `kforge:pour:NET` above the planes, pads joined solidly, and
+  redraws it each run. On dyad.ink Rev B main, VBAT from the hinge
+  connector carried 0.86 A at a 10 K rise against a 2 A peak as routed.
+
 ## 0.2.9 (2026-12-11)
 
 Courtyards tested against their outline, mated plugs and body heights in

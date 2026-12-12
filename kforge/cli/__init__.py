@@ -1351,6 +1351,15 @@ def _add_board_subcommand(subparsers) -> None:
         help="no copper on any layer within that DXF layer's extent; repeatable",
     )
     bsync.add_argument(
+        "--pours",
+        action="append",
+        default=[],
+        metavar="TOML",
+        help="[[pour]] tables, each a net, its layers and an outline of points in the"
+        " outline drawing's frame: that net's copper over that outline, above the"
+        " planes, pads joined solidly; repeatable",
+    )
+    bsync.add_argument(
         "--parts-keepout",
         action="append",
         default=[],
@@ -1760,6 +1769,7 @@ def _cmd_board_sync(args: argparse.Namespace) -> int:
             keepouts=args.keepout,
             power_layers=args.power_layer,
             parts_keepouts=args.parts_keepout,
+            pours=_read_pours([Path(p) for p in args.pours]),
         )
     for label, refs in (
         ("added", report.added),
@@ -1858,6 +1868,32 @@ def _cmd_board_stitch(args: argparse.Namespace) -> int:
     for label in report.unplaced:
         print(f"  no clear spot: {label}")
     return 1 if report.unplaced else 0
+
+
+def _read_pours(paths: list[Path]) -> list[dict]:
+    """Every [[pour]] table in the files: net, layers, outline."""
+    import tomllib
+
+    out = []
+    for path in paths:
+        try:
+            data = tomllib.loads(path.read_text())
+        except (OSError, tomllib.TOMLDecodeError) as e:
+            raise ForgeError(f"{path}: {e}") from e
+        for i, pour in enumerate(data.get("pour", [])):
+            missing = {"net", "layers", "outline"} - set(pour)
+            if missing:
+                raise ForgeError(
+                    f"{path}: pour {i + 1} has no {', '.join(sorted(missing))}"
+                )
+            out.append(
+                {
+                    "net": pour["net"],
+                    "layers": list(pour["layers"]),
+                    "outline": pour["outline"],
+                }
+            )
+    return out
 
 
 def _cmd_board_fanout(args: argparse.Namespace) -> int:
