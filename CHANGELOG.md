@@ -12,6 +12,10 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.2.10 (2026-12-12)
+
+Pours: a net's copper over an outline of its own, kept whole through routing.
+
 - **`kforge board sync --pours FILE` draws a net's copper over an outline of
   its own.** `--zone` pours a net over the whole board; a battery path the
   router's tracks are too thin for needed copper only between a connector
