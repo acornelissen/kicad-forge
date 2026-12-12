@@ -12,6 +12,10 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.2.12 (2026-12-12)
+
+Pours that the router joins: their own net reaches the edge.
+
 - **The router's keep-out over a pour is inset 0.6 mm**, so the pour's own
   net can reach its edge. Over the whole pour it kept that net off too: on
   dyad.ink Rev B main the charger's VBAT ball and its capacitor were left
