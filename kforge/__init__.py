@@ -1,6 +1,6 @@
 """kicad-forge: shared board tooling substrate."""
 
-__version__ = "0.2.12"
+__version__ = "0.2.13"
 
 
 class ForgeError(Exception):

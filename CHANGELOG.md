@@ -12,6 +12,10 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.2.13 (2026-12-13)
+
+Fanout that joins a pad to its pour, so a battery path comes out the same every route.
+
 - **`kforge board fanout --to-pour` joins a pad to its own net's pour.** A
   short lead out of the pad, then straight to the nearest clear point
   inside the pour within `--reach` mm, with a via there when the pour is on
