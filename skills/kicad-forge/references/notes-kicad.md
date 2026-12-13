@@ -65,6 +65,22 @@ running KiCad in CI.
   needs no library tables. PCB-PARITY does this when the run names a
   schematic that is not the board's namesake.
 
+- **A `.kicad_dru` rule can replace a pile of re-keyed accepts, but not
+  for copper that touches the edge.** KiCad 10.0.3, dyad.ink Rev B main,
+  2026-12-13: a mid-mount USB-C in a notch drew 24 copper_edge_clearance
+  findings, and its fanout stubs' keys changed on every route. `(constraint
+  edge_clearance (min 0mm))` cleared the stubs and a shell pad 0.34 from
+  the edge, but the 13 pads that touch it (0.000) are flagged whatever the
+  rule says; they stay accepted, and their keys hold once the rule is in
+  (the description loses its constraint text). Type the condition, `(A.Type
+  == 'Pad' && A.memberOfFootprint('J1')) || (A.Type == 'Track' &&
+  A.intersectsCourtyard('J1'))`: KiCad evaluates the pair both ways round,
+  so a bare `A.intersectsCourtyard` also matches an Edge.Cuts segment
+  through the courtyard and exempts all copper along it. Refill after any
+  rule change: a fill made under the looser rule shows up as new
+  zone-to-edge findings. For a never-fitted pogo landing, `(constraint
+  zone_connection solid)` ends its starved-thermal findings.
+
 ## KiCad 10 headless editing
 
 The toolchain kforge drives: a SKiDL circuit drawn by `kforge sch render`
