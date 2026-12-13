@@ -1057,8 +1057,13 @@ def test_dsn_export_for_named_nets_still_keeps_clear_of_pours(tmp_path):
 
     pcb = tmp_path / "small.kicad_pcb"
     square = [[2, 2], [8, 2], [8, 8], [2, 8]]
-    sync(SMALL, pcb, outline=OUTLINE, layer_map={"OUTLINE": "Edge.Cuts"},
-         pours=[{"net": "+5V", "layers": ["F.Cu"], "outline": square}])
+    sync(
+        SMALL,
+        pcb,
+        outline=OUTLINE,
+        layer_map={"OUTLINE": "Edge.Cuts"},
+        pours=[{"net": "+5V", "layers": ["F.Cu"], "outline": square}],
+    )
     plan = {"pcb": str(pcb), "dsn": str(tmp_path / "b.dsn"), "fresh": False,
             "nets": ["GND"]}  # fmt: skip
     assert len(_run(plan, "dsn")["pours"]) == 1
