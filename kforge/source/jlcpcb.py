@@ -143,7 +143,8 @@ def search(
             f"API returned {shown(d.get('code'))}: {shown(d.get('message'))}"
         )
     try:
-        return d["data"]["componentPageInfo"]["list"]
+        # A search that finds nothing answers with a null list.
+        return d["data"]["componentPageInfo"]["list"] or []
     except KeyError as e:
         raise SourceError(f"missing key {e} in reply: {shown(text)}") from None
 

@@ -12,6 +12,11 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **SRC-LIVE reports a part JLCPCB's catalogue has no record of, instead
+  of crashing.** A search that finds nothing answers with a null list, and
+  the gate stopped with a TypeError: Seiko CPH3225A, C6048128, whose part
+  page JLCPCB lists but whose assembly catalogue does not.
+
 - **A route of named nets keeps clear of the pours.** `kforge board route
   --net` dropped the outer pours from its copy before reading their
   outlines, so the router got no keep-out and cut a late net through them:

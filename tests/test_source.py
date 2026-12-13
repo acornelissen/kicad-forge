@@ -144,6 +144,15 @@ def test_stock_not_found_is_none():
     assert stock("C1", fetch=lambda u, b: _ok_response([])) is None
 
 
+def test_a_part_the_catalogue_has_no_list_for_is_not_found():
+    """JLCPCB answers a search that finds nothing with a null list, not an
+    empty one: Seiko CPH3225A, C6048128, which JLCPCB's parts library pages
+    list, crashed SRC-LIVE on dyad.ink Rev B main (2026-12-13)."""
+    reply = json.dumps({"code": 200, "data": {"componentPageInfo": {"list": None}}})
+    assert search("C6048128", fetch=lambda u, b: reply) == []
+    assert stock("C6048128", fetch=lambda u, b: reply) is None
+
+
 def test_search_normalizes_raw_exception_from_fetch():
     def fetch(u, b):
         raise ConnectionError("curl not found")
