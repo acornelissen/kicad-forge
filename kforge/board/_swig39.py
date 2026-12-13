@@ -551,16 +551,22 @@ def _pour_outlines(board):
         # trims the fill's edge.
         inset = zone.Outline().CloneDropTriangulation()
         inset.Inflate(-POUR_EDGE_NM, pcbnew.CORNER_STRATEGY_CHAMFER_ALL_CORNERS, 5000)
-        if inset.OutlineCount() == 0:
-            continue
-        poly = inset.Outline(0)
-        pts = [poly.CPoint(i) for i in range(poly.PointCount())]
-        out.append(
-            {
-                "layers": [board.GetLayerName(l) for l in zone.GetLayerSet().CuStack()],
-                "points_um": [[round(p.x / 1000.0), round(-p.y / 1000.0)] for p in pts],
-            }
-        )
+        # An L or a T can come apart into several pieces when inset: each
+        # is kept clear of. Keeping only the first left a column of dyad.ink
+        # Rev B's SYS pour open, and the router cut it (2026-12-13).
+        for k in range(inset.OutlineCount()):
+            poly = inset.Outline(k)
+            pts = [poly.CPoint(i) for i in range(poly.PointCount())]
+            out.append(
+                {
+                    "layers": [
+                        board.GetLayerName(l) for l in zone.GetLayerSet().CuStack()
+                    ],
+                    "points_um": [
+                        [round(p.x / 1000.0), round(-p.y / 1000.0)] for p in pts
+                    ],
+                }
+            )
     return out
 
 
@@ -1095,6 +1101,57 @@ def _outward(fp, pad):
     return dx * c + dy * s, -dx * s + dy * c
 
 
+def _to_pour(board, pl, pad, net, layer, width, half, ux, uy, lead, reach):
+    """Join `pad` to its own net's pour: a straight lead out of the pad,
+    then straight on to the nearest point inside the pour that every
+    clearance allows, ending in a via when the pour is on another layer.
+    Returns the copper to add as [(a, b)] segments and the via (or None),
+    or None and why not."""
+    pours = [z for z in board.Zones() if z.GetZoneName() == "kforge:pour:" + net]
+    if not pours:
+        return None, None, "no pour of its net"
+    center = pad.GetPosition()
+    esc = pcbnew.VECTOR2I(
+        int(center.x + ux * (half + lead)), int(center.y + uy * (half + lead))
+    )
+    reach_nm = MM(reach)
+    step = MM(0.1)
+    cands = []
+    for z in pours:
+        same = z.IsOnLayer(layer)
+        inner = z.Outline().CloneDropTriangulation()
+        margin = (width // 2 if same else pl.vr) + MM(0.05)
+        inner.Inflate(-margin, pcbnew.CORNER_STRATEGY_CHAMFER_ALL_CORNERS, 5000)
+        if inner.OutlineCount() == 0:
+            continue
+        bb = inner.BBox()
+        x0, x1 = (
+            max(bb.GetLeft(), center.x - reach_nm),
+            min(bb.GetRight(), center.x + reach_nm),
+        )
+        y0, y1 = (
+            max(bb.GetTop(), center.y - reach_nm),
+            min(bb.GetBottom(), center.y + reach_nm),
+        )
+        for x in range(x0, x1 + 1, step):
+            for y in range(y0, y1 + 1, step):
+                p = pcbnew.VECTOR2I(x, y)
+                d = math.hypot(x - center.x, y - center.y)
+                if d <= reach_nm and inner.Contains(p):
+                    cands.append((d, p, same))
+    if not cands:
+        return None, None, f"its pour is more than {reach} mm away"
+    cands.sort(key=lambda c: c[0])
+    for _, p, same in cands[:3000]:
+        for path in ((center, p), (center, esc, p)):
+            if all(
+                pl.segment_ok(a, b, width, net, layer, half if a == center else 0)
+                for a, b in zip(path, path[1:])  # noqa: RUF007 - KiCad's Python 3.9
+            ) and (same or pl.via_ok(p, net)):
+                return list(zip(path, path[1:])), (None if same else p), None  # noqa: RUF007
+    return None, None, f"no clear way to its pour within {reach} mm"
+
+
 def fanout(plan_path, report_path):
     with open(plan_path) as f:
         plan = json.load(f)
@@ -1122,6 +1179,31 @@ def fanout(plan_path, report_path):
                 continue  # fanned out already, by an earlier pass
             pl.via_size(*plan.get("via_by_net", {}).get(net, default_via))
             ux, uy = _outward(fp, pad)
+            if plan.get("to_pour"):
+                size = pad.GetBoundingBox()
+                half = int(
+                    abs(ux) * size.GetWidth() / 2 + abs(uy) * size.GetHeight() / 2
+                )
+                layer = pcbnew.F_Cu if pad.IsOnLayer(pcbnew.F_Cu) else pcbnew.B_Cu
+                label = ref + ":" + pad.GetNumber()
+                segs, via_at, why = _to_pour(
+                    board, pl, pad, net, layer, width, half, ux, uy,
+                    MM(plan["length_mm"]),
+                    plan["reach_mm"],
+                )  # fmt: skip
+                if segs is None:
+                    unplaced.append(f"{label} ({why})")
+                    continue
+                for i, (a, b) in enumerate(segs):
+                    last = i == len(segs) - 1
+                    g = pl.add(
+                        net,
+                        via=via_at if last else None,
+                        track=(a, b, width, layer),
+                        locked=True,
+                    )
+                    g["label"] = label
+                continue
             center = pad.GetPosition()
             size = pad.GetBoundingBox()
             half = int(abs(ux) * size.GetWidth() / 2 + abs(uy) * size.GetHeight() / 2)

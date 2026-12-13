@@ -12,6 +12,18 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge board fanout --to-pour` joins a pad to its own net's pour.** A
+  short lead out of the pad, then straight to the nearest clear point
+  inside the pour within `--reach` mm, with a via there when the pour is on
+  another layer; locked, so the router keeps it. On dyad.ink Rev B main the
+  router joined a charger's 0.4 mm-pitch SYS and VBAT balls, and the caps
+  beside them, to their pours in some runs and not others; drawn this way
+  they are the same every run, and SYS carries 2.1 to 2.2 A where it
+  carried 0.8. A pad it cannot join is named with the reason.
+- **Every piece of a pour reaches the router as a keep-out.** A pour with a
+  narrow neck comes apart when inset by 0.6 mm, and only the first piece
+  was kept clear of: the router cut a column of the SYS pour.
+
 ## 0.2.12 (2026-12-12)
 
 Pours that the router joins: their own net reaches the edge.

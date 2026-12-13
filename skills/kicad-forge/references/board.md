@@ -50,7 +50,13 @@ short, such as a battery path: each `[[pour]]` is a `net`, its `layers` and
 an `outline` of points in the outline drawing's frame. It sits above the
 planes (priority 1), joins pads solidly, and is redrawn each sync, so pass
 the same file to the route task's sync and the router keeps clear of it.
-Check the result with `kforge ampacity check`.
+Check the result with `kforge ampacity check`. The router joins a pour's
+own net to it only in the strip along its edge, and around a fine-pitch
+part it may not: `kforge board fanout --ref U2 --net SYS --to-pour --width
+0.2` draws each such link itself (a lead out, then straight to the pour,
+by via if it is on another layer), locked, before the route. Give a pour
+at least 1.6 mm wherever it must stay whole: the router's keep-out is the
+pour inset 0.6 mm, and a narrower stretch has none.
 
 `kforge board stackup --pcb board.kicad_pcb` sets what pcbnew's API cannot:
 `--finish`, `--copper-oz`, `--inner-copper-oz`, `--dielectric N=MM` and

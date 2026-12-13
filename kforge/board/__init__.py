@@ -954,6 +954,8 @@ def fanout(
     clearance_mm: float = 0.2,
     via_drill_mm: float | None = None,
     via_pad_mm: float | None = None,
+    to_pour: bool = False,
+    reach_mm: float = 3.0,
 ) -> StitchReport:
     """Fan out the pads of tight parts before routing: from each SMD pad on
     a net (only `nets`, if given), a thin stub along the pad's escape
@@ -963,7 +965,16 @@ def fanout(
 
     Each via is its own net's class via, as the router and DRC take it: a
     fixed 0.40/0.20 came out under a board's 0.45 mm minimum (MRBP v3,
-    2026-10-15). A size given here is used for every via instead."""
+    2026-10-15). A size given here is used for every via instead.
+
+    With to_pour, each pad is joined to its own net's pour (a
+    kforge:pour zone) instead: a lead length_mm straight out, then straight
+    on to the nearest point inside the pour within reach_mm that every
+    clearance allows, with a via there when the pour is on another layer.
+    The router left such short links to a fine-pitch part's pour unjoined
+    in some runs and not others (dyad.ink Rev B, 2026-12-13); drawn here
+    and locked, they are the same every run. A pad it cannot join is
+    reported with the reason."""
     pcb = Path(pcb).resolve()
     _require(pcb, nets=nets or (), refs=refs)
     plan = {
@@ -974,6 +985,8 @@ def fanout(
         "length_mm": length_mm,
         "via": via,
         "clearance_mm": clearance_mm,
+        "to_pour": to_pour,
+        "reach_mm": reach_mm,
         # What a net with no class of its own gets: kforge's 0.4/0.2 via.
         "via_drill_mm": 0.2 if via_drill_mm is None else via_drill_mm,
         "via_pad_mm": 0.4 if via_pad_mm is None else via_pad_mm,

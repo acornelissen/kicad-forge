@@ -1024,6 +1024,30 @@ def test_dsn_export_reports_each_pour_as_a_polygon_to_keep_clear(tmp_path):
     assert (max(xs) - min(xs), max(ys) - min(ys)) == (10000 - 1200, 4000 - 1200)
 
 
+@pytest.mark.kicad
+def test_dsn_export_keeps_every_piece_of_an_inset_pour(tmp_path):
+    """A pour with a narrow neck comes apart when inset: each piece must
+    reach the router, or one is left open to it."""
+    from kforge.board import _run
+
+    pcb = tmp_path / "small.kicad_pcb"
+    # Two 4 mm squares joined by a 1.0 mm neck, which a 0.6 mm inset closes.
+    dumbbell = [[2, 2], [6, 2], [6, 3.5], [10, 3.5], [10, 2], [14, 2], [14, 6],
+                [10, 6], [10, 4.5], [6, 4.5], [6, 6], [2, 6]]  # fmt: skip
+    sync(
+        SMALL,
+        pcb,
+        outline=OUTLINE,
+        layer_map={"OUTLINE": "Edge.Cuts"},
+        pours=[{"net": "+5V", "layers": ["F.Cu"], "outline": dumbbell}],
+    )
+    plan = {"pcb": str(pcb), "dsn": str(tmp_path / "b.dsn"), "fresh": False}
+    pours = _run(plan, "dsn")["pours"]
+    assert len(pours) == 2
+    xs = [x for p in pours for x, _ in p["points_um"]]
+    assert max(xs) - min(xs) > 10000  # both squares
+
+
 def test_dsn_keeps_the_router_off_each_pour():
     from kforge.board import _keep_clear
 
@@ -1348,6 +1372,64 @@ def test_stitch_keeps_another_nets_copper_out_of_a_pour(tmp_path):
     new = [v for v in load_pcb(pcb).vias if (v.x_mm, v.y_mm) not in before]
     # C1 sits 4 mm inside the pour on every side; a via of GND must not.
     assert all(abs(v.x_mm - cx) > 3.7 or abs(v.y_mm - cy) > 3.7 for v in new), new
+
+
+def _small_with_pour(tmp_path, layers, outline):
+    placements = {
+        "J1": (5.0, 15.0, 90.0, "F"), "U1": (20.0, 15.0, 0.0, "F"),
+        "R1": (10.0, 25.0, 0.0, "F"), "R2": (15.0, 25.0, 0.0, "F"),
+        "R3": (30.0, 25.0, 0.0, "F"), "C1": (10.0, 5.0, 0.0, "F"),
+        "C2": (15.0, 5.0, 0.0, "F"), "D1": (30.0, 5.0, 0.0, "F"),
+    }  # fmt: skip
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(
+        SMALL, pcb, outline=OUTLINE, placements=placements, copper_layers=4,
+        zones={"GND": "In1.Cu"}, power_layers=["In1.Cu"],
+        pours=[{"net": "+5V", "layers": layers, "outline": outline}],
+    )  # fmt: skip
+    return pcb
+
+
+@pytest.mark.kicad
+def test_fanout_to_pour_joins_a_pad_to_its_pour_on_another_layer(tmp_path):
+    """dyad.ink Rev B (2026-12-13): the router joined a charger's 0.4 mm
+    ball to its B.Cu SYS pour in some runs and not others. fanout --to-pour
+    draws the link itself: a locked stub from the pad and a via inside its
+    own net's pour, on the pour's layer."""
+    from kforge.board import fanout
+    from kforge.model.zones import on_copper
+
+    pcb = _small_with_pour(
+        tmp_path, ["B.Cu"], [[17.0, 3.0], [21.0, 3.0], [21.0, 7.0], [17.0, 7.0]]
+    )
+    report = fanout(pcb, ["C2"], nets=["+5V"], to_pour=True, reach_mm=6.0, width_mm=0.3)
+    assert report.unplaced == [] and report.vias == 1 and report.tracks >= 1
+    design = load_pcb(pcb)
+    (via,) = [v for v in design.vias if v.net == "+5V"]
+    assert on_copper(design, "B.Cu", via.x_mm, via.y_mm, "+5V")
+
+
+@pytest.mark.kicad
+def test_fanout_to_pour_on_the_pads_own_layer_needs_no_via(tmp_path):
+    from kforge.board import fanout
+
+    pcb = _small_with_pour(
+        tmp_path, ["F.Cu"], [[17.0, 3.0], [21.0, 3.0], [21.0, 7.0], [17.0, 7.0]]
+    )
+    report = fanout(pcb, ["C2"], nets=["+5V"], to_pour=True, reach_mm=6.0, width_mm=0.3)
+    assert report.unplaced == [] and report.vias == 0 and report.tracks >= 1
+
+
+@pytest.mark.kicad
+def test_fanout_to_pour_names_a_pad_it_cannot_reach(tmp_path):
+    from kforge.board import fanout
+
+    pcb = _small_with_pour(
+        tmp_path, ["B.Cu"], [[30.0, 20.0], [34.0, 20.0], [34.0, 24.0], [30.0, 24.0]]
+    )
+    report = fanout(pcb, ["C2"], nets=["+5V"], to_pour=True, reach_mm=3.0)
+    assert report.vias == 0 and [u.split(" ")[0] for u in report.unplaced] == ["C2:1"]
+    assert "pour" in report.unplaced[0]
 
 
 @pytest.mark.kicad

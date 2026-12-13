@@ -1446,6 +1446,15 @@ def _add_board_subcommand(subparsers) -> None:
         "--length", type=float, default=0.4, help="stub length past the pad, mm"
     )
     bfan.add_argument("--no-via", action="store_true", help="stubs only")
+    bfan.add_argument(
+        "--to-pour",
+        action="store_true",
+        help="join each pad to its own net's pour (sync --pours): a lead --length out,"
+        " then to the nearest clear point inside it, with a via if it is on another layer",
+    )
+    bfan.add_argument(
+        "--reach", type=float, default=3.0, help="with --to-pour: how far to look, mm"
+    )
     bfan.add_argument("--clearance", type=float, default=0.2, help="mm, to other nets")
     _edits_in_place(bfan, _cmd_board_fanout)
 
@@ -1902,6 +1911,7 @@ def _cmd_board_fanout(args: argparse.Namespace) -> int:
     report = fanout(
         Path(args.work), args.ref, nets=args.net or None, width_mm=args.width,
         length_mm=args.length, via=not args.no_via, clearance_mm=args.clearance,
+        to_pour=args.to_pour, reach_mm=args.reach,
     )  # fmt: skip
     print(f"fanned out: {report.tracks} stubs, {report.vias} vias {_to(args)}")
     for label in report.unplaced:
