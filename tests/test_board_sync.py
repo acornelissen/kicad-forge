@@ -1048,6 +1048,22 @@ def test_dsn_export_keeps_every_piece_of_an_inset_pour(tmp_path):
     assert max(xs) - min(xs) > 10000  # both squares
 
 
+@pytest.mark.kicad
+def test_dsn_export_for_named_nets_still_keeps_clear_of_pours(tmp_path):
+    """A route of a few nets drops the outer pours from its copy, and read
+    their outlines after: the router got none, and on dyad.ink Rev B main
+    cut a late net through the SYS and VBAT pours (2026-12-13)."""
+    from kforge.board import _run
+
+    pcb = tmp_path / "small.kicad_pcb"
+    square = [[2, 2], [8, 2], [8, 8], [2, 8]]
+    sync(SMALL, pcb, outline=OUTLINE, layer_map={"OUTLINE": "Edge.Cuts"},
+         pours=[{"net": "+5V", "layers": ["F.Cu"], "outline": square}])
+    plan = {"pcb": str(pcb), "dsn": str(tmp_path / "b.dsn"), "fresh": False,
+            "nets": ["GND"]}  # fmt: skip
+    assert len(_run(plan, "dsn")["pours"]) == 1
+
+
 def test_dsn_keeps_the_router_off_each_pour():
     from kforge.board import _keep_clear
 

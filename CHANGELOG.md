@@ -12,6 +12,11 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **A route of named nets keeps clear of the pours.** `kforge board route
+  --net` dropped the outer pours from its copy before reading their
+  outlines, so the router got no keep-out and cut a late net through them:
+  on dyad.ink Rev B main, SPI_SCLK through the SYS and VBAT pours.
+
 ## 0.2.13 (2026-12-13)
 
 Fanout that joins a pad to its pour, so a battery path comes out the same every route.

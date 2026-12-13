@@ -447,6 +447,9 @@ def dsn(plan_path, report_path):
     board = _open(plan["pcb"])
     if plan.get("fresh"):
         _strip_loose_routing(board)
+    # Read before the outer pours go: a route of named nets drops them, and
+    # the router got no keep-out (dyad.ink Rev B main, 2026-12-13).
+    pours = _pour_outlines(board)
     if plan.get("nets"):
         _hold_all_but(board, plan["nets"])
         _drop_outer_pours(board)
@@ -457,7 +460,7 @@ def dsn(plan_path, report_path):
         json.dump(
             {
                 "keep_clear": _keep_clear_pads(board),
-                "pours": _pour_outlines(board),
+                "pours": pours,
                 "own_clearance": _own_clearance_pins(board),
             },
             f,
