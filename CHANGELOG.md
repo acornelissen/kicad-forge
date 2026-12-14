@@ -12,6 +12,10 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.2.14 (2026-12-14)
+
+A re-route of a few nets keeps off the pours, and a part JLCPCB's catalogue has no record of no longer stops SRC-LIVE.
+
 - **SRC-LIVE reports a part JLCPCB's catalogue has no record of, instead
   of crashing.** A search that finds nothing answers with a null list, and
   the gate stopped with a TypeError: Seiko CPH3225A, C6048128, whose part
