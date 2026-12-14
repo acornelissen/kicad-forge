@@ -2024,6 +2024,17 @@ def labels(plan_path, report_path):
         json.dump({"placed": placed, "fab": sorted(fab)}, f)
 
 
+def _nearest_axis(fp, ux, uy):
+    """The unit vector along one of fp's own four axis directions that
+    points most nearly along (ux, uy)."""
+    a = math.radians(fp.GetOrientationDegrees())
+    # KiCad's y runs down, so a part turned by +a has its x axis at -a.
+    c, s = math.cos(a), -math.sin(a)
+    axes = [(c, s), (-s, c), (-c, -s), (s, -c)]
+    best = max(axes, key=lambda v: v[0] * ux + v[1] * uy)
+    return (round(best[0], 12), round(best[1], 12))
+
+
 def join(plan_path, report_path):
     """Pad n of src to pad n (or N+1-n) of dst: out, across, in."""
     with open(plan_path) as f:
@@ -2071,10 +2082,17 @@ def join(plan_path, report_path):
                 " so there is no way from one to the other. Place them first"
             )
         ux, uy = dx / d, dy / d
+        # Each lead leaves along its own part's axis nearest the way to the
+        # other part, so it runs straight out of the pad; only the middle
+        # run crosses any offset. Aimed at the other part's origin, a lead
+        # sloped with any offset between the two (dyad.ink Rev B's hinge
+        # flex, a 1.5 mm jog, 2026-12-14).
+        ax, ay = _nearest_axis(src, ux, uy)
+        bx, by = _nearest_axis(dst, -ux, -uy)
         for pa, pb in pairs:
             ca, cb = pa.GetPosition(), pb.GetPosition()
-            la = pcbnew.VECTOR2I(int(ca.x + ux * lead), int(ca.y + uy * lead))
-            lb = pcbnew.VECTOR2I(int(cb.x - ux * lead), int(cb.y - uy * lead))
+            la = pcbnew.VECTOR2I(round(ca.x + ax * lead), round(ca.y + ay * lead))
+            lb = pcbnew.VECTOR2I(round(cb.x + bx * lead), round(cb.y + by * lead))
             for start, end in ((ca, la), (la, lb), (lb, cb)):
                 t = pcbnew.PCB_TRACK(board)
                 t.SetStart(start)

@@ -12,6 +12,13 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge board join` leads run straight out of each pad.** Each lead now
+  leaves along its own part's axis nearest the other part, and only the
+  middle run crosses any offset. Aimed at the other part's origin, the
+  leads sloped with any offset between the two: on dyad.ink's Rev B hinge
+  flex, a 1.5 mm jog tilted each lead 0.2 mm towards the flex's edge and
+  brought neighbouring conductors to 0.18 mm at the bends.
+
 ## 0.2.14 (2026-12-14)
 
 A re-route of a few nets keeps off the pours, and a part JLCPCB's catalogue has no record of no longer stops SRC-LIVE.

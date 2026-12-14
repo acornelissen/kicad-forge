@@ -1840,6 +1840,40 @@ def test_join_draws_each_pad_pair_straight_out_then_across(tmp_path):
 
 
 @pytest.mark.kicad
+def test_join_leads_leave_each_pad_along_its_part_not_towards_the_other(tmp_path):
+    """The lead runs straight out along the part's own axis; only the middle
+    run crosses over. A lead aimed at the other part's origin sloped with
+    any offset between them: on dyad.ink's Rev B hinge flex, a 1.5 mm jog
+    tilted each lead 0.2 mm towards the flex's edge (2026-12-14)."""
+    import math
+    import re
+
+    from kforge.board import join
+
+    pcb = tmp_path / "join.kicad_pcb"
+    sync(
+        FIX / "board" / "join.net",
+        pcb,
+        placements={"J1": (5.0, 5.0, 0.0, "F"), "J2": (25.0, 12.62, 180.0, "F")},
+    )
+    join(pcb, "J1", "J2", mirror=True, lead_mm=3.0, width_mm=0.25)
+    num = r"(-?[\d.]+)"
+    segments = [
+        tuple(map(float, m))
+        for m in re.findall(
+            rf"\(segment\s*\(start {num} {num}\)\s*\(end {num} {num}\)", pcb.read_text()
+        )
+    ]
+    assert len(segments) == 12
+    # Out of each pad and into the other: 3.0 long and level.
+    leads = [
+        g for g in segments if abs(math.hypot(g[2] - g[0], g[3] - g[1]) - 3.0) < 0.01
+    ]
+    assert len(leads) == 8
+    assert all(abs(y1 - y0) < 0.001 for _, y0, _, y1 in leads)
+
+
+@pytest.mark.kicad
 def test_join_with_pads_draws_only_those_pairs(tmp_path):
     """A coaxial receptacle's centre pin is the one track to draw; its
     ground pads share one number and belong to the pour. pads limits join
