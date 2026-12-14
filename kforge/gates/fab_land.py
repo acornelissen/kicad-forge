@@ -67,8 +67,17 @@ def _pad_geometry(part) -> tuple[tuple[float, float, float, float], ...]:
             if _own_turn(part, land) == 90.0
             else (land.x_mm, land.y_mm, land.size_x_mm, land.size_y_mm)
             for land in part.lands
+            if _is_copper(land)
         )
     )
+
+
+def _is_copper(land) -> bool:
+    """A pad with copper. A paste aperture drawn as its own unnumbered pad
+    on F.Paste only has none, and is not part of the land (dyad.ink's DSBGAs
+    carry TI's square stencil openings that way). A pad that lists no layers
+    is taken as copper."""
+    return not land.layers or any("Cu" in layer for layer in land.layers)
 
 
 def _mismatch(

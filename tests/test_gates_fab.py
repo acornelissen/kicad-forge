@@ -743,6 +743,24 @@ def test_land_pad_drawn_sideways_and_turned_is_the_same_copper(
     assert r.status == "pass", r.findings
 
 
+def test_land_ignores_paste_only_aperture_pads(tmp_path, monkeypatch):
+    """A paste aperture drawn as its own unnumbered pad on F.Paste is no
+    copper: TI's square stencil openings on a DSBGA's round pads doubled its
+    pad count and failed FAB-LAND (dyad.ink Rev B, 2026-12-14)."""
+    _sot_fact(monkeypatch)
+    pcb = tmp_path / "aperture.kicad_pcb"
+    pcb.write_text(
+        PCB.replace(
+            '(pad "1" smd rect (at -1.3 -0.95) (size 0.6 0.7))',
+            '(pad "1" smd rect (at -1.3 -0.95) (size 0.6 0.7))'
+            ' (pad "" smd roundrect (at -1.3 -0.95) (size 0.5 0.6) (layers "F.Paste")'
+            " (roundrect_rratio 0.2))",
+        )
+    )
+    r = FabLand().run(Context(repo=tmp_path, pcb=pcb))
+    assert r.status == "pass", r.findings
+
+
 def test_land_pad_turned_on_the_board_with_its_footprint_still_mismatches(
     tmp_path, monkeypatch
 ):
