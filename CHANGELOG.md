@@ -12,6 +12,10 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.2.15 (2026-12-14)
+
+A flex joined across an offset keeps its conductors' spacing at the bends.
+
 - **`kforge board join` leads run straight out of each pad.** Each lead now
   leaves along its own part's axis nearest the other part, and only the
   middle run crosses any offset. Aimed at the other part's origin, the
