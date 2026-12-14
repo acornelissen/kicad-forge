@@ -12,6 +12,13 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.2.16 (2026-12-14)
+
+- **FAB-LAND ignores paste-only aperture pads.** A stencil opening drawn as
+  its own unnumbered pad on F.Paste has no copper and is not part of the
+  land: TI's square apertures on dyad.ink's DSBGAs doubled their pad count
+  and failed the gate.
+
 ## 0.2.15 (2026-12-14)
 
 A flex joined across an offset keeps its conductors' spacing at the bends.
