@@ -7,6 +7,9 @@ Everything in this folder is what those commands left behind, so you can
 run them yourself and compare. A test in kicad-forge rebuilds this board
 from its circuit on every change, so what you read here stays true.
 
+To build it yourself with an agent, and then break it on purpose, follow
+the [tutorial](tutorial.md).
+
 ![The routed board: USB-C on the left, the regulator in the middle, a Qwiic connector top and bottom](board.png)
 
 **The idea:** power a chain of Qwiic sensor boards from a USB-C cable.

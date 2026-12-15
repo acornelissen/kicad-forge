@@ -16,7 +16,8 @@ board with a mistake it knows about. Every check exists because a real
 bug shipped, or nearly did.
 
 **See it done:** [one board, from an idea to a fab package](examples/qwiic-power/README.md),
-with every command and the output it gave.
+with every command and the output it gave. Then [build it yourself](examples/qwiic-power/tutorial.md)
+with Claude Code, and break it to watch the gates refuse it.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/acornelissen/kicad-forge/main/docs/example-board.png" alt="KiCad 3D render of the worked example: a small green board with a USB-C footprint on the left, a SOT-23-5 regulator and two capacitors in the middle, and two Qwiic connectors on the right" width="560">
