@@ -2,7 +2,8 @@
 
 .claude-plugin/icon.svg -> icon.png (1024 px), docs/banner.svg -> banner.png
 (1280 x 400) and docs/social.svg -> social.png (1280 x 640, the GitHub social
-preview). The banners set text in Avenir Next and Menlo, which macOS ships.
+preview), and docs/pipeline.svg -> pipeline.png (1280 x 330), the README's
+pipeline diagram. The banners set text in Avenir Next and Menlo, which macOS ships.
 
 uv run --no-project --with resvg-py python scripts/render_icon.py
 """
@@ -17,6 +18,7 @@ TARGETS = [
     (ROOT / ".claude-plugin" / "icon.svg", 1024, 1024),
     (ROOT / "docs" / "banner.svg", 1280, 400),
     (ROOT / "docs" / "social.svg", 1280, 640),
+    (ROOT / "docs" / "pipeline.svg", 1280, 330),
 ]
 
 for svg, width, height in TARGETS:

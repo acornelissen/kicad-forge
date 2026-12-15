@@ -18,6 +18,13 @@ bug shipped, or nearly did.
 **See it done:** [one board, from an idea to a fab package](examples/qwiic-power/README.md),
 with every command and the output it gave.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/acornelissen/kicad-forge/main/docs/example-board.png" alt="KiCad 3D render of the worked example: a small green board with a USB-C footprint on the left, a SOT-23-5 regulator and two capacitors in the middle, and two Qwiic connectors on the right" width="560">
+</p>
+<p align="center"><sub>The worked example, built, routed and passed by every gate with kforge
+from <a href="examples/qwiic-power/circuits/board.py">a SKiDL circuit</a>.
+KiCad ships no 3D model for its USB-C receptacle, so J1 shows only its pads.</sub></p>
+
 ## What it is
 
 - **A CLI.** Every `kforge` command is headless and scriptable. It reads
@@ -47,6 +54,10 @@ command is `kforge`. Files it keeps in your board repo start with
 kforge is half of a pair. The agent writes and decides; kforge does the
 KiCad work and checks the result; you set the direction and approve.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/acornelissen/kicad-forge/main/docs/pipeline.png" alt="The pipeline: Idea, Parts, Schematic, Board, Routing and Fab, each with its kforge command. A schematic gate follows Schematic, a layout gate follows Routing and a fab gate follows Fab." width="100%">
+</p>
+
 | Stage | You | The agent | kforge |
 | --- | --- | --- | --- |
 | Idea | Say what the board must do | Writes the brief and records each decision | `kforge decisions lint` keeps the decision log in order |
@@ -55,6 +66,26 @@ KiCad work and checks the result; you set the direction and approve.
 | Board | Draw the outline as DXF in any CAD tool | Places the anchor parts in a small TOML file | `kforge board sync` builds the `.kicad_pcb`: footprints, nets, outline, planes, keep-outs. `kforge board stackup` sets finish, copper and dielectrics. `kforge board rules` raises the design rules to the fab house's floor. `kforge board place` packs every passive beside the pins it serves |
 | Routing | Review power loops and tight escapes | Runs the steps and reads the findings | `kforge board route` (Freerouting), then `fanout`, `stitch`, `fixvias`, `widen`, `clean`, all held to KiCad's DRC. `kforge gate --stage layout` |
 | Fab | Place the order | | `kforge board fab` writes gerbers, BOM and placement file in the house's own format. `kforge gate --stage fab` |
+
+The circuit is Python. This is the worked example's regulator, with
+the LCSC number every later check keys on:
+
+```python
+# 3.3 V regulator (decisions 4 to 7). Pins as TLV755P Table 4-1, DBV.
+u1 = part(
+    "Regulator_Linear",
+    "TLV75533PDBV",
+    ref="U1",
+    value="TLV75533PDBVR",
+    lcsc="C404027",
+    footprint="Package_TO_SOT_SMD:SOT-23-5",
+)
+c1 = capacitor("C1", "1uF", "C15849")
+c2 = capacitor("C2", "1uF", "C15849")
+vbus += u1["IN"], u1["EN"], c1[1]
+v3v3 += u1["OUT"], c2[1]
+gnd += u1["GND"], c1[2], c2[2]
+```
 
 You can enter at any stage and work without an agent. A board drawn by
 hand in KiCad works with the gates, sourcing and fab output just the
