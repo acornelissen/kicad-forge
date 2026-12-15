@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/acornelissen/kicad-forge/main/docs/banner.png" alt="kicad-forge: KiCad boards from an idea to a fab package, driven by a coding agent, checked by gates" width="100%">
+</p>
+
 # kicad-forge
 
 From an idea to a board you can order, with an AI coding agent doing the
