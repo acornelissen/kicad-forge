@@ -12,6 +12,8 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **Gate output:** an accepted override that settles two identical
+  findings is listed once with its count, `key (x2)`, not twice.
 - **License:** kicad-forge is now under the GNU General Public License
   v3.0 or later. 0.2.16 and earlier stay MIT.
 

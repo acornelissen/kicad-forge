@@ -986,3 +986,18 @@ def test_a_relative_path_is_also_looked_for_under_the_repo(
     assert code == 0
     assert str(tmp_path / "hw" / "b.kicad_sch") in out
     assert str(tmp_path / "hw" / "b.kicad_pcb") in out
+
+
+def test_accepted_overrides_name_a_repeated_key_once():
+    """KiCad can report two identical violations (two silk segments of one
+    connector clipped by the same edge). They share a key, one override
+    accepts both, and the accepted line names that key once with its count,
+    as the findings lines do. It used to print the key twice."""
+    from kforge.cli import _accepted_line
+    from kforge.gates.base import Finding
+
+    key = "silk_edge_clearance:J1:8a23cd86"
+    accepted = [Finding(key=key, detail="clipped"), Finding(key=key, detail="clipped")]
+    accepted.append(Finding(key="overhang:J1", detail="overhang"))
+
+    assert _accepted_line(accepted) == (f"accepted overrides: {key} (x2), overhang:J1")

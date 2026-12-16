@@ -132,7 +132,7 @@ def _cmd_gate(args: argparse.Namespace) -> int:
         for note in r.notes if r.findings else ():
             print(f"        note: {note}")
         if r.accepted:
-            print(f"        accepted overrides: {', '.join(f.key for f in r.accepted)}")
+            print(f"        {_accepted_line(r.accepted)}")
         if r.status == "fail":
             print(f"        origin: {r.origin}")
     for warning in warnings:
@@ -173,6 +173,18 @@ def _cmd_gate(args: argparse.Namespace) -> int:
 
 # How many different findings one gate prints before the rest are counted.
 FINDINGS_SHOWN = 20
+
+
+def _accepted_line(accepted) -> str:
+    """The keys of a gate's accepted findings, each named once. Two
+    findings can share a key (KiCad reports two identical violations, and
+    one override accepts both); such a key is written with its count, as
+    _finding_lines writes a repeated finding."""
+    counts: dict[str, int] = {}
+    for f in accepted:
+        counts[f.key] = counts.get(f.key, 0) + 1
+    keys = ", ".join(k + (f" (x{n})" if n > 1 else "") for k, n in counts.items())
+    return f"accepted overrides: {keys}"
 
 
 def _finding_lines(findings, show_all: bool) -> list[str]:
