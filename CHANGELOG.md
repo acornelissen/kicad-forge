@@ -12,6 +12,9 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **License:** kicad-forge is now under the GNU General Public License
+  v3.0 or later. 0.2.16 and earlier stay MIT.
+
 ## 0.2.16 (2026-12-14)
 
 - **FAB-LAND ignores paste-only aperture pads.** A stencil opening drawn as

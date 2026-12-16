@@ -4,6 +4,12 @@ Thanks for helping. kforge exists to stop real boards from going wrong,
 so the bar for a change is evidence: a board it would have saved, a
 datasheet it follows, a test that proves it.
 
+## License
+
+kicad-forge is under the GNU General Public License v3.0 or later (see
+[LICENSE](LICENSE)). By opening a pull request you agree that your
+contribution is licensed under the same terms.
+
 ## Set up
 
 ```sh

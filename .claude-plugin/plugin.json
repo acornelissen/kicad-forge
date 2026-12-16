@@ -7,6 +7,6 @@
   },
   "homepage": "https://github.com/acornelissen/kicad-forge",
   "repository": "https://github.com/acornelissen/kicad-forge",
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "keywords": ["kicad", "pcb", "electronics", "skidl", "freerouting", "jlcpcb", "pcbway", "nextpcb"]
 }

@@ -371,4 +371,8 @@ told the `git mv` that renames it.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+kicad-forge is free software under the
+[GNU General Public License v3.0 or later](LICENSE).
+
+Versions up to 0.2.16 were released under the MIT license, and those
+releases stay MIT.
