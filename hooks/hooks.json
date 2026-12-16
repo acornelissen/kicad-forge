@@ -1,5 +1,5 @@
 {
-  "description": "kicad-forge guard: refuses .kicad_pcb text edits, gerber exports without --layers, and Value changes without an LCSC number",
+  "description": "kicad-forge guard: refuses .kicad_pcb text edits (by the edit tools or sed -i, perl -i, > or tee), gerber exports without --layers, and Value changes without an LCSC number",
   "hooks": {
     "PreToolUse": [
       {
