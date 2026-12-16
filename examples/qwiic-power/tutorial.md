@@ -32,8 +32,10 @@ stage, the next command and the gate.
   /plugin install kicad-forge --marketplace acornelissen/kicad-forge
   ```
 
-  The plugin gives Claude the workflow, the field notes and a guard
-  against edits that would corrupt a board.
+  On older Claude Code versions, run `/plugin marketplace add
+  acornelissen/kicad-forge` and then `/plugin install
+  kicad-forge@kicad-forge`. The plugin gives Claude the workflow, the
+  field notes and a guard against edits that would corrupt a board.
 
 ## 1. Start the repo
 
@@ -45,8 +47,10 @@ git init && git add -A && git commit -m "start from kforge new"
 
 `kforge new` writes a small board that already passes every gate (a
 power LED). `mise run setup` fetches Java and a pinned Freerouting, then
-runs `kforge doctor`, which names any tool you're missing. Commit now, so
-every later step is a diff you can read.
+runs `kforge doctor`, which names any tool you're missing. It also says
+`MISS board files ... not there yet`: the schematic is drawn in step 5,
+so that one is expected. Commit now, so every later step is a diff you
+can read.
 
 Open Claude Code in the folder. Claude reads `CLAUDE.md` first, which
 kforge wrote for it.
@@ -57,7 +61,14 @@ qwiic-power  (qwiic-power.kicad_pcb)
   NEXT  brief      decisions.md still has the starter's Brief
         run:   write the Brief in decisions.md: purpose, connections, power, size, quantity, cost
         check: kforge decisions lint decisions.md
+        tool:  decisions.md
+        you:   say what the board must do
+        golden
+        circuit
+        ...
 ```
+
+The indented names below `NEXT` are the stages still to come.
 
 ## 2. The brief
 
@@ -70,8 +81,14 @@ qwiic-power  (qwiic-power.kicad_pcb)
 
 **Check:** read `decisions.md`. Claude will ask you a few things (a
 current budget, the connector, the board size). Each answer should come
-back as a numbered decision with its reason. This is the one stage where
+back as a numbered decision with its reason. The starter's own decisions
+describe its power LED. Nothing has been built from them yet, so Claude
+should rewrite them rather than add to them. This is the one stage where
 only you know whether it's right.
+
+After this step, `kforge next` names `circuit` as next, because the
+starter's `golden.yaml` still covers the starter's LED. Here you choose
+the parts and write the golden netlist first, in steps 3 and 4.
 
 **Expect:** `kforge decisions lint decisions.md` ends `clean: N decisions
 numbered sequentially`.
@@ -92,7 +109,10 @@ heats a SOT-23-5 (see decision 7 in this folder's
 **Expect:** `kforge source search C404027` shows live stock for the
 regulator. `kforge facts show rotations` lists the parts whose placement
 angle at JLCPCB has been measured. A part with no rotation fact will be
-refused at the fab gate, not guessed.
+refused at the fab gate, not guessed. The resistors and capacitors here
+aren't in that list and don't need to be: they sit on KiCad's own
+two-pad chip footprints, which are drawn the way EasyEDA draws them, so
+JLCPCB's angle and KiCad's agree.
 
 ## 4. What connects to what
 
@@ -136,16 +156,30 @@ parts that have a reason to be somewhere go.
 - **Outline:** draw a 24 x 18 mm rectangle in any CAD tool and save it
   as `outline.dxf`, with its lines on a layer called `OUTLINE`. Or copy
   [this folder's](outline.dxf).
-- **Placement:** tell Claude where the connectors go.
+- **Placement:** tell Claude where the parts that have a reason to be
+  somewhere go: the connectors, the regulator and the three fiducials.
+  `mise run board` packs every resistor and capacitor beside the pins it
+  serves, so those stay out of `place.toml`.
 
 **Ask:**
 
 > USB-C on the left edge, its mouth over the edge as its drawing says.
-> One Qwiic connector top right, one bottom right. Put them in
-> place.toml, then build the board.
+> One Qwiic connector with its cable over the top edge, one over the
+> bottom edge, both on the right. The regulator between them. Three
+> fiducials, not in a line, each at least 3.85 mm from every edge. Put
+> them in place.toml, then build the board.
+
+The USB-C position comes from the connector's drawing: the HRO TYPE-C-31-M-12
+puts the board edge 5.79 mm in front of its rear shell slots, which is
+x = 2.66 mm at rotation 270 on KiCad's footprint. Claude can't know this
+without the drawing, so give it the drawing or the number. This folder's
+[place.toml](place.toml) has every position.
 
 **Check:** open `qwiic-power.kicad_pcb` in KiCad. The passives should
 sit beside the pins they serve: `kforge board place` packed them there.
+On a board this small, a fiducial can land where the packer wanted a
+capacitor. If the layout gate then reports silk findings around one,
+move the fiducial.
 
 **Expect:** `mise run board` ends with the stackup it set, `finish HASL`.
 
@@ -166,8 +200,13 @@ FAIL  FAB-PANEL     13 courtyard(s) checked against 4 Edge.Cuts primitive(s); ..
 NOT SHIPPABLE
 ```
 
-Your numbers and the key after `J1:` may differ: the router doesn't lay
-the same copper twice.
+`mise run route` routes the board, then moves each reference label clear
+of pads, other labels and the edge (`kforge board labels`). Without that
+second step you'd see two dozen silk findings here instead of two.
+
+If your placement differs from this folder's, your numbers and the key
+after `J1:` may differ too. The key is a fingerprint of the violation,
+so it changes when the part or the edge moves.
 
 **Check:** this one is your call. Both findings are the USB-C
 receptacle, whose mouth stands over the edge on purpose. If you agree,
@@ -226,6 +265,11 @@ FAIL  FAB-GOLDEN    board qwiic-power: 2 partial
         [GND] 14/15 members; not yet on this net: C2:2
 ```
 
+PCB-PARITY's other three mismatches are the fiducials' `SKiDL Line`
+field. SKiDL records the line of `board.py` each part was made on, and
+deleting C2 moved those lines. They clear once the board is synced
+again.
+
 ### Swap SDA and SCL on one connector
 
 In `circuits/board.py`, wire J3's pin 3 to SCL and pin 4 to SDA. Capture
@@ -263,6 +307,7 @@ sync, place, route, ...) or a pcbnew script, then run `kforge gate --stage
 layout`.
 ```
 
+The same edit made with `sed -i` or a `>` redirect is refused too.
 Claude should then use `kforge board widen` instead.
 
 ## Next
