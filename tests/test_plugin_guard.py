@@ -52,6 +52,47 @@ def test_refuses_board_text_edits(tool, tool_input):
     assert decision(tool, tool_input) == "deny"
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "sed -i 's/(width 0.25)/(width 0.4)/' main.kicad_pcb",
+        "sed -i '' -e 's/a/b/' pcb/main.kicad_pcb",
+        "cd pcb && sed -i.bak s/a/b/ main.kicad_pcb",
+        "sed -E -i 's/a/b/' main.kicad_pcb",
+        "perl -pi -e 's/a/b/' main.kicad_pcb",
+        "awk -i inplace '{print}' main.kicad_pcb",
+        "cat fixed.txt > main.kicad_pcb",
+        'echo "(via)" >> "my board.kicad_pcb"',
+        "python3 rewrite.py < main.kicad_pcb | tee main.kicad_pcb",
+        "ls\nsed -i s/a/b/ main.kicad_pcb",
+        "LC_ALL=C sed -i s/a/b/ main.kicad_pcb",
+        "sudo perl -pi -e s/a/b/ main.kicad_pcb",
+    ],
+)
+def test_refuses_board_text_edits_from_the_shell(command):
+    """The same edit made with a shell command instead of the Edit tool:
+    an agent refused one way reaches for the other."""
+    assert decision("Bash", {"command": command}) == "deny"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "sed -n '1,20p' main.kicad_pcb",
+        "grep -c '(via' main.kicad_pcb",
+        "kforge board route --pcb main.kicad_pcb",
+        "cp -f main.kicad_pcb backup.kicad_pcb",
+        "kicad-cli pcb drc main.kicad_pcb > drc.txt",
+        "sed -i s/a/b/ notes.md && kforge gate --stage layout --pcb main.kicad_pcb",
+        "git checkout -- main.kicad_pcb",
+        "python3 widen.py main.kicad_pcb",
+        "perl -ne 'print if /via/' main.kicad_pcb",
+    ],
+)
+def test_allows_shell_commands_that_only_read_or_go_through_pcbnew(command):
+    assert decision("Bash", {"command": command}) is None
+
+
 def test_allows_editing_other_files():
     assert (
         decision("Edit", {"file_path": "notes.md", "new_string": "kicad_pcb"}) is None

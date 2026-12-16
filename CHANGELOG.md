@@ -12,6 +12,10 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **Plugin guard:** a shell command that rewrites a `.kicad_pcb` is now
+  refused like an Edit of one: `sed -i`, `perl -i`, `awk -i inplace`, a
+  `>` or `>>` redirect, or `tee`. A script that opens the file itself is
+  still not caught.
 - **kforge new:** the starter's `board` task now packs two-pad passives
   with `kforge board place` (R1 is left to it), and its `route` task
   places reference labels with `kforge board labels`. A new board runs

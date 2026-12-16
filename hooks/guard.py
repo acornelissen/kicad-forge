@@ -2,7 +2,10 @@
 
 Refuses three edits that have cost real boards, before the tool runs:
 
-- text edits of a .kicad_pcb (board files change only through pcbnew)
+- text edits of a .kicad_pcb (board files change only through pcbnew),
+  by the Edit and Write tools or by an obvious shell edit: sed -i, perl -i,
+  awk -i inplace, a > or >> redirect, or tee. A script that opens the file
+  itself is not caught.
 - `kicad-cli pcb export gerbers` without an explicit --layers list
 - a schematic Value change that leaves the LCSC part number behind
 
@@ -18,7 +21,9 @@ Standard library only, and Python 3.9 or later, so it runs under whatever
 from __future__ import annotations
 
 import json
+import os
 import re
+import shlex
 import sys
 
 GERBER_EXPORT = re.compile(r"kicad-cli\s+pcb\s+export\s+gerbers")
@@ -51,6 +56,68 @@ VALUE_PARITY = (
 )
 
 
+# Shell operators that end one command and start the next.
+_SEPARATORS = {";", "&&", "||", "|", "&", "|&"}
+_REDIRECTS = {">", ">>", ">|", "&>", "&>>"}
+
+
+def _commands(command: str) -> list:
+    """The simple commands in a shell line, each as its list of words."""
+    out = []
+    for line in command.splitlines():
+        try:
+            lex = shlex.shlex(line, posix=True, punctuation_chars=True)
+            lex.whitespace_split = True
+            words = list(lex)
+        except ValueError:  # unbalanced quotes: fall back to plain words
+            words = line.split()
+        current: list = []
+        for w in words:
+            if w in _SEPARATORS:
+                out.append(current)
+                current = []
+            else:
+                current.append(w)
+        out.append(current)
+    commands = (_strip_prefix(c) for c in out)
+    return [c for c in commands if c]
+
+
+def _strip_prefix(words: list) -> list:
+    """The command itself, past `VAR=x`, sudo, env or command before it."""
+    i = 0
+    while i < len(words) and (
+        words[i] in ("sudo", "env", "command") or re.match(r"^\w+=", words[i])
+    ):
+        i += 1
+    return words[i:]
+
+
+def _in_place(words: list) -> bool:
+    """sed -i, perl -pi or awk -i inplace: the command rewrites its files."""
+    name = os.path.basename(words[0])
+    flags = [w for w in words[1:] if w.startswith("-") and not w.startswith("--")]
+    if name in ("sed", "gsed", "perl"):
+        return "--in-place" in words or any("i" in f[1:] for f in flags)
+    if name in ("awk", "gawk"):
+        return any(a == "-i" and b == "inplace" for a, b in zip(words, words[1:]))  # noqa: RUF007 - 3.9
+    return False
+
+
+def _shell_writes_board(command: str) -> bool:
+    for words in _commands(command):
+        boards = [w for w in words if w.endswith(".kicad_pcb")]
+        if not boards:
+            continue
+        redirected = any(
+            w in _REDIRECTS and nxt.endswith(".kicad_pcb")
+            for w, nxt in zip(words, words[1:])  # noqa: RUF007 - pairwise is 3.10
+        )
+        if redirected or _in_place(words) or os.path.basename(words[0]) == "tee":
+            return True
+    return False
+
+
 def _new_text(tool: str, tool_input: dict) -> str:
     if tool == "Write":
         return str(tool_input.get("content", ""))
@@ -70,6 +137,8 @@ def check(tool: str, tool_input: dict) -> str | None:
         command = str(tool_input.get("command", ""))
         if GERBER_EXPORT.search(command) and "--layers" not in command:
             return EXPORT_LAYERS
+        if _shell_writes_board(command):
+            return PCB_TEXT_EDIT
         return None
 
     if tool not in ("Write", "Edit", "MultiEdit"):
