@@ -12,6 +12,16 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.2.17 (2026-12-16)
+
+- **License:** kicad-forge is now under the PolyForm Noncommercial
+  License 1.0.0. Noncommercial use stays free; commercial use needs a
+  commercial license (see the README). 0.2.16 and earlier stay MIT.
+  Contributions now need agreement to [CLA.md](CLA.md).
+- **Tutorial:** `examples/qwiic-power/tutorial.md` rebuilds the example
+  board with an agent, step by step, then breaks it on purpose to show
+  what each gate refuses. The README now shows the board, the pipeline
+  and the circuit as code.
 - **Plugin guard:** a shell command that rewrites a `.kicad_pcb` is now
   refused like an Edit of one: `sed -i`, `perl -i`, `awk -i inplace`, a
   `>` or `>>` redirect, or `tee`. A script that opens the file itself is
@@ -22,10 +32,6 @@ sync` and then the gates.
   the same pipeline as the worked example.
 - **Gate output:** an accepted override that settles two identical
   findings is listed once with its count, `key (x2)`, not twice.
-- **License:** kicad-forge is now under the PolyForm Noncommercial
-  License 1.0.0. Noncommercial use stays free; commercial use needs a
-  commercial license (see the README). 0.2.16 and earlier stay MIT.
-  Contributions now need agreement to [CLA.md](CLA.md).
 
 ## 0.2.16 (2026-12-14)
 
