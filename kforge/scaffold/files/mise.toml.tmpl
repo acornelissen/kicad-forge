@@ -29,14 +29,22 @@ run = "kforge sch render --circuit circuits/board.py --out . --name __NAME__"
 [tasks.board]
 description = "Build or update the board from the schematic, outline and placements"
 run = [
+  # The anchors first, where place.toml puts them.
   "kforge board sync --sch __NAME__.kicad_sch --pcb __NAME__.kicad_pcb --outline outline.dxf --layer OUTLINE=Edge.Cuts --place place.toml",
+  # Then every two-pad passive packed beside the pins it serves.
+  "kforge board place --pcb __NAME__.kicad_pcb --anchors place.toml --out pack.toml",
+  "kforge board sync --sch __NAME__.kicad_sch --pcb __NAME__.kicad_pcb --outline outline.dxf --layer OUTLINE=Edge.Cuts --place place.toml --place pack.toml",
   # What the order will say: 1 oz copper, HASL. Change both together with decisions.md.
   "kforge board stackup --pcb __NAME__.kicad_pcb --copper-oz 1 --finish HASL",
 ]
 
 [tasks.route]
-description = "Autoroute the board with Freerouting, replacing its routing"
-run = "kforge board route --pcb __NAME__.kicad_pcb"
+description = "Autoroute the board with Freerouting, replacing its routing, then place the reference labels"
+run = [
+  "kforge board route --pcb __NAME__.kicad_pcb",
+  # Reference labels clear of pads, each other and the edge.
+  "kforge board labels --pcb __NAME__.kicad_pcb",
+]
 
 [tasks.fab]
 description = "Write the fab package to fab/, then run the fab gate"

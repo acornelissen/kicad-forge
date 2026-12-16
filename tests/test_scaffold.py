@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import re
+import shlex
 import tomllib
 from pathlib import Path
 
@@ -229,7 +230,10 @@ def test_every_part_in_the_circuit_is_placed_inside_the_outline(repo):
     # The three fiducials FAB-FIDUCIAL asks for are made in a loop.
     refs |= set(re.findall(r'"(FID\d)"', circuit))
     placed = tomllib.loads((repo / "place.toml").read_text())["place"]
-    assert refs == set(placed) == {"J1", "R1", "D1", "FID1", "FID2", "FID3"}
+    # R1, the one two-pad passive, is left to `kforge board place`, which
+    # the board task runs: the starter shows the pipeline a real board uses.
+    assert refs == {"J1", "R1", "D1", "FID1", "FID2", "FID3"}
+    assert set(placed) == refs - {"R1"}
     for ref, at in placed.items():
         assert 0 < at["x"] < 30 and 0 < at["y"] < 20, ref
 
@@ -295,12 +299,14 @@ def test_the_starter_board_goes_from_circuit_to_a_shippable_fab_package(
     run("gate", "--stage", "sch")
     # The starter's golden netlist is checked, not skipped.
     assert "PASS  SCH-GOLDEN" in capsys.readouterr().out
-    run(
-        "board", "sync", "--sch", sch, "--pcb", pcb, "--outline", "outline.dxf",
-        "--layer", "OUTLINE=Edge.Cuts", "--place", "place.toml",
-    )  # fmt: skip
-    run("board", "stackup", "--pcb", pcb, "--copper-oz", "1", "--finish", "HASL")
-    run("board", "route", "--pcb", pcb)
+    # The board and route tasks as `mise run` would: what a new board's
+    # owner runs is what is proven here.
+    tasks = tomllib.loads((repo / "mise.toml").read_text())["tasks"]
+    for task in ("board", "route"):
+        for command in tasks[task]["run"]:
+            run(*shlex.split(command.removeprefix("kforge ")))
+    out = capsys.readouterr().out
+    assert "packed 1 part(s)" in out and "label(s)" in out
     run("gate", "--stage", "layout")
     run("board", "fab", "--pcb", pcb, "--out", "fab")
     assert (repo / "fab" / "gerbers.zip").is_file()

@@ -12,6 +12,10 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **kforge new:** the starter's `board` task now packs two-pad passives
+  with `kforge board place` (R1 is left to it), and its `route` task
+  places reference labels with `kforge board labels`. A new board runs
+  the same pipeline as the worked example.
 - **Gate output:** an accepted override that settles two identical
   findings is listed once with its count, `key (x2)`, not twice.
 - **License:** kicad-forge is now under the GNU General Public License
