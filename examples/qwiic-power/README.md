@@ -202,7 +202,7 @@ $ kforge gate --stage layout --accept "FAB-PANEL=overhang:J1" \
     --because "the USB-C receptacle's mouth stands over the left edge by design, as its drawing asks; the board is not V-cut on that edge"
 ...
 PASS  PCB-SILK      silk_edge_clearance 2
-        accepted overrides: silk_edge_clearance:J1:8a23cd86, silk_edge_clearance:J1:8a23cd86
+        accepted overrides: silk_edge_clearance:J1:8a23cd86 (x2)
 PASS  PCB-DRC       0 short/clearance/via/width violation(s), 0 unconnected item(s)
 PASS  PCB-PARITY    0 schematic-parity mismatch(es)
 PASS  FAB-DFM       JLCPCB standard: 12 limit(s) checked (3 measured from the board, the rest from its design rules), 3 open question(s) not checked (verified 2026-08-19)
