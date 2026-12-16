@@ -42,7 +42,7 @@ What exists today:
 - **Agent harness:** a Claude Code plugin with the skill, field
   notes and a hook against known mistakes, generated mise tasks, and a reusable GitHub Actions gate.
 
-## Now: open source release
+## Now: public release
 
 The release covers the whole pipeline, from idea to fab, not only the
 half from schematic to fab that is proven today.

@@ -12,6 +12,11 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **License:** kicad-forge is now under the PolyForm Noncommercial
+  License 1.0.0. Noncommercial use stays free; commercial use needs a
+  commercial license (see the README). 0.2.16 and earlier stay MIT.
+  Contributions now need agreement to [CLA.md](CLA.md).
+
 ## 0.2.16 (2026-12-14)
 
 - **FAB-LAND ignores paste-only aperture pads.** A stencil opening drawn as

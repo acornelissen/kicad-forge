@@ -4,6 +4,8 @@
 
 ## Checked
 
+- [ ] I agree to the [Contributor License Agreement](https://github.com/acornelissen/kicad-forge/blob/main/CLA.md)
+      for this contribution
 - [ ] `mise run test:fast` and `mise run lint` pass
 - [ ] A bug fix starts with a test that failed because of the bug
 - [ ] A test changed only because the intended behaviour changed, and the

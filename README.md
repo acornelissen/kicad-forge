@@ -371,4 +371,15 @@ told the `git mv` that renames it.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+kicad-forge is free for noncommercial use under the
+[PolyForm Noncommercial License 1.0.0](LICENSE): personal and hobby
+projects, study, research, and use by charities, schools, public research
+and government bodies.
+
+Any commercial use needs a commercial license. That includes designing a
+board you or your employer will sell, and using kforge in a business. To ask
+for one, [open an issue](https://github.com/acornelissen/kicad-forge/issues/new)
+titled "Commercial license".
+
+Versions up to 0.2.16 were released under the MIT license, and those
+releases stay MIT.

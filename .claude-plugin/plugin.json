@@ -7,6 +7,6 @@
   },
   "homepage": "https://github.com/acornelissen/kicad-forge",
   "repository": "https://github.com/acornelissen/kicad-forge",
-  "license": "MIT",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "keywords": ["kicad", "pcb", "electronics", "skidl", "freerouting", "jlcpcb", "pcbway", "nextpcb"]
 }

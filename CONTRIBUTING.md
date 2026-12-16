@@ -4,6 +4,15 @@ Thanks for helping. kforge exists to stop real boards from going wrong,
 so the bar for a change is evidence: a board it would have saved, a
 datasheet it follows, a test that proves it.
 
+## License and the CLA
+
+kicad-forge is free for noncommercial use and sold for commercial use
+(see the README's License section). To keep that possible, every pull
+request needs agreement to the [Contributor License Agreement](CLA.md):
+you keep your copyright and grant the maintainer the right to license
+your contribution under either license. Tick the box in the pull request
+template to agree.
+
 ## Set up
 
 ```sh

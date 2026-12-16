@@ -29,7 +29,8 @@ dependencies = [
     # NextPCB takes its BOM as .xls/.xlsx (kforge/board/fab.py).
     "openpyxl>=3.1",
 ]
-license = "MIT"
+license = "PolyForm-Noncommercial-1.0.0"
+license-files = ["LICENSE"]
 authors = [{ name = "Albert Cornelissen" }]
 
 [project.urls]
