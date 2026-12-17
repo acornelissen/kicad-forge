@@ -7,24 +7,26 @@ A net declares its current in kforge.toml, beside its voltage:
     fault_amps = 3.0    # optional: what it must survive
     source = "J1"       # the part the current comes from
     rise_k = 10         # optional: the temperature rise allowed, K
+    load = "U3"         # optional: the part it goes to
 
 The gate sweeps circles out from the source's pads on that net
-(kforge.model.ampacity.min_ampacity) as far as the net's farthest pad, and
+(kforge.model.ampacity.min_ampacity) as far as the load's nearest pad on
+it, or without a load as far as the net's farthest pad, and
 takes the narrowest copper any circle crosses, every layer summed: the
 current that leaves the source crosses each circle once, whatever path it
 takes. That copper must carry fault_amps, or amps when no fault figure is
 given, at rise_k by IPC-2221.
 
-A branch that runs past the net's real load to a small one (a sense
-divider at the far end) is counted as if the whole current crossed it, and
-fails: accept that finding, naming the net.
+Without a load, a branch that runs past the net's real load to a small
+one (a sense divider at the far end) is counted as if the whole current
+crossed it, and fails: name the load.
 """
 
 from __future__ import annotations
 
 from kforge import ForgeError
 from kforge.gates.base import Context, Finding, finish, na
-from kforge.model.ampacity import far_end, min_ampacity, source_cluster
+from kforge.model.ampacity import far_end, min_ampacity, reach, source_cluster
 
 _STEP_MM = 0.2
 
@@ -94,11 +96,31 @@ class PcbAmpacity:
                     )
                 )
                 continue
-            far = far_end(design, net, spec.source, cx, cy)
+            if spec.load is not None:
+                far = reach(design, net, spec.load, cx, cy)
+                if far is None or spec.load == spec.source:
+                    if spec.load == spec.source:
+                        why = f"{spec.load} is its source"
+                    elif spec.load not in design.parts:
+                        why = f"its load, {spec.load}, is not on this board"
+                    else:
+                        why = f"its load, {spec.load}, has no pad on {net}"
+                    findings.append(
+                        Finding(
+                            key=f"{net}:load",
+                            detail=(
+                                f"{net}: {why}: name the part the current goes "
+                                f'to as [nets."{net}"] load'
+                            ),
+                        )
+                    )
+                    continue
+            else:
+                far = far_end(design, net, spec.source, cx, cy)
             if far is None:
                 findings.append(
                     Finding(
-                        key=f"{net}:load",
+                        key=f"{net}:no-load",
                         detail=(
                             f"{net}: no part but {spec.source} has a pad on it, "
                             "so the current has nowhere to go"
@@ -116,8 +138,9 @@ class PcbAmpacity:
                     Finding(
                         key=net,
                         detail=(
-                            f"{net}: its narrowest copper, {r_at:.1f} mm from "
-                            f"{spec.source}'s pads, carries {amps:.2f} A at "
+                            f"{net}: its narrowest copper"
+                            + (f" to {spec.load}" if spec.load else "")
+                            + f", {r_at:.1f} mm from {spec.source}'s pads, carries {amps:.2f} A at "
                             f"{spec.rise_k:g} K rise; it must carry {need:g} A "
                             f"({which}). Widen the track or pour there"
                         ),

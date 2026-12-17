@@ -153,9 +153,10 @@ class NetSpec:
     fault_amps: float | None = None
     source: str | None = None
     rise_k: float = 10.0
+    load: str | None = None
 
 
-_NET_KEYS = ("volts", "amps", "fault_amps", "source", "rise_k")
+_NET_KEYS = ("volts", "amps", "fault_amps", "source", "rise_k", "load")
 
 
 def _number(net: str, entry: dict, key: str) -> float | None:
@@ -189,10 +190,18 @@ def _net_spec(net: str, entry: object) -> NetSpec:
             f'{CONFIG}: [nets."{net}"]: source is the reference of the part the '
             'current comes from, such as "J1"'
         )
-    if amps is None and (fault is not None or rise is not None or source):
+    load = entry.get("load")
+    if load is not None and (not isinstance(load, str) or not load.strip()):
         raise ForgeError(
-            f'{CONFIG}: [nets."{net}"]: fault_amps, rise_k and source go with '
-            "amps, the current the net carries"
+            f'{CONFIG}: [nets."{net}"]: load is the reference of the part the '
+            'current goes to, such as "U3"'
+        )
+    if amps is None and (
+        fault is not None or rise is not None or source or load is not None
+    ):
+        raise ForgeError(
+            f'{CONFIG}: [nets."{net}"]: fault_amps, rise_k, source and load go '
+            "with amps, the current the net carries"
         )
     if amps is not None and not source:
         raise ForgeError(
@@ -201,7 +210,7 @@ def _net_spec(net: str, entry: object) -> NetSpec:
         )
     return NetSpec(
         volts=volts, amps=amps, fault_amps=fault, source=source,
-        rise_k=10.0 if rise is None else rise,
+        rise_k=10.0 if rise is None else rise, load=load,
     )  # fmt: skip
 
 
@@ -217,6 +226,7 @@ def net_specs(repo: Path, board: str | tuple[str, ...]) -> dict[str, NetSpec]:
         fault_amps = 3.0    # optional: what it must survive
         source = "J1"       # the part the current comes from
         rise_k = 10         # optional: the temperature rise allowed, K
+        load = "U3"         # optional: the part it goes to
 
     A net is named as the netlist names it. `volts` is the highest DC the
     net runs at, which is where a ceramic capacitor on it keeps the least.

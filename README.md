@@ -320,14 +320,16 @@ amps = 2.0          # what it carries, steady
 fault_amps = 3.0    # optional: what it must survive
 source = "J1"       # the part the current comes from
 rise_k = 10         # optional: the temperature rise allowed, K (default 10)
+load = "U3"         # optional: the part the current goes to
 ```
 
-PCB-AMPACITY sweeps circles out from the source's pads to the net's
-farthest pad and finds the narrowest copper on the way, every layer
-added up. It fails when that copper carries less than `fault_amps`, or
-`amps` when no fault figure is given. A branch that runs past the load to
-a small part is counted as if it carried the whole current: accept that
-finding for the net.
+PCB-AMPACITY sweeps circles out from the source's pads to the load's
+nearest pad on the net, or without a load to the net's farthest pad, and
+finds the narrowest copper on the way, every layer added up. It fails
+when that copper carries less than `fault_amps`, or `amps` when no fault
+figure is given. Name the load when a branch runs on past it to a small
+part, such as a sense divider: past the load the sweep counts that branch
+as if it carried the whole current.
 
 A repo with one KiCad project per folder needs no `[board]` paths: each
 board is found by its project.
