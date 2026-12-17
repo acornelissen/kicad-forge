@@ -57,6 +57,8 @@ def test_a_board_declares_its_nets_voltages_and_one_board_adds_its_own(tmp_path)
         ('amps = 0\nsource = "J1"', "amps must be more than 0"),
         ('amps = 1\nsource = ""', "source is the reference"),
         ("fault_amps = 3", "go with amps"),
+        ('load = "U1"', "go with amps"),
+        ('amps = 1\nsource = "J1"\nload = 3', "load is the reference"),
     ],
 )
 def test_a_net_written_any_other_way_is_refused(tmp_path, entry, says):
@@ -71,10 +73,10 @@ def test_a_net_declares_its_current_and_a_board_adds_to_it_key_by_key(tmp_path):
     repo = _toml(
         tmp_path,
         '[nets.VBAT]\nvolts = 4.2\namps = 2\nsource = "J1"\n\n'
-        "[boards.main.nets.VBAT]\nfault_amps = 3\nrise_k = 20\n",
+        '[boards.main.nets.VBAT]\nfault_amps = 3\nrise_k = 20\nload = "U3"\n',
     )
     assert net_specs(repo, "main")["VBAT"] == NetSpec(
-        volts=4.2, amps=2.0, fault_amps=3.0, source="J1", rise_k=20.0
+        volts=4.2, amps=2.0, fault_amps=3.0, source="J1", rise_k=20.0, load="U3"
     )
     assert net_specs(repo, "flex")["VBAT"] == NetSpec(volts=4.2, amps=2.0, source="J1")
     assert net_config(repo, "main") == {"VBAT": 4.2}

@@ -443,3 +443,18 @@ def far_end(design, net: str, source: str, cx: float, cy: float) -> float | None
                 d = math.hypot(x - cx, y - cy)
                 far = d if far is None else max(far, d)
     return far
+
+
+def reach(design: Design, net: str, ref: str, cx: float, cy: float) -> float | None:
+    """How far from (cx, cy) the nearest of `ref`'s pads on `net` is: where
+    the current reaches that part. None when it has none."""
+    part = design.parts.get(ref)
+    if part is None:
+        return None
+    found = [
+        math.hypot(x - cx, y - cy)
+        for x, y in (
+            absolute_pad_center(part, land) for land in part.lands if land.net == net
+        )
+    ]
+    return min(found) if found else None

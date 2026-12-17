@@ -88,8 +88,8 @@ before routing a board.
   the net's farthest pad; when a branch runs on past the load, set
   `--r-max` so it ends at the load pad, or past it the sweep measures that
   branch (a 0.5 mm charger branch read as a 1.74 A VBAT bottleneck).
-  PCB-AMPACITY cannot be told where the load is: accept its finding for
-  such a net, after checking the copper to the load with `--r-max`.
+  For PCB-AMPACITY, name the load in kforge.toml (`[nets.VBAT] load =
+  "U3"`) and the sweep stops at its nearest pad.
 - **Freerouting won't stitch SMD pads to planes.** `kforge board stitch`
   does, and holds each via it adds to KiCad's DRC. A hand-written stitching
   pass must check collisions against rule areas, pads, vias **and tracks**:

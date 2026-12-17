@@ -14,9 +14,9 @@ sync` and then the gates.
 
 - **PCB-AMPACITY holds a net to the current it carries.** A net declares
   it in kforge.toml beside its voltage (`[nets.VBAT] amps = 2.0, source =
-  "J1"`, with optional `fault_amps` and `rise_k`), and the layout and fab
-  stages sweep the net's copper from the source to its farthest pad, as
-  `kforge ampacity check` does. Before, a battery net routed at its net
+  "J1"`, with optional `fault_amps`, `rise_k` and `load`), and the layout
+  and fab stages sweep the net's copper from the source to the load, or
+  without one to the net's farthest pad, as `kforge ampacity check` does. Before, a battery net routed at its net
   class's minimum width shipped: nothing ran the check.
 - **The ampacity sweep measures thin tracks exactly.** It sampled each
   circle at a fixed 360 points, 0.35 mm apart 20 mm from the source, so a
