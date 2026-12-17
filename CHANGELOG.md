@@ -19,8 +19,10 @@ sync` and then the gates.
   by LCSC number) or on KiCad's own Connector_Card, Connector_USB or
   Connector_FFC-FPC footprints now needs a rule area that keeps
   footprints out, in its footprint or on the board touching its
-  courtyard. A part across the board edge passes. kforge ships the fact
-  for Molex's 104031-0811 microSD socket (C585350).
+  courtyard. A part across the board edge passes. kforge ships facts for
+  Molex's 104031-0811 microSD socket (C585350) and Hirose's FH34SRJ
+  6, 10, 24 and 30-way FPC connectors (C224194, C324723, C324726,
+  C324727).
 - **`kforge board stackup --type N=core|prepreg` sets a dielectric's
   type.** Only KiCad's Board Setup could, and dyad.ink's two 4-layer
   boards called the same build each way round. The type is read back
