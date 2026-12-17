@@ -430,3 +430,21 @@ def test_a_fact_with_no_pad_record_is_matched_by_name_as_before():
     assert (
         resolve_placement("m:SOT-23", old, Nonpolar((), ()), pads=turned).status == "ok"
     )
+
+
+def test_a_cap_rule_s_effective_minimum_is_a_number_above_zero(tmp_path):
+    from kforge.facts.parts import read_part_fact
+
+    head = (
+        'lcsc = "C100001"\nmpn = "X"\nsource = "X rev 1"\nverified_on = "2026-12-17"\n'
+        '[[require]]\npins = ["OUT"]\nwhy = "p1"\n'
+    )
+    path = tmp_path / "C100001.toml"
+    path.write_text(head + 'cap = { min_uf = 1.0, effective_uf = 0.5, to = "GND" }\n')
+    assert read_part_fact(path).rules[0].effective_uf == 0.5
+    for bad in ("0", "true", '"0.5"'):
+        path.write_text(
+            head + f'cap = {{ min_uf = 1.0, effective_uf = {bad}, to = "GND" }}\n'
+        )
+        with pytest.raises(ForgeError, match="effective_uf must be a number above 0"):
+            read_part_fact(path)

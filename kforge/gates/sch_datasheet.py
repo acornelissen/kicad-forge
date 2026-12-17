@@ -25,6 +25,7 @@ import re
 
 from kforge import ForgeError
 from kforge.facts import fact_conflicts
+from kforge.facts.bias import BiasFact, load_bias_facts
 from kforge.facts.parts import PartFact, Rule, load_part_facts
 from kforge.gates.base import Context, Finding, finish, na, unchecked
 from kforge.sch.read import load_hierarchy, to_design
@@ -228,6 +229,169 @@ class _Circuit:
         )
 
 
+def _short(rule, nominal: float, left: float, volts: float | None) -> str:
+    """What a capacitance falls short of for a cap rule, as the rest of a
+    sentence, or "" when it is enough: `nominal` as marked, `left` at
+    `volts` after DC bias."""
+    if nominal < rule.min_uf * _SLACK:
+        return f"at least {rule.min_uf:g} uF"
+    if rule.effective_uf is not None and left < rule.effective_uf * _SLACK:
+        at = f" at {volts:g} V" if volts is not None else ""
+        return f"at least {rule.effective_uf:g} uF left{at} after DC bias"
+    return ""
+
+
+def _shared(caps, *, at_marked: bool) -> list[tuple[float, float, str]]:
+    """Capacitors as (nominal, left, ref), largest first. `caps` holds None
+    for what one that could not be derated keeps: it counts as its marked
+    value, or as nothing."""
+    counted = [
+        (n, (n if at_marked else 0.0) if left is None else left, ref)
+        for n, left, ref in caps
+    ]
+    return sorted(counted, key=lambda c: (-c[1], -c[0], c[2]))
+
+
+def _asks(rule, volts: float | None) -> str:
+    """What a cap rule asks of a capacitor, as the middle of a sentence."""
+    asks = f"at least {rule.min_uf:g} uF"
+    if rule.effective_uf is not None:
+        at = f" at {volts:g} V" if volts is not None else ""
+        asks += f", with at least {rule.effective_uf:g} uF left{at} after DC bias"
+    return asks
+
+
+def _matched(alone, counted, volts: float | None) -> list[bool]:
+    """Which of the alone rules gets a capacitor of its own that meets it,
+    `counted` as _shared gives them. The most rules that can each have one
+    do (a maximum matching, by augmenting paths), the larger requests
+    placed first: one rule may ask for more nominal capacitance and another
+    for more left after DC bias, so no single order of the capacitors
+    serves every board."""
+    owner: dict[int, int] = {}  # capacitor: rule
+
+    def fits(r: int, c: int) -> bool:
+        n, left, _ = counted[c]
+        return not _short(alone[r][3], n, left, volts)
+
+    def place(r: int, seen: set[int]) -> bool:
+        for c in range(len(counted)):
+            if c in seen or not fits(r, c):
+                continue
+            seen.add(c)
+            if c not in owner or place(owner[c], seen):
+                owner[c] = r
+                return True
+        return False
+
+    return [place(r, set()) for r in range(len(alone))]
+
+
+class _Derating:
+    """What each capacitor keeps at the DC voltage across it: its curve
+    (kforge.facts.bias) read at the difference of its two nets' declared
+    voltages. What stops a capacitor being derated is kept, once for each
+    missing voltage or curve however many rules met it, for findings()."""
+
+    def __init__(self, volts: dict[str, float], curves: dict[str, BiasFact], parts):
+        self.volts = volts
+        self.curves = curves
+        self.parts = parts
+        self.undeclared: dict[str, set[str]] = {}  # net: capacitors on it
+        self.no_curve: dict[str, set[str]] = {}  # LCSC number, or ref: refs
+        self.beyond: dict[str, tuple[BiasFact, float, set[str]]] = {}
+        self.derated: set[str] = set()
+
+    def across(self, pair) -> float | None:
+        """The DC voltage across a capacitor between these two nets, or
+        None when either net has no declared voltage."""
+        a, b = sorted(pair)
+        if a not in self.volts or b not in self.volts:
+            return None
+        return abs(self.volts[a] - self.volts[b])
+
+    def _curve(self, ref: str) -> BiasFact | None:
+        part = self.parts.get(ref)
+        return self.curves.get(part.lcsc) if part and part.lcsc else None
+
+    def left(self, ref: str, pair) -> float | None:
+        """The capacitance `ref` keeps between the two nets, or None when it
+        cannot be worked out (blame says why)."""
+        curve, volts = self._curve(ref), self.across(pair)
+        if curve is None or volts is None:
+            return None
+        left = curve.uf_at(volts)
+        if left is not None:
+            self.derated.add(ref)
+        return left
+
+    def blame(self, ref: str, pair) -> None:
+        """Keep why `ref` could not be derated, for a verdict that turned
+        on it."""
+        for net in sorted(pair):
+            if net not in self.volts:
+                self.undeclared.setdefault(net, set()).add(ref)
+        curve = self._curve(ref)
+        if curve is None:
+            part = self.parts.get(ref)
+            self.no_curve.setdefault(
+                part.lcsc if part and part.lcsc else ref, set()
+            ).add(ref)
+            return
+        volts = self.across(pair)
+        if volts is not None and curve.uf_at(volts) is None:
+            _, worst, refs = self.beyond.get(curve.lcsc, (curve, 0.0, set()))
+            self.beyond[curve.lcsc] = (curve, max(worst, volts), refs | {ref})
+
+    def findings(self) -> list[Finding]:
+        out = []
+        counted = "Whether the rule is met turns on it"
+        for net, refs in sorted(self.undeclared.items()):
+            out.append(
+                Finding(
+                    key=f"volts:{net}",
+                    detail=(
+                        f"{net} has no declared DC voltage, so {', '.join(sorted(refs))} "
+                        "on it cannot be derated for a rule that asks for capacitance "
+                        f"after DC bias. Declare it in kforge.toml: "
+                        f'[nets."{net}"] volts = N, the highest it runs at. '
+                        f"{counted}"
+                    ),
+                )
+            )
+        for key, refs in sorted(self.no_curve.items()):
+            if key in refs:  # keyed on the reference: the part has no number
+                why = (
+                    f"{key} has no LCSC number, so no DC-bias curve can be found for it"
+                )
+            else:
+                why = (
+                    f"{', '.join(sorted(refs))} ({key}) has no DC-bias curve fact. "
+                    f"Write kforge.facts/bias/{key}.toml from the manufacturer's data"
+                )
+            out.append(
+                Finding(
+                    key=f"bias:{key}",
+                    detail=(
+                        f"{why}: a rule asks for capacitance after DC bias. {counted}"
+                    ),
+                )
+            )
+        for lcsc, (curve, worst, refs) in sorted(self.beyond.items()):
+            out.append(
+                Finding(
+                    key=f"bias:{lcsc}",
+                    detail=(
+                        f"{', '.join(sorted(refs))} ({lcsc}) sit at up to {worst:g} V, "
+                        f"and its DC-bias curve stops at {curve.top_volts:g} V "
+                        f"({curve.source}). Extend the curve from the "
+                        f"manufacturer's data. {counted}"
+                    ),
+                )
+            )
+        return out
+
+
 def _checked(ref: str, circuit: _Circuit) -> bool:
     return len(circuit.pins.get(ref, ())) > 2 and _prefix(ref) not in _NOT_CHECKED
 
@@ -287,11 +451,15 @@ class SchDatasheet:
 
         facts = load_part_facts(ctx.repo)
         # A repo's fact stands in for the shipped one, and says so: a
-        # weaker copy passes a circuit the shipped fact would refuse.
+        # weaker copy passes a circuit the shipped fact would refuse. So
+        # does a repo's DC-bias curve, which can do the same.
         findings: list[Finding] = [
-            Finding(key=f"fact:{c.key}", detail=c.detail)
+            Finding(
+                key=f"fact:{c.key}" if c.kind == "part" else f"fact:bias:{c.key}",
+                detail=c.detail,
+            )
             for c in fact_conflicts(ctx.repo)
-            if c.kind == "part"
+            if c.kind in ("part", "bias")
         ]
         without: dict[str, list[str]] = {}
         with_fact: list[tuple[str, PartFact]] = []
@@ -344,7 +512,9 @@ class SchDatasheet:
                 rules += 1
                 if applies:
                     findings += self._one(ref, fact, rule, circuit, wanted_caps)
-        findings += self._capacitors(wanted_caps, circuit)
+        derating = _Derating(ctx.net_volts(), load_bias_facts(ctx.repo), parts)
+        findings += self._capacitors(wanted_caps, circuit, derating)
+        findings += derating.findings()
 
         return finish(
             self,
@@ -355,6 +525,11 @@ class SchDatasheet:
             + (
                 f"; {aside} more set aside as for a configuration this board is not in"
                 if aside
+                else ""
+            )
+            + (
+                f"; {len(derating.derated)} capacitor(s) derated for DC bias"
+                if derating.derated
                 else ""
             ),
         )
@@ -593,57 +768,121 @@ class SchDatasheet:
             )
         return ""
 
-    def _capacitors(self, wanted_caps, circuit) -> list[Finding]:
+    def _capacitors(self, wanted_caps, circuit, derating) -> list[Finding]:
         """Each rule that asks for a capacitor between two nets needs one of
         its own, large enough. The largest request takes the largest
         capacitor, and so on down: if that leaves a request without one, no
         other sharing-out would have served it.
 
+        A rule with `effective_uf` asks for that much to be left at the DC
+        voltage across the capacitor, as well as for its nominal minimum.
+        On a pair of nets such a rule asks about, each capacitor counts as
+        what it keeps there (_Derating). One that cannot be derated, for
+        want of its curve or a declared voltage, is counted both ways: as
+        nothing and at its marked value. A rule met either way, or missed
+        either way, is settled; only where the two differ is the missing
+        curve or voltage the finding.
+
         A rule marked `together` is met by all the capacitors between the
         two nets added up, and takes none from the others. A rule's maximum
-        is always of them all: it is the load the pin sees."""
+        is always of them all, at their marked values: it is the load the
+        pin sees."""
         out = []
         for pair, wanted in sorted(wanted_caps.items(), key=lambda kv: sorted(kv[0])):
             fitted = circuit.caps.get(pair, [])
             unread = [ref for ref, uf in fitted if uf is None]
-            have = sorted((uf for _, uf in fitted if uf is not None), reverse=True)
-            total = sum(have)
+            derate = any(w[3].effective_uf is not None for w in wanted)
+            volts = derating.across(pair) if derate else None
+            # (nominal, left at the voltage across or None, ref)
+            caps = [
+                (uf, derating.left(ref, pair) if derate else uf, ref)
+                for ref, uf in fitted
+                if uf is not None
+            ]
+            unknown = [c for c in caps if c[1] is None]
             a, b = sorted(pair)
             there = (
-                f"{len(have)} capacitor(s) between {a} and {b} "
-                f"({', '.join(f'{v:g} uF' for v in have) or 'none'})"
+                f"{len(caps)} capacitor(s) between {a} and {b} ("
+                + (
+                    ", ".join(
+                        f"{nominal:g} uF"
+                        + (
+                            f", {left:.2g} uF left at {volts:g} V"
+                            if derate and left is not None
+                            else ""
+                        )
+                        for nominal, left, _ in caps
+                    )
+                    or "none"
+                )
+                + ")"
             )
             if unread:
                 there += f"; could not read a capacitance from {', '.join(unread)}"
-            wanted = sorted(wanted, key=lambda w: (-w[0], w[1], w[2]))
+
+            pessimist = _shared(caps, at_marked=False)
+            optimist = _shared(caps, at_marked=True)
+
+            wanted = sorted(
+                wanted,
+                key=lambda w: (-(w[3].effective_uf or 0), -w[0], w[1], w[2]),
+            )
             alone = [w for w in wanted if not w[3].together]
-            for i, (min_uf, ref, pin, rule, fact) in enumerate(alone):
-                if i < len(have) and have[i] >= min_uf * _SLACK:
+            low = _matched(alone, pessimist, volts)
+            high = _matched(alone, optimist, volts)
+            for (_, ref, pin, rule, fact), met, could in zip(
+                alone, low, high, strict=True
+            ):
+                if met:
                     continue
-                out.append(
-                    Finding(
-                        key=f"{ref}:{pin}:cap",
-                        detail=(
-                            f"{ref} pin {pin} needs a capacitor of its own, at "
-                            f"least {min_uf:g} uF, to the net of pin {rule.to}. "
-                            f"{len(alone)} such request(s) here and {there}: "
-                            f"{rule.why} ({fact.source})"
-                        ),
-                    )
-                )
-            for min_uf, ref, pin, rule, fact in wanted:
-                cite = f"{rule.why} ({fact.source})"
-                if rule.together and total < min_uf * _SLACK:
+                if not could:
                     out.append(
                         Finding(
                             key=f"{ref}:{pin}:cap",
                             detail=(
-                                f"{ref} pin {pin} needs at least {min_uf:g} uF to "
-                                f"the net of pin {rule.to} from its capacitors "
-                                f"together, and has {total:g} uF: {there}: {cite}"
+                                f"{ref} pin {pin} needs a capacitor of its own, "
+                                f"{_asks(rule, volts)}, to the net of pin "
+                                f"{rule.to}. {len(alone)} such request(s) here "
+                                f"and {there}: {rule.why} ({fact.source})"
                             ),
                         )
                     )
+                    continue
+                # Met only if a capacitor that could not be derated keeps
+                # enough: those large enough to serve are to blame.
+                for n, _, r in unknown:
+                    if not _short(rule, n, n, volts):
+                        derating.blame(r, pair)
+            for _, ref, pin, rule, fact in wanted:
+                cite = f"{rule.why} ({fact.source})"
+                if rule.together:
+                    low = _short(
+                        rule,
+                        sum(c[0] for c in pessimist),
+                        sum(c[1] for c in pessimist),
+                        volts,
+                    )
+                    nominal = sum(c[0] for c in optimist)
+                    left = sum(c[1] for c in optimist)
+                    high = _short(rule, nominal, left, volts)
+                    if high:
+                        has = f"{nominal:g} uF"
+                        if rule.effective_uf is not None and volts is not None:
+                            has += f", {left:.2g} uF left at {volts:g} V"
+                        out.append(
+                            Finding(
+                                key=f"{ref}:{pin}:cap",
+                                detail=(
+                                    f"{ref} pin {pin} needs {high} to the net of "
+                                    f"pin {rule.to} from its capacitors together, "
+                                    f"and has {has}: {there}: {cite}"
+                                ),
+                            )
+                        )
+                    elif low:
+                        for _, _, r in unknown:
+                            derating.blame(r, pair)
+                total = sum(c[0] for c in caps)
                 if rule.max_uf is not None and total > rule.max_uf * (2 - _SLACK):
                     out.append(
                         Finding(

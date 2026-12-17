@@ -10,7 +10,7 @@ verified_on = "2026-12-06"
 
 [[require]]
 pins = ["5"]
-cap = { min_uf = 1.0, to = "2" }
+cap = { min_uf = 1.0, effective_uf = 0.5, to = "2" }
 why = "OUT needs a capacitor to ground for stability: C_OUT is 1 uF minimum in section 6.3 p5 (0.5 uF effective required), Table 5-1 p3, section 8.1.2 p23"
 
 [[require]]

@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
-from kforge.config import board_config, board_names
+from kforge.config import board_config, board_names, net_config
 from kforge.gates.overrides import Override
 from kforge.kicad import drc_json, erc_json
 from kforge.model import Design
@@ -97,6 +97,11 @@ class Context:
         """kforge.toml's [board] settings for this board, [boards.<name>]
         applied (kforge.config.board_config)."""
         return board_config(self.repo, self.board_names)
+
+    def net_volts(self) -> dict[str, float]:
+        """kforge.toml's declared DC voltage for each net of this board
+        (kforge.config.net_config)."""
+        return net_config(self.repo, self.board_names)
 
     def load_pcb(self) -> Design:
         """Parsed self.pcb, memoized: a stage run shares one Context across

@@ -145,6 +145,21 @@ rotation re-measured, the land compared with the cited figure, or each
 requirement read on the cited page. A fact
 confirmed by an assembled board is worth noting in the pull request.
 
+Where the datasheet gives a minimum after DC-bias derating ("effective
+capacitance"), the cap rule carries it as `effective_uf`, beside the
+nominal `min_uf` (the same number when the datasheet gives only the
+effective one). Say "effective" in the `why`.
+
+**DC-bias curves** (`kforge/facts/bias/<LCSC>.toml`) must give:
+
+- `mpn` and `source`: the manufacturer's own data for that exact part
+  number, with where to find it again (a product page's URL, a
+  characteristic file), its test conditions and the date it was fetched
+- `verified_on`: the date
+- `points`: (volts, uF) from 0 V, read from numeric data where the
+  manufacturer publishes it. Say so when a value was read off a plot.
+  Never fill a curve from a similar part or a rule of thumb.
+
 Volatile data (stock, price, lead time) is never stored as a fact.
 
 ## Field notes

@@ -242,6 +242,24 @@ cap = { min_uf = 1.0, to = "GND" }
 why = "C_OUT is 1 uF minimum: section 6.3 p5"
 ```
 
+A ceramic capacitor loses capacitance under DC bias: a 4.7 uF 0402 keeps
+about 1.7 uF at 3.3 V. Where a datasheet states its minimum after
+derating, the rule says so with `effective_uf`, and SCH-DATASHEET reads
+each capacitor's DC-bias curve, a fact keyed by its LCSC number in
+`bias/`, at the voltage the board declares for the net:
+
+```toml
+# kforge.facts/parts/C2860046.toml
+cap = { min_uf = 1.0, effective_uf = 0.5, to = "GND" }
+
+# kforge.toml
+[nets.V3V3]
+volts = 3.3
+```
+
+A capacitor with no curve, or on a net with no declared voltage, is a
+finding only where the rule's verdict turns on it.
+
 ## Proven in hardware
 
 Boards built with kforge so far went through fab and assembly with no DFM
@@ -289,6 +307,10 @@ fab = "nextpcb"        # jlcpcb (default), pcbway, nextpcb, jlcpcb-flex, nextpcb
 fab = "nextpcb-flex"
 layers = 1
 ```
+
+`[nets.NAME]` gives a net's DC voltage, the highest it runs at, for the
+part rules that ask for capacitance after DC bias. `[boards.<name>.nets]`
+adds to it for one board.
 
 A repo with one KiCad project per folder needs no `[board]` paths: each
 board is found by its project.

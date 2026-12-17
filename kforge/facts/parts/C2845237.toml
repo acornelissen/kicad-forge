@@ -17,12 +17,12 @@ verified_on = "2026-12-07"
 
 [[require]]
 pins = ["10"]
-cap = { min_uf = 4.0, to = "8" }
+cap = { min_uf = 4.0, effective_uf = 4.0, to = "8" }
 why = "C_I, the effective capacitance connected to VIN, is 4 uF minimum (5 uF nominal); effective after derating, not nominal: Recommended Operating Conditions section 8.3 p5"
 
 [[require]]
 pins = ["6"]
-cap = { min_uf = 7.0, to = "8" }
+cap = { min_uf = 7.0, effective_uf = 7.0, to = "8" }
 why = "C_O, the effective capacitance connected to VOUT, is 7 uF minimum for VO above 2.3 V (10 uF minimum for VO up to 2.3 V); effective after derating, not nominal: Recommended Operating Conditions section 8.3 p5, section 10.2.2.3 p19"
 
 [[require]]
