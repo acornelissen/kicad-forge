@@ -116,19 +116,28 @@ def test_a_hung_circuit_is_stopped(tmp_path, monkeypatch):
         pass
 
 
-def test_only_warnings_about_other_kicad_versions_are_dropped():
+def test_only_lines_known_to_say_nothing_are_dropped():
+    """6j4: a capture that passed printed 'ERROR: No footprint for
+    PWR_FLAG/#FLG01', fp-lib-table and tag warnings, and SKiDL's count of
+    them, and a reader took them for errors. A part with no footprint is
+    still said, and so is anything kforge does not know."""
     missing = "_SYMBOL_DIR environment variable is missing, so the default"
     out = _said(
         f"WARNING: KICAD8{missing}\n"
         f"WARNING: KICAD{missing}\n"
         f"WARNING: KICAD10{missing}\n"
+        "WARNING: fp-lib-table file was not found. Component footprints are not available.\n"
+        "ERROR: No footprint for PWR_FLAG/#FLG01.\n"
         "WARNING: No footprint for R1\n"
+        "WARNING: Missing tag on  instantiated at /tmp/x/<frozen importlib._bootstrap>:488.\n"
+        "WARNING: Missing tag on U1 instantiated at board.py:12.\n"
+        "INFO: 5 warnings found while generating netlist.\n"
         "INFO: 0 errors found while generating netlist.\n"
     )
     assert out.splitlines() == [
         f"WARNING: KICAD10{missing}",
         "WARNING: No footprint for R1",
-        "INFO: 0 errors found while generating netlist.",
+        "WARNING: Missing tag on U1 instantiated at board.py:12.",
     ]
 
 

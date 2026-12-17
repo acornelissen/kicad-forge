@@ -193,8 +193,10 @@ header, which nothing reads.
   connector) or with no driver at all (GND) fails ERC's
   `power_pin_not_driven`. Add `Part("power", "PWR_FLAG")` with a `#FLG` ref;
   `kforge sch render` draws it and drops it from the round trip, since KiCad
-  leaves it out of the exported netlist. SKiDL logs "No footprint" for it:
-  set `skidl.empty_footprint_handler` to skip `#FLG` refs.
+  leaves it out of the exported netlist. SKiDL logs "No footprint" for it;
+  `kforge sch render` leaves that line out, with SKiDL's other lines that
+  say nothing about the circuit (fp-lib-table, a tag warning from Python's
+  import machinery). The log `--out` keeps has them all.
 - **Primed pin numbers.** `part["1'"]` returns pin 1, not pin 1' (tactile
   switches such as Panasonic EVQP7 number their pads 1, 1', 2, 2'). Pick
   such pins from `part.pins` by exact `num`. An open-pin check before

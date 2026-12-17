@@ -52,8 +52,24 @@ def _environment() -> dict[str, str]:
     return env
 
 
+# Lines SKiDL prints on every run that say nothing about the circuit
+# (6j4: a reader of a passing capture took them for errors). kforge reads
+# footprints from the netlist, not SKiDL's footprint tables; a part whose
+# reference starts with # (a power flag) has no footprint by design; a tag
+# warning that points into Python's import machinery is about the module,
+# not a part. SKiDL's totals are dropped with them: they would count lines
+# no longer shown. Every line is still in the log `--out` keeps.
+_NOTHING = (
+    _OTHER_KICAD,
+    re.compile(r"^WARNING: fp-lib-table file was not found\b"),
+    re.compile(r"^(ERROR|WARNING): No footprint for [^/\s]+/#"),
+    re.compile(r"^WARNING: Missing tag on .* instantiated at .*<frozen importlib"),
+    re.compile(r"^INFO: \d+ (warnings|errors) found while generating netlist\.$"),
+)
+
+
 def _said(output: str) -> str:
-    lines = [ln for ln in output.splitlines() if not _OTHER_KICAD.match(ln)]
+    lines = [ln for ln in output.splitlines() if not any(r.match(ln) for r in _NOTHING)]
     return "\n".join(lines).strip()
 
 
