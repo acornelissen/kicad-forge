@@ -236,6 +236,17 @@ class ZoneOutline:
 
 
 @dataclass(frozen=True)
+class PartsKeepout:
+    """A rule area that keeps footprints out, on the board or drawn inside
+    a footprint, with its outline in board coordinates (a board file keeps
+    a footprint's zones there too)."""
+
+    ref: str  # the footprint that draws it; "" for the board's own
+    layers: tuple[str, ...]  # as declared: "F.Cu", "*.Cu", "F&B.Cu", ...
+    points: tuple[tuple[float, float], ...]
+
+
+@dataclass(frozen=True)
 class Graphic:
     """A drawn shape, on the board or inside a footprint. Only what a gate
     needs to know about it: where it is, what kind, whether it is filled."""
@@ -264,6 +275,8 @@ class Design:
     zones: tuple[FilledZone, ...] = ()
     # Zones as declared, including ones nothing was ever poured into.
     zone_outlines: tuple[ZoneOutline, ...] = ()
+    # Rule areas that keep footprints out, the board's and its footprints'.
+    parts_keepouts: tuple[PartsKeepout, ...] = ()
     tracks: tuple[Track, ...] = ()
     graphics: tuple[Graphic, ...] = ()
 

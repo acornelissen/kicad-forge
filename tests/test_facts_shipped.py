@@ -45,7 +45,9 @@ def test_the_store_has_only_the_kinds_of_fact_there_are_readers_for():
     kinds = sorted(
         p.name for p in STORE.iterdir() if p.is_dir() and p.name != "__pycache__"
     )
-    assert kinds == ["bias", "bodies", "fab", "lands", "parts", "plugs", "rotations"]
+    assert kinds == [
+        "bias", "bodies", "fab", "lands", "mating", "parts", "plugs", "rotations"
+    ]  # fmt: skip
     for kind in kinds:
         assert _files(kind), kind
         strays = [p.name for p in (STORE / kind).iterdir() if p.suffix != ".toml"]
@@ -133,3 +135,14 @@ def test_a_bias_curve_names_its_part_and_its_source(path):
     # Where to look it up again: a page or a document, not just a maker.
     assert "http" in fact.source or any(ch.isdigit() for ch in fact.source)
     assert load_bias_facts()[fact.lcsc] == fact
+
+
+@pytest.mark.parametrize("path", _files("mating"), ids=lambda p: p.stem)
+def test_a_mating_fact_names_its_part_and_its_source(path):
+    from kforge.facts.mating import load_mating_facts, read_mating_fact
+
+    fact = read_mating_fact(path)
+    assert fact.lcsc == path.stem
+    assert _is_a_date(fact.verified_on), fact.verified_on
+    assert "http" in fact.source or any(ch.isdigit() for ch in fact.source)
+    assert load_mating_facts()[fact.lcsc] == fact

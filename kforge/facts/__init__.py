@@ -519,6 +519,7 @@ def fact_conflicts(repo: Path | None) -> tuple[FactConflict, ...]:
         )
     conflicts += _part_conflicts(overlay)
     conflicts += _bias_conflicts(overlay)
+    conflicts += _mating_conflicts(overlay)
     return tuple(conflicts)
 
 
@@ -969,3 +970,36 @@ def fab_houses() -> list[str]:
         for f in (_root() / "fab").iterdir()
         if f.name.endswith(".toml")
     )
+
+
+def _mating_conflicts(overlay: Path) -> list[FactConflict]:
+    """A repo's mating fact that kforge also ships one for."""
+    from kforge.facts.mating import read_mating_fact
+
+    found: list[FactConflict] = []
+    shipped_dir = _root() / "mating"
+    for path in sorted((overlay / "mating").glob("*.toml")):
+        shipped_path = shipped_dir / path.name
+        if not shipped_path.is_file():
+            continue
+        local = read_mating_fact(Path(str(path)))
+        shipped = read_mating_fact(Path(str(shipped_path)))
+        here = f"{overlay.name}/mating/{path.name}"
+        same = local.what == shipped.what
+        found.append(
+            FactConflict(
+                kind="mating",
+                key=local.lcsc,
+                redundant=same,
+                detail=(
+                    f"{local.lcsc}: this repo's mating fact is the one kforge "
+                    f"ships. Delete {here}"
+                    if same
+                    else (
+                        f"{local.lcsc}: this repo says it takes {local.what}, "
+                        f"kforge ships {shipped.what}. The repo's is being used"
+                    )
+                ),
+            )
+        )
+    return found

@@ -12,6 +12,15 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **PCB-MATING holds a socket, FPC or USB part to a parts keep-out.**
+  dyad.ink main shipped with a capacitor in front of its microSD socket's
+  opening, and every check passed: nothing on the board said where the
+  card goes. A part with a mating fact (a new kind, in `mating/`, keyed
+  by LCSC number) or on KiCad's own Connector_Card, Connector_USB or
+  Connector_FFC-FPC footprints now needs a rule area that keeps
+  footprints out, in its footprint or on the board touching its
+  courtyard. A part across the board edge passes. kforge ships the fact
+  for Molex's 104031-0811 microSD socket (C585350).
 - **`kforge board stackup --type N=core|prepreg` sets a dielectric's
   type.** Only KiCad's Board Setup could, and dyad.ink's two 4-layer
   boards called the same build each way round. The type is read back

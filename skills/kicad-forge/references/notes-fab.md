@@ -115,11 +115,13 @@ case.
   it holds pads and courtyards that far in. It cannot know which edges the
   fab will put rails on: before approving, find them in the working
   Gerbers and check the parts along those edges.
-- **Nothing checks where a card or plug goes.** dyad.ink main was ordered
+- **A card or plug needs its path kept clear.** dyad.ink main was ordered
   with an 0603 in front of its microSD socket. The card rides about
   0.62 mm above the board over the tail row, so the part blocked it, and
-  DRC, courtyards and every gate passed. Give each socket a footprint rule
-  area for its mating path that refuses footprints; DRC then enforces it.
+  DRC, courtyards and every gate passed. PCB-MATING now fails a socket,
+  FPC or USB part with no rule area refusing footprints in its path (a
+  mating fact in `mating/`, or KiCad's own connector libraries). Draw it
+  in the footprint; DRC then enforces it.
   Start the area at the front of the part's own pads: Freerouting's DSN
   export reads the area as a wire keepout too and can't reach pads inside
   it.
