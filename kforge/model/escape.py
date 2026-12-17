@@ -11,8 +11,9 @@ connect it, whatever it is given.
 The region is traced on a grid of _PX mm, in a window _WINDOW_MM round the
 pad: a region that reaches the window's edge is open. Pads are drawn as
 their full rectangle (a rounded corner as square), a curved track as 16
-straight pieces. Rule areas and a .kicad_dru's custom rules are not read:
-a keep-out can still wall in a pad this passes.
+straight pieces. A rule area that forbids tracks is an obstacle on its
+layers, and one that forbids vias takes its spots out of the via sites. A
+.kicad_dru's custom rules are not read.
 """
 
 from __future__ import annotations
@@ -33,6 +34,8 @@ from kforge.model.zones import _point_in_ring
 _PX = 0.02  # mm a grid cell
 _WINDOW_MM = 2.5  # how far round a pad its region is traced
 _EDGE = "\0edge"  # the board edge, as an obstacle's net
+_NO_TRACKS = "\0no tracks"  # a rule area that forbids tracks
+_NO_VIAS = "\0no vias"  # a rule area that forbids vias
 
 
 @dataclass(frozen=True)
@@ -69,17 +72,22 @@ def _box(points, r: float) -> tuple[float, float, float, float]:
     return (min(xs) - r, min(ys) - r, max(xs) + r, max(ys) + r)
 
 
+def _copper_of(layers: tuple[str, ...], copper: tuple[str, ...]) -> frozenset[str]:
+    """The copper layers a layer list as KiCad writes it names."""
+    out: set[str] = set()
+    for layer in layers:
+        if layer == "*.Cu":
+            out.update(copper)
+        elif layer == "F&B.Cu":
+            out.update(("F.Cu", "B.Cu"))
+        elif layer in copper:
+            out.add(layer)
+    return frozenset(out)
+
+
 def _land_layers(land: Land, part: Part, copper: tuple[str, ...]) -> frozenset[str]:
     if land.layers:
-        out: set[str] = set()
-        for layer in land.layers:
-            if layer == "*.Cu":
-                out.update(copper)
-            elif layer == "F&B.Cu":
-                out.update(("F.Cu", "B.Cu"))
-            elif layer in copper:
-                out.add(layer)
-        return frozenset(out)
+        return _copper_of(land.layers, copper)
     if land.drill_mm:
         return frozenset(copper)
     return frozenset({"B.Cu" if part.side == "B" else "F.Cu"})
@@ -148,6 +156,12 @@ def _shapes(design: Design) -> list[_Shape]:
                 layers = frozenset(copper)
             if layers:
                 out.append(_land_shape(part, land, layers))
+    for area in design.rule_areas:
+        layers = _copper_of(area.layers, copper)
+        for what, marker in (("tracks", _NO_TRACKS), ("vias", _NO_VIAS)):
+            if what in area.forbids and layers:
+                box = _box(area.points, 0.0)
+                out.append(_Shape(marker, layers, "poly", area.points, box))
     edges = [(s.x1_mm, s.y1_mm, s.x2_mm, s.y2_mm) for s in design.edge_segments]
     for a in design.edge_arcs:
         edges += _flatten_arc(a)
@@ -356,6 +370,13 @@ def _walled(part, land, layer, nc: NetClass, clearance, edge_mm, shapes, copper)
     grown = (window[0] - 2, window[1] - 2, window[2] + 2, window[3] + 2)
     for s in shapes.near(grown):
         if not _overlaps(s.box, grown):
+            continue
+        if s.net == _NO_TRACKS:
+            if layer in s.layers:
+                route.shape(s, nc.track_mm / 2)
+            continue
+        if s.net == _NO_VIAS:
+            via.shape(s, nc.via_mm / 2)
             continue
         if s.net == land.net:
             if layer in s.layers and s.geom != me.geom:

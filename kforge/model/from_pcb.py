@@ -21,7 +21,7 @@ from kforge.model import (
     Land,
     Model3d,
     Part,
-    PartsKeepout,
+    RuleArea,
     Stackup,
     Track,
     Via,
@@ -777,16 +777,21 @@ def _zone_outlines(root: Node) -> tuple[ZoneOutline, ...]:
     return tuple(out)
 
 
-def _keeps_parts_out(zone: Node) -> bool:
+def _forbids(zone: Node) -> frozenset[str]:
     keepout = zone.first("keepout")
-    footprints = keepout.first("footprints") if keepout else None
-    return bool(
-        footprints and footprints.atoms() and footprints.atom() == "not_allowed"
+    if keepout is None:
+        return frozenset()
+    return frozenset(
+        name
+        for name in ("tracks", "vias", "pads", "copperpour", "footprints")
+        if (n := keepout.first(name)) is not None
+        and n.atoms()
+        and n.atom() == "not_allowed"
     )
 
 
-def _parts_keepouts(root: Node) -> tuple[PartsKeepout, ...]:
-    """Every rule area that keeps footprints out, the board's own and those
+def _rule_areas(root: Node) -> tuple[RuleArea, ...]:
+    """Every rule area that forbids something, the board's own and those
     drawn inside footprints (a card socket's "card path")."""
     owners = [("", z) for z in root.all("zone")]
     for fp in root.all("footprint"):
@@ -794,7 +799,8 @@ def _parts_keepouts(root: Node) -> tuple[PartsKeepout, ...]:
         owners += [(ref, z) for z in fp.all("zone")]
     out = []
     for ref, zone in owners:
-        if not _keeps_parts_out(zone):
+        forbids = _forbids(zone)
+        if not forbids:
             continue
         layers_node = zone.first("layers") or zone.first("layer")
         polygon = zone.first("polygon")
@@ -806,7 +812,7 @@ def _parts_keepouts(root: Node) -> tuple[PartsKeepout, ...]:
         )
         if len(points) >= 3:
             layers = tuple(layers_node.atoms()) if layers_node else ()
-            out.append(PartsKeepout(ref=ref, layers=layers, points=points))
+            out.append(RuleArea(ref=ref, layers=layers, points=points, forbids=forbids))
     return tuple(out)
 
 
@@ -826,7 +832,7 @@ def load_pcb(path: Path) -> Design:
     d.via_protection_declared = _via_protection_declared(root)
     d.zones = _zones(root)
     d.zone_outlines = _zone_outlines(root)
-    d.parts_keepouts = _parts_keepouts(root)
+    d.rule_areas = _rule_areas(root)
     d.tracks = _tracks(root)
     d.graphics = _graphics(root)
     d.parts = _parts(root, path)

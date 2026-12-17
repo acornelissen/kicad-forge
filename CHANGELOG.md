@@ -18,7 +18,8 @@ sync` and then the gates.
   about five hours. Each SMD pad its net's copper does not yet cover is
   traced on a 0.02 mm grid, at its net class's track, clearance and via;
   it fails when its free copper holds no via site and none of its net's
-  copper. On that board it names exactly the two cathodes, in 0.4 s.
+  copper. A rule area that forbids tracks or vias counts against it. On
+  that board it names exactly the two cathodes, in 0.4 s.
 - **PCB-MATING holds a socket, FPC or USB part to a parts keep-out.**
   dyad.ink main shipped with a capacitor in front of its microSD socket's
   opening, and every check passed: nothing on the board said where the

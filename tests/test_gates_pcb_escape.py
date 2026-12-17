@@ -95,3 +95,30 @@ def test_a_pad_its_own_track_covers_passes(tmp_path):
 def test_without_the_project_file_it_cannot_check(tmp_path):
     r = _run(tmp_path, _ring(0.6), project=False)
     assert r.status == "fail" and "kicad_pro" in r.findings[0].detail
+
+
+def _rule_area(x0, y0, x1, y1, forbid):
+    allowed = {
+        k: "allowed" for k in ("tracks", "vias", "pads", "copperpour", "footprints")
+    }
+    allowed.update({k: "not_allowed" for k in forbid})
+    keepout = " ".join(f"({k} {v})" for k, v in allowed.items())
+    return (
+        f'  (zone (layers "F.Cu" "B.Cu") (keepout {keepout})\n'
+        f"    (polygon (pts (xy {x0} {y0}) (xy {x1} {y0}) (xy {x1} {y1}) (xy {x0} {y1}))))\n"
+    )
+
+
+def test_a_rule_area_that_forbids_tracks_closes_the_way_out(tmp_path):
+    gap = _rule_area(10.4, 9.2, 10.8, 10.8, {"tracks"})
+    assert _run(tmp_path, _ring(0.6, open_side=True), gap).status == "fail"
+
+
+def test_a_rule_area_that_forbids_vias_takes_the_via_sites(tmp_path):
+    no_vias = _rule_area(9.0, 9.0, 11.0, 11.0, {"vias"})
+    assert _run(tmp_path, _ring(0.9), no_vias).status == "fail"
+
+
+def test_a_rule_area_that_keeps_only_footprints_out_blocks_nothing(tmp_path):
+    parts = _rule_area(10.4, 9.2, 10.8, 10.8, {"footprints"})
+    assert _run(tmp_path, _ring(0.6, open_side=True), parts).status == "pass"
