@@ -12,6 +12,13 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **Edge.Cuts drawn inside a footprint is a board edge.** A board whose
+  outline, slot or cutout is a mechanical footprint had no outline as far
+  as kforge could tell: PCB-OUTLINE went NA, and FAB-PANEL and the other
+  edge-distance checks did not see those edges. They are now read with
+  the board's own drawings, moved into the board frame like the
+  footprint's pads.
+
 - **A sheet placed more than once now counts each placement.** A
   schematic that draws one sheet file as several sheets (two channels
   drawn once) lost every placement's parts but one: kforge read each

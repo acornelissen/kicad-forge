@@ -617,3 +617,39 @@ def test_a_footprints_lock_is_read(tmp_path):
     )
     parts = load_pcb(p).parts
     assert parts["R1"].locked is True and parts["R2"].locked is False
+
+
+# A board whose whole outline is a mechanical footprint, rotated a quarter
+# turn: a 20 x 10 mm rectangle in its own frame, plus a slot drawn as a line.
+OUTLINE_FOOTPRINT = """(kicad_pcb (version 20241229) (generator "test")
+  (layers (0 "F.Cu" signal) (25 "Edge.Cuts" user))
+  (footprint "Board:Outline"
+    (layer "F.Cu")
+    (at 50 40 90)
+    (attr board_only exclude_from_pos_files exclude_from_bom)
+    (property "Reference" "BRD1" (at 0 0 0))
+    (fp_rect (start -10 -5) (end 10 5) (layer "Edge.Cuts"))
+    (fp_line (start 0 -2) (end 6 -2) (layer "Edge.Cuts"))
+    (fp_line (start 0 -2) (end 6 -2) (layer "F.SilkS"))))
+"""
+
+
+def test_edge_cuts_drawn_in_a_footprint_are_board_edges(tmp_path):
+    p = tmp_path / "b.kicad_pcb"
+    p.write_text(OUTLINE_FOOTPRINT)
+    d = load_pcb(p)
+    # A quarter turn makes the 20 x 10 rectangle 10 wide and 20 tall.
+    o = d.outline
+    assert o is not None
+    assert (o.min_x_mm, o.min_y_mm, o.max_x_mm, o.max_y_mm) == pytest.approx(
+        (45, 30, 55, 50)
+    )
+    # Four sides of the rectangle and the slot; the silkscreen line is not
+    # an edge.
+    assert len(d.edge_segments) == 5
+    slot = d.edge_segments[0]
+    # (0, -2) to (6, -2) turned 90 degrees (KiCad's angle is clockwise on
+    # screen, y down): to (48, 40) and (48, 34).
+    assert (slot.x1_mm, slot.y1_mm, slot.x2_mm, slot.y2_mm) == pytest.approx(
+        (48, 40, 48, 34)
+    )

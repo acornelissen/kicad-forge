@@ -391,6 +391,70 @@ def _is_edge_cuts(node: Node) -> bool:
     return bool(layer and layer.atoms() and layer.atom() == "Edge.Cuts")
 
 
+def _to_board(fp: Node, x: float, y: float) -> Node:
+    """A point of a footprint's own frame as a board-frame (xy X Y) node,
+    moved the way kforge.model.vias.absolute_point moves a pad."""
+    at = fp.first("at")
+    atoms = at.atoms() if at else []
+    x0 = float(atoms[0]) if len(atoms) > 1 else 0.0
+    y0 = float(atoms[1]) if len(atoms) > 1 else 0.0
+    rad = math.radians(-(float(atoms[2]) if len(atoms) > 2 else 0.0))
+    cos_r, sin_r = math.cos(rad), math.sin(rad)
+    return Node(
+        "xy",
+        [repr(x0 + x * cos_r - y * sin_r), repr(y0 + x * sin_r + y * cos_r)],
+    )
+
+
+def _footprint_drawing(fp: Node, node: Node, head: str) -> Node:
+    """A footprint's fp_* drawing as the board's gr_* `head`, every point
+    moved to the board frame. A rectangle becomes a gr_poly: turned with
+    its footprint, it need not be square to the board any more."""
+    if node.head == "fp_rect":
+        a, b = _xy(node, "start"), _xy(node, "end")
+        corners = [a, (b[0], a[1]), b, (a[0], b[1])] if a and b else []
+        pts = Node("pts", [_to_board(fp, *c) for c in corners])
+        return Node("gr_poly", [pts, Node("layer", ["Edge.Cuts"])])
+    items: list = []
+    for child in node.items:
+        if isinstance(child, Node) and child.head in ("start", "mid", "end", "center"):
+            xy = _xy(node, child.head)
+            items.append(Node(child.head, _to_board(fp, *xy).items) if xy else child)
+        elif isinstance(child, Node) and child.head == "pts":
+            points = [xy for xy in child.all("xy") if len(xy.atoms()) >= 2]
+            items.append(
+                Node(
+                    "pts",
+                    [
+                        _to_board(fp, float(xy.atom(0)), float(xy.atom(1)))
+                        for xy in points
+                    ],
+                )
+            )
+        else:
+            items.append(child)
+    return Node(head, items)
+
+
+def _edge_drawings(root: Node, head: str) -> list[Node]:
+    """Every Edge.Cuts drawing of one kind ("gr_line", ...) in board
+    coordinates: the board's own, and those drawn inside footprints. A
+    board's outline, a slot or a cutout is often a mechanical footprint,
+    and read as nothing it left PCB-OUTLINE with no outline at all and the
+    edge-distance checks blind to it. A footprint's rectangles are read
+    with gr_poly (_footprint_drawing)."""
+    out = [n for n in root.all(head) if _is_edge_cuts(n)]
+    if head == "gr_rect":
+        return out
+    own = ("fp_poly", "fp_rect") if head == "gr_poly" else ("fp_" + head[3:],)
+    for fp in root.all("footprint"):
+        for h in own:
+            out += [
+                _footprint_drawing(fp, n, head) for n in fp.all(h) if _is_edge_cuts(n)
+            ]
+    return out
+
+
 def _circle_bbox_points(node: Node) -> list[tuple[float, float]]:
     center, end = node.first("center"), node.first("end")
     if not center or not end or len(center.atoms()) < 2 or len(end.atoms()) < 2:
@@ -487,12 +551,12 @@ def _edge_geometry(root: Node) -> tuple[tuple, tuple]:
     """
     segments: list[EdgeSegment] = []
     arcs: list[EdgeArc] = []
-    for node in root.all("gr_line"):
+    for node in _edge_drawings(root, "gr_line"):
         if _is_edge_cuts(node):
             a, b = _xy(node, "start"), _xy(node, "end")
             if a and b:
                 segments.append(EdgeSegment(a[0], a[1], b[0], b[1]))
-    for node in root.all("gr_arc"):
+    for node in _edge_drawings(root, "gr_arc"):
         if not _is_edge_cuts(node):
             continue
         a, m, b = _xy(node, "start"), _xy(node, "mid"), _xy(node, "end")
@@ -503,14 +567,14 @@ def _edge_geometry(root: Node) -> tuple[tuple, tuple]:
             segments.append(EdgeSegment(a[0], a[1], b[0], b[1]))
         else:
             arcs.append(arc)
-    for node in root.all("gr_circle"):
+    for node in _edge_drawings(root, "gr_circle"):
         if not _is_edge_cuts(node):
             continue
         c, e = _xy(node, "center"), _xy(node, "end")
         if c and e:
             r = math.hypot(e[0] - c[0], e[1] - c[1])
             arcs.append(EdgeArc(c[0], c[1], r, 0.0, 0.0, True, full=True))
-    for node in root.all("gr_rect"):
+    for node in _edge_drawings(root, "gr_rect"):
         if not _is_edge_cuts(node):
             continue
         a, b = _xy(node, "start"), _xy(node, "end")
@@ -525,7 +589,7 @@ def _edge_geometry(root: Node) -> tuple[tuple, tuple]:
             for i in range(4):
                 p, q = corners[i], corners[(i + 1) % 4]
                 segments.append(EdgeSegment(p[0], p[1], q[0], q[1]))
-    for node in root.all("gr_poly"):
+    for node in _edge_drawings(root, "gr_poly"):
         if not _is_edge_cuts(node):
             continue
         pts = _outline_points(node)
@@ -541,9 +605,8 @@ def _edge_geometry(root: Node) -> tuple[tuple, tuple]:
 def _board_outline(root: Node) -> BoardOutline | None:
     points: list[tuple[float, float]] = []
     for head in _EDGE_CUTS_GRAPHICS:
-        for node in root.all(head):
-            if _is_edge_cuts(node):
-                points.extend(_outline_points(node))
+        for node in _edge_drawings(root, head):
+            points.extend(_outline_points(node))
     if not points:
         return None
     xs = [p[0] for p in points]
