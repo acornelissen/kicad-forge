@@ -45,9 +45,10 @@ before routing a board.
   at 20+ nets in conflict there, layers 4 or 6. 0.35/0.15 vias in the pins
   nearly closed it but take the drill under 0.3 mm (JLCPCB's Kelvin test
   cliff). Moving the nRF into a via-free rim outside the array (board
-  grown 34 to 38 mm) doubled the real count, 22 to 42. The count runs in
-  a second per spot, so scan candidate spots with it instead of routing
-  each for hours. Also: judge a grid router's last few conflicts in
+  grown 34 to 38 mm) doubled the real count, 22 to 42. `kforge board
+  escape-report --pcb B --via 0.45 --clearance 0.13` now prints the count
+  for every fine-pitch part in a second: run it after each placement
+  change instead of routing for hours, and expect trouble under 1.5x. Also: judge a grid router's last few conflicts in
   KiCad DRC, not on its grid; two 1-cell "conflicts" there were clean.
 - **Unrouted nets around fine-pitch parts are usually via size, not layer
   count.** 0.6/0.7 mm vias can't escape a 0.4 mm pitch QFN. Going to

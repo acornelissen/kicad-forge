@@ -28,7 +28,7 @@ from PIL import Image, ImageDraw
 from kforge.model import Design, Land, Part
 from kforge.model.ampacity import _rect, _track_points
 from kforge.model.courtyard import _flatten_arc
-from kforge.model.vias import absolute_pad_center
+from kforge.model.vias import absolute_pad_center, absolute_point
 from kforge.model.zones import _point_in_ring
 
 _PX = 0.02  # mm a grid cell
@@ -415,3 +415,138 @@ def _walled(part, land, layer, nc: NetClass, clearance, edge_mm, shapes, copper)
                 seen[j] = 1
                 queue.append(j)
     return count * _PX * _PX
+
+
+@dataclass(frozen=True)
+class EscapeSupply:
+    """How many via sites a fine-pitch part has round it, against how many
+    of its nets need one."""
+
+    ref: str
+    pitch_mm: float
+    signal_nets: int
+    sites: int  # free spots a via fits
+    in_use: int  # vias of its signal nets already within reach
+
+    @property
+    def ratio(self) -> float:
+        have = self.sites + self.in_use
+        return have / self.signal_nets if self.signal_nets else math.inf
+
+
+def _pitch(part: Part) -> float:
+    """The closest two pad centres come, pads drawn on one spot (a USB-C
+    receptacle's paired pins) apart."""
+    centres = [absolute_pad_center(part, land) for land in part.lands]
+    gaps = (math.dist(a, b) for a, b in itertools.combinations(centres, 2))
+    return min((g for g in gaps if g > 0.01), default=math.inf)
+
+
+def escape_supply(
+    design: Design,
+    via: NetClass,
+    edge_clearance_mm: float,
+    reach_mm: float = 1.0,
+    max_pitch_mm: float = 0.5,
+    min_pads: int = 8,
+) -> list[EscapeSupply]:
+    """For each part of `min_pads` pads or more at `max_pitch_mm` pitch or
+    finer: its signal nets (nets of two pads or more, none of them planes
+    with a declared zone), and how many vias of `via`'s size fit within
+    `reach_mm` of its courtyard, packed greedily a via plus a clearance
+    apart, each clear of all copper on every layer, rule areas that forbid
+    vias, and the board edge."""
+    copper = design.stackup.copper_layers or ("F.Cu", "B.Cu")
+    shapes = _Index(_shapes(design))
+    pads_on: dict[str, int] = {}
+    for part in design.parts.values():
+        for land in part.lands:
+            if land.net:
+                pads_on[land.net] = pads_on.get(land.net, 0) + 1
+    planes = {z.net for z in design.zone_outlines if z.net and not z.is_keepout}
+    out = []
+    for part in sorted(design.parts.values(), key=lambda p: p.ref):
+        if len(part.lands) < min_pads:
+            continue
+        pitch = _pitch(part)
+        if pitch > max_pitch_mm + 1e-6:
+            continue
+        nets = {
+            land.net
+            for land in part.lands
+            if land.net
+            and not land.net.startswith("unconnected-")
+            and pads_on.get(land.net, 0) >= 2
+            and land.net not in planes
+        }
+        out.append(
+            EscapeSupply(
+                part.ref,
+                pitch,
+                len(nets),
+                _sites(part, via, edge_clearance_mm, reach_mm, shapes, copper),
+                sum(
+                    1
+                    for v in design.vias
+                    if v.net in nets
+                    and _box_distance(_courtyard_box(part), v.x_mm, v.y_mm) <= reach_mm
+                ),
+            )
+        )
+    return out
+
+
+def _courtyard_box(part: Part) -> tuple[float, float, float, float]:
+    pts = [absolute_point(part, x, y) for line in part.courtyard for x, y in line]
+    pts = pts or [absolute_pad_center(part, land) for land in part.lands]
+    xs = [p[0] for p in pts]
+    ys = [p[1] for p in pts]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def _box_distance(box, x: float, y: float) -> float:
+    dx = max(box[0] - x, 0.0, x - box[2])
+    dy = max(box[1] - y, 0.0, y - box[3])
+    return math.hypot(dx, dy)
+
+
+def _sites(part, nc: NetClass, edge_mm, reach_mm, shapes, copper) -> int:
+    box = _courtyard_box(part)
+    x0, y0, x1, y1 = box
+    window = (x0 - reach_mm, y0 - reach_mm, x1 + reach_mm, y1 + reach_mm)
+    w = math.ceil((window[2] - window[0]) / _PX)
+    h = math.ceil((window[3] - window[1]) / _PX)
+    canvas = _Canvas(window[0], window[1], w, h)
+    grown = (window[0] - 2, window[1] - 2, window[2] + 2, window[3] + 2)
+    for s in shapes.near(grown):
+        if not _overlaps(s.box, grown) or s.net == _NO_TRACKS:
+            continue
+        if s.net == _NO_VIAS:
+            canvas.shape(s, nc.via_mm / 2)
+        elif s.layers & set(copper):
+            gap = edge_mm if s.net == _EDGE else nc.clearance_mm
+            canvas.shape(s, gap + nc.via_mm / 2)
+    blocked = canvas.bits()
+    spacing = nc.via_mm + nc.clearance_mm
+    cell = max(1, math.ceil(spacing / _PX))
+    taken: dict[tuple[int, int], list[tuple[float, float]]] = {}
+    count = 0
+    for j in range(h):
+        y = window[1] + (j + 0.5) * _PX
+        for i in range(w):
+            if blocked[j * w + i]:
+                continue
+            x = window[0] + (i + 0.5) * _PX
+            if _box_distance(box, x, y) > reach_mm:
+                continue
+            ci, cj = i // cell, j // cell
+            if any(
+                math.dist((x, y), q) < spacing
+                for a in (ci - 1, ci, ci + 1)
+                for b in (cj - 1, cj, cj + 1)
+                for q in taken.get((a, b), ())
+            ):
+                continue
+            taken.setdefault((ci, cj), []).append((x, y))
+            count += 1
+    return count
