@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import tomllib
+from dataclasses import dataclass
 from pathlib import Path
 
 from kforge import ForgeError
@@ -143,22 +144,91 @@ def board_config(repo: Path, board: str | tuple[str, ...]) -> dict:
     return {**cfg.get("board", {}), **own}
 
 
-def net_config(repo: Path, board: str | tuple[str, ...]) -> dict[str, float]:
-    """The DC voltage the board declares for each net, as {net: volts}.
+@dataclass(frozen=True)
+class NetSpec:
+    """What kforge.toml declares for one net (net_specs)."""
+
+    volts: float | None = None
+    amps: float | None = None
+    fault_amps: float | None = None
+    source: str | None = None
+    rise_k: float = 10.0
+
+
+_NET_KEYS = ("volts", "amps", "fault_amps", "source", "rise_k")
+
+
+def _number(net: str, entry: dict, key: str) -> float | None:
+    value = entry.get(key)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ForgeError(f'{CONFIG}: [nets."{net}"]: {key} must be a number')
+    return float(value)
+
+
+def _net_spec(net: str, entry: object) -> NetSpec:
+    """One [nets."NET"] table, checked."""
+    example = f'[nets."{net}"] volts = N'
+    if not isinstance(entry, dict) or not entry or set(entry) - set(_NET_KEYS):
+        raise ForgeError(
+            f"{CONFIG}: write the net {net!r} as {example}, the highest DC "
+            'voltage it runs at, and amps = A, source = "J1" for the current '
+            f"it carries from that part (keys: {', '.join(_NET_KEYS)})"
+        )
+    volts = _number(net, entry, "volts")
+    amps = _number(net, entry, "amps")
+    fault = _number(net, entry, "fault_amps")
+    rise = _number(net, entry, "rise_k")
+    source = entry.get("source")
+    for key, value in (("amps", amps), ("fault_amps", fault), ("rise_k", rise)):
+        if value is not None and value <= 0:
+            raise ForgeError(f'{CONFIG}: [nets."{net}"]: {key} must be more than 0')
+    if source is not None and (not isinstance(source, str) or not source.strip()):
+        raise ForgeError(
+            f'{CONFIG}: [nets."{net}"]: source is the reference of the part the '
+            'current comes from, such as "J1"'
+        )
+    if amps is None and (fault is not None or rise is not None or source):
+        raise ForgeError(
+            f'{CONFIG}: [nets."{net}"]: fault_amps, rise_k and source go with '
+            "amps, the current the net carries"
+        )
+    if amps is not None and not source:
+        raise ForgeError(
+            f'{CONFIG}: [nets."{net}"]: amps needs source, the reference of the '
+            'part the current comes from, such as source = "J1"'
+        )
+    return NetSpec(
+        volts=volts, amps=amps, fault_amps=fault, source=source,
+        rise_k=10.0 if rise is None else rise,
+    )  # fmt: skip
+
+
+def net_specs(repo: Path, board: str | tuple[str, ...]) -> dict[str, NetSpec]:
+    """What the board declares for each net, as {net: NetSpec}.
 
         [nets."+3V3"]
         volts = 3.3
 
+        [nets.VBAT]
+        volts = 4.2
+        amps = 2.0          # what it carries, steady
+        fault_amps = 3.0    # optional: what it must survive
+        source = "J1"       # the part the current comes from
+        rise_k = 10         # optional: the temperature rise allowed, K
+
     A net is named as the netlist names it. `volts` is the highest DC the
     net runs at, which is where a ceramic capacitor on it keeps the least.
-    `[boards.<name>.nets]` adds to `[nets]` for one board, net by net: two
-    boards in a repo can both have a VOUT and run it at different voltages.
+    `[boards.<name>.nets]` adds to `[nets]` for one board, net by net and
+    key by key: two boards in a repo can both have a VOUT and run it at
+    different voltages.
     """
     cfg = load_repo_toml(repo, CONFIG)
     names = (board,) if isinstance(board, str) else board
     boards = cfg.get("boards", {})
     own = next((boards[n] for n in names if n and n in boards), {})
-    out: dict[str, float] = {}
+    merged: dict[str, dict] = {}
     for where, table in (
         ("[nets]", cfg.get("nets", {})),
         ("its own nets", own.get("nets", {})),
@@ -166,16 +236,17 @@ def net_config(repo: Path, board: str | tuple[str, ...]) -> dict[str, float]:
         if not isinstance(table, dict):
             raise ForgeError(f"{CONFIG}: {where} must be a table of nets")
         for net, entry in table.items():
-            volts = entry.get("volts") if isinstance(entry, dict) else None
-            if (
-                not isinstance(entry, dict)
-                or set(entry) != {"volts"}
-                or isinstance(volts, bool)
-                or not isinstance(volts, (int, float))
-            ):
-                raise ForgeError(
-                    f'{CONFIG}: write the net {net!r} as [nets."{net}"] volts = N, '
-                    "the highest DC voltage it runs at"
-                )
-            out[net] = float(volts)
-    return out
+            if not isinstance(entry, dict) or not entry or set(entry) - set(_NET_KEYS):
+                _net_spec(net, entry)  # raises, naming the keys
+            merged[net] = {**merged.get(net, {}), **entry}
+    return {net: _net_spec(net, entry) for net, entry in merged.items()}
+
+
+def net_config(repo: Path, board: str | tuple[str, ...]) -> dict[str, float]:
+    """The DC voltage the board declares for each net, as {net: volts}:
+    the nets of net_specs that give one."""
+    return {
+        net: spec.volts
+        for net, spec in net_specs(repo, board).items()
+        if spec.volts is not None
+    }

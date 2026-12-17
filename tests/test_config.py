@@ -1,7 +1,7 @@
 import pytest
 
 from kforge import ForgeError
-from kforge.config import board_config, net_config
+from kforge.config import NetSpec, board_config, net_config, net_specs
 
 
 def _toml(tmp_path, text):
@@ -48,9 +48,33 @@ def test_a_board_declares_its_nets_voltages_and_one_board_adds_its_own(tmp_path)
 
 
 @pytest.mark.parametrize(
-    "entry", ["volts = true", 'volts = "3.3"', "v = 3.3", "volts = 3.3\namps = 1"]
+    ("entry", "says"),
+    [
+        ("volts = true", "volts must be a number"),
+        ('volts = "3.3"', "volts must be a number"),
+        ("v = 3.3", r'\[nets."VBUS"\] volts = N'),
+        ("volts = 3.3\namps = 1", "amps needs source"),
+        ('amps = 0\nsource = "J1"', "amps must be more than 0"),
+        ('amps = 1\nsource = ""', "source is the reference"),
+        ("fault_amps = 3", "go with amps"),
+    ],
 )
-def test_a_net_written_any_other_way_is_refused(tmp_path, entry):
+def test_a_net_written_any_other_way_is_refused(tmp_path, entry, says):
     repo = _toml(tmp_path, f"[nets.VBUS]\n{entry}\n")
-    with pytest.raises(ForgeError, match=r'\[nets."VBUS"\] volts = N'):
-        net_config(repo, "main")
+    with pytest.raises(ForgeError, match=says):
+        net_specs(repo, "main")
+
+
+def test_a_net_declares_its_current_and_a_board_adds_to_it_key_by_key(tmp_path):
+    """c6l: the current a net carries sits in the same table as its
+    voltage. A board's own table adds keys to the shared entry."""
+    repo = _toml(
+        tmp_path,
+        '[nets.VBAT]\nvolts = 4.2\namps = 2\nsource = "J1"\n\n'
+        "[boards.main.nets.VBAT]\nfault_amps = 3\nrise_k = 20\n",
+    )
+    assert net_specs(repo, "main")["VBAT"] == NetSpec(
+        volts=4.2, amps=2.0, fault_amps=3.0, source="J1", rise_k=20.0
+    )
+    assert net_specs(repo, "flex")["VBAT"] == NetSpec(volts=4.2, amps=2.0, source="J1")
+    assert net_config(repo, "main") == {"VBAT": 4.2}

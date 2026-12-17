@@ -14,36 +14,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from kforge import ForgeError
 from kforge.model import Design
-from kforge.model.ampacity import min_ampacity
-from kforge.model.vias import absolute_pad_center
-
-_CLEARANCE_MM = 0.2
-
-
-def source_cluster(design: Design, ref: str, net: str) -> tuple[float, float, float]:
-    """The (centre_x, centre_y, r_min) of `ref`'s pads on `net`: the
-    centroid of those pads, and the smallest sweep radius that clears
-    every one of them. A circle that doesn't enclose the source isn't a
-    cut - nothing crosses it, and the "bottleneck" would be stray copper
-    between the pins rather than the path out."""
-    part = design.parts.get(ref)
-    if part is None:
-        raise ForgeError(f"no part {ref!r} on this board")
-    pads = [land for land in part.lands if land.net == net]
-    if not pads:
-        raise ForgeError(f"{ref} has no pads on net {net!r}")
-
-    centres = [absolute_pad_center(part, land) for land in pads]
-    cx = sum(c[0] for c in centres) / len(centres)
-    cy = sum(c[1] for c in centres) / len(centres)
-
-    r_min = 0.0
-    for land, (px, py) in zip(pads, centres):
-        half = max(land.size_x_mm, land.size_y_mm) / 2
-        r_min = max(r_min, math.hypot(px - cx, py - cy) + half)
-    return cx, cy, r_min + _CLEARANCE_MM
+from kforge.model.ampacity import far_end, min_ampacity, source_cluster
 
 
 @dataclass(frozen=True)
@@ -53,6 +25,7 @@ class AmpacityResult:
     cx_mm: float
     cy_mm: float
     r_min_mm: float
+    r_max_mm: float  # as swept: no farther than the net's farthest pad
     r_at_mm: float
     amps: float
     steady_a: float
@@ -74,12 +47,16 @@ def run_ampacity_check(
     fault_a: float,
     dt_c: float,
     r_max_mm: float,
-    samples: int = 360,
     r_step_mm: float = 0.2,
 ) -> AmpacityResult:
     cx, cy, r_min = source_cluster(design, source_ref, net)
+    # Past the net's farthest pad a circle crosses nothing of it, and the
+    # sweep reported a 0.00 A bottleneck there.
+    far = far_end(design, net, source_ref, cx, cy)
+    if far is not None:
+        r_max_mm = max(r_min, min(r_max_mm, far))
     amps, r_at = min_ampacity(
-        design, layers, net, cx, cy, r_min, r_max_mm, dt_c, r_step_mm, samples
+        design, layers, net, cx, cy, r_min, r_max_mm, dt_c, r_step_mm
     )
     return AmpacityResult(
         net=net,
@@ -87,6 +64,7 @@ def run_ampacity_check(
         cx_mm=cx,
         cy_mm=cy,
         r_min_mm=r_min,
+        r_max_mm=r_max_mm,
         r_at_mm=r_at,
         amps=amps,
         steady_a=steady_a,

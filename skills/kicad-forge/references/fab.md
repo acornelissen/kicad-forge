@@ -110,5 +110,8 @@ These read boards and write nothing into them.
   cross-section on the way, and prints the current that carries at the
   temperature rise (`--dt`, kelvin) with the margin over the steady and
   fault currents given. KiCad's own width check is pairwise and cannot
-  add up several paths in parallel. Read "ampacity" in
-  `notes-routing.md` before trusting a low figure.
+  add up several paths in parallel. The sweep stops at the net's
+  farthest pad. Read "ampacity" in `notes-routing.md` before trusting a
+  low figure. To hold a net to its current at every layout and fab gate,
+  declare it in kforge.toml instead (`[nets.VBUS] amps = 2, source =
+  "J1"`): PCB-AMPACITY runs the same sweep.

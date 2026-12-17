@@ -33,6 +33,7 @@ def all_gates() -> list:
     from kforge.gates.fab_stackup import FabStackup
     from kforge.gates.fp_klc import FpKlc
     from kforge.gates.harness_sync import HarnessSync
+    from kforge.gates.pcb_ampacity import PcbAmpacity
     from kforge.gates.pcb_armed import PcbArmed
     from kforge.gates.pcb_cpl import PcbCpl
     from kforge.gates.pcb_drc import PcbDrc
@@ -71,6 +72,7 @@ def all_gates() -> list:
         PcbParity(),
         PcbPlace(),
         PcbPlane(),
+        PcbAmpacity(),
         PcbViapad(),
         PcbZonefill(),
         FpKlc(),

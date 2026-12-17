@@ -186,7 +186,23 @@ def test_min_ampacity_matches_measure_j1_ampacity_on_real_l45_board(l45):
         r_max_mm=3.13,
         dt_c=10.0,
         r_step_mm=1.0,
-        samples=1440,
     )
     assert r_at == 3.13
     assert math.isclose(amps, 10.25, rel_tol=0.01)
+
+
+@pytest.mark.parametrize("r_max", [10.0, 20.0, 35.0])
+def test_min_ampacity_measures_a_thin_track_far_from_the_source(r_max):
+    """A 0.3 mm track running straight out from the source crosses every
+    circle as 0.3 mm of copper. Sampled at a fixed 360 points a circle, a
+    circle 20 mm out spaced its samples 0.35 mm apart: the track fell
+    between them (0 A, on dyad.ink's VBUS) or took a whole sample's arc."""
+    track = Track(0.0, 0.0, 40.0, 0.0, 0.3, "F.Cu", "VBUS")
+    d = Design(source=Path("x"), kind="pcb", tracks=(track,))
+    d.stackup = Stackup(copper_thickness_mm={"F.Cu": 0.035})
+    amps, _ = min_ampacity(
+        d, ("F.Cu",), "VBUS", 0, 0, r_min_mm=2.0, r_max_mm=r_max, dt_c=10.0,
+        r_step_mm=0.2,
+    )  # fmt: skip
+    want = ipc2221_ampacity(0.3 * 0.035, True, 10.0)
+    assert math.isclose(amps, want, rel_tol=0.02), (amps, want)
