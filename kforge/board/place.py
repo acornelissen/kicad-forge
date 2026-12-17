@@ -16,6 +16,13 @@ anchor pins on the same nets. This is that packer.
     the pad's own net is not in its way, and the spot a part already
     stands on is never refused for its tracks, so packing a routed board
     again moves nothing the routing was drawn to.
+  * Out of a fine-pitch connector's escape zone: a band `escape` deep in
+    front of each pad in a row at 0.5 mm pitch or finer, on the side away
+    from the connector's body. A resistor packed 1.0 mm in front of a
+    USB-C's pad row left two of its pads with no way out. A part with a pad
+    on that pad's net may stand there (a CC pull-down belongs in front of
+    its CC pin), and a pad on no other pad's net needs no way out. An IC
+    keeps no zone: its decoupling caps belong against its pins.
   * A pad aims at the nearest anchor pad on its own net, ground aside (it
     is everywhere). A pin target (`pins`) aims a part at one pad instead:
     on a rail with many pins, nearest is whichever part happens to be
@@ -44,6 +51,11 @@ GROUND = "GND"
 TURNS = (0, 90, 180, 270)
 # Copper a packed pad keeps away from: an anchor's pad, another net's track.
 PAD_CLEAR = 0.15
+
+# A connector's pins are escaped through a zone in front of them at this
+# pitch or finer, and its reference starts with one of these.
+FINE_PITCH = 0.5
+CONNECTOR = re.compile(r"(J|P|CN)\d")
 
 Box = tuple[float, float, float, float]
 Point = tuple[float, float]
@@ -219,6 +231,9 @@ class _Packer:
             for a, b in zip(poly, poly[1:] + poly[:1])
         ]
         self.keepouts = [(_bbox(k), k) for k in layout.keepouts.get(side, [])]
+        # Escape zones in front of fine-pitch connector pads, each with the
+        # net that may stand in it.
+        self.zones: list[tuple[Box, str]] = []
 
     def legal(self, box: Box) -> bool:
         # Cheapest and most often decisive first.
@@ -236,6 +251,13 @@ class _Packer:
             return False
         return not any(
             _overlap(box, kb, 0.0) and _box_hits_poly(box, k) for kb, k in self.keepouts
+        )
+
+    def out_of_escapes(self, part, box: Box) -> bool:
+        """Is `box` clear of every escape zone but those of its own nets?"""
+        nets = {p["net"] for p in part["pads"]}
+        return not any(
+            net not in nets and _overlap(box, zb, self.gap) for zb, net in self.zones
         )
 
     def pads_clear(self, part, shape, x: float, y: float, turn: int) -> bool:
@@ -276,6 +298,7 @@ def pack(
     gap: float = 0.05,
     edge: float = 0.35,
     reach: float = 13.0,
+    escape: float = 1.5,
 ) -> PackResult:
     """Pack every part not in `anchors` onto `side`. See the module
     docstring. Raises ForgeError for an unanchored part that is not two-pad,
@@ -304,6 +327,11 @@ def pack(
             raise ForgeError(f"pin target {ref}={to}:{num}: no such pad")
 
     packer = _Packer(layout, side, gap, edge)
+    pads_on: dict[str, int] = {}
+    for part in parts.values():
+        for p in part["pads"]:
+            pads_on[p["net"]] = pads_on.get(p["net"], 0) + 1
+    wired = {n for n, k in pads_on.items() if n and k > 1}
     targets: dict[str, list[Point]] = {}
     pin_at: dict[tuple[str, str], tuple[Point, str]] = {}
     for ref in sorted(anchors & set(parts), key=_refkey):
@@ -316,6 +344,9 @@ def pack(
                 packer.occupied.add(_grow(tuple(p["box"]), PAD_CLEAR))
             if p["net"]:
                 targets.setdefault(p["net"], []).append(tuple(p["pos"]))
+
+        if escape > 0 and CONNECTOR.match(ref):
+            packer.zones += escape_zones(part, side, escape, wired)
 
     def nets_of(ref):
         return {p["net"] for p in parts[ref]["pads"] if p["net"] and p["net"] != GROUND}
@@ -385,6 +416,56 @@ def pack(
     return result
 
 
+def escape_zones(
+    part: dict, side: str, depth: float, wired: set[str] | None = None
+) -> list[tuple[Box, str]]:
+    """The box each fine-pitch pad of `part` on `side` escapes through,
+    with the pad's net; only pads on a net in `wired`, when given. The box:
+    the pad swept `depth` outward, across its row and away from the part's
+    body (its courtyard's middle, or its pads'), grown by PAD_CLEAR. A pad
+    on the body's own centre line, as in a lone row, escapes both ways."""
+    pads = [
+        p
+        for p in part["pads"]
+        if p["net"] and side in p["sides"] and (wired is None or p["net"] in wired)
+    ]
+    every = [tuple(p["pos"]) for p in part["pads"]]
+    if part["box"]:
+        b = part["box"]
+        mid = ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
+    else:
+        mid = (
+            sum(x for x, _ in every) / len(every),
+            sum(y for _, y in every) / len(every),
+        )
+    zones = []
+    for p in pads:
+        px, py = p["pos"]
+        near = [
+            (math.dist((px, py), q), q)
+            for q in every
+            if 0.01 < math.dist((px, py), q) <= FINE_PITCH + 0.01
+        ]
+        if not near:
+            continue
+        d, (qx, qy) = min(near)
+        nx, ny = -(qy - py) / d, (qx - px) / d  # across the row
+        side_of = (px - mid[0]) * nx + (py - mid[1]) * ny
+        ways = (1,) if side_of > 0.05 else (-1,) if side_of < -0.05 else (1, -1)
+        box = tuple(p["box"])
+        for w in ways:
+            dx, dy = w * nx * depth, w * ny * depth
+            moved = (box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy)
+            hull = (
+                min(box[0], moved[0]),
+                min(box[1], moved[1]),
+                max(box[2], moved[2]),
+                max(box[3], moved[3]),
+            )
+            zones.append((_grow(hull, PAD_CLEAR), p["net"]))
+    return zones
+
+
 def _bbox(points) -> Box:
     xs, ys = [p[0] for p in points], [p[1] for p in points]
     return (min(xs), min(ys), max(xs), max(ys))
@@ -420,7 +501,8 @@ def _rings(packer, part, aim, cx, cy, reach, step, best):
             for turn in TURNS:
                 shape = shapes[str(turn)]
                 b = shape["box"]
-                if not packer.legal((x + b[0], y + b[1], x + b[2], y + b[3])):
+                box = (x + b[0], y + b[1], x + b[2], y + b[3])
+                if not packer.legal(box) or not packer.out_of_escapes(part, box):
                     continue
                 if not packer.pads_clear(part, shape, x, y, turn):
                     continue

@@ -537,3 +537,83 @@ def test_a_part_added_to_a_routed_board_lands_clear_of_its_tracks(tmp_path):
             if side == "F" and net != pad["net"]:
                 gap = _box_seg_dist(box, (x1_, y1_), (x2_, y2_)) - width / 2
                 assert gap >= layout.clearance - 1e-6, (pad["num"], net, gap)
+
+
+def _usb_row(x, y, pitch=0.5, n=6, net="SIG"):
+    """A connector at (x, y) whose body runs down to the board edge: a row
+    of n pads at `pitch` along x at its top, two shell pads at its bottom.
+    Pads are 0.3 x 0.8 mm."""
+    xs = [x + (i - (n - 1) / 2) * pitch for i in range(n)]
+    row = [{"num": f"A{i + 1}", "net": f"{net}{i + 1}", "pos": [px, y + 1.5],
+            "box": [px - 0.15, y + 1.1, px + 0.15, y + 1.9], "sides": ["F"]}
+           for i, px in enumerate(xs)]  # fmt: skip
+    shell = [{"num": "S1", "net": "GND", "pos": [x - 3, y - 1.5],
+              "box": [x - 3.5, y - 2, x - 2.5, y - 1], "sides": ["F"]},
+             {"num": "S2", "net": "GND", "pos": [x + 3, y - 1.5],
+              "box": [x + 2.5, y - 2, x + 3.5, y - 1], "sides": ["F"]}]  # fmt: skip
+    return {"side": "F", "pos": [x, y], "rot": 0.0, "pads": row + shell,
+            "box": [x - 4, y - 2.5, x + 4, y + 2], "shapes": {}}  # fmt: skip
+
+
+def _in_front_of_the_row(ref="J1", pitch=0.5, **kw):
+    """Pack R1, aimed at pin A3 of a connector's row whose pads are wired
+    to a far IC, and say whether it landed in front of the row."""
+    from kforge.board.place import pack
+
+    far = _ic(16, 16, [(str(i), f"SIG{i}", 0, 0) for i in range(1, 7)])
+    layout = _layout({ref: _usb_row(10, 3, pitch=pitch), "U9": far,
+                      "R1": _two_pad("SIG3", "NX")})  # fmt: skip
+    ((x, y, rot, _),) = pack(
+        layout, anchors={ref, "U9"}, side="F", pins={"R1": (ref, "A3")}, **kw
+    ).placements.values()
+    b = layout.parts["R1"]["shapes"]["F"][str(int(rot))]["box"]
+    x0, y0, x1 = x + b[0], y + b[1], x + b[2]
+    row_x0, row_x1 = 10 - 2.5 * pitch - 0.15, 10 + 2.5 * pitch + 0.15
+    return x1 > row_x0 and x0 < row_x1 and y0 < 3 + 1.9 + 1.5
+
+
+def test_a_packed_part_stays_out_of_a_fine_pitch_connector_s_escape():
+    """dyad.ink Rev B: place packed R1 1.0 mm in front of a USB-C's 0.5 mm
+    pad row, and two of its pads could not be fanned out or routed."""
+    assert not _in_front_of_the_row()
+
+
+def test_escape_zero_packs_as_before():
+    assert _in_front_of_the_row(escape=0.0)
+
+
+def test_a_fine_pitch_ic_keeps_no_escape_zone():
+    """Decoupling wants caps against an IC's pins: only connectors get the
+    zone."""
+    assert _in_front_of_the_row(ref="U1")
+
+
+def test_a_coarse_pitch_connector_keeps_no_escape_zone():
+    assert _in_front_of_the_row(pitch=1.0)
+
+
+def test_a_part_may_stand_in_front_of_its_own_net_s_pad():
+    """A CC pull-down belongs against its CC pin; the worked example's
+    USB-C has both there."""
+    from kforge.board.place import escape_zones, pack
+
+    far = _ic(16, 16, [("3", "SIG3", 0, 0)])
+    layout = _layout({"J1": _usb_row(10, 3), "U9": far,
+                      "R1": _two_pad("SIG3", "NX")})  # fmt: skip
+    assert len(escape_zones(layout.parts["J1"], "F", 1.5, {"SIG3"})) == 1
+    ((x, y, rot, _),) = pack(
+        layout, anchors={"J1", "U9"}, side="F", pins={"R1": ("J1", "A3")}
+    ).placements.values()
+    pads = _pads_at(layout, "R1", x, y, rot)
+    assert math.dist(pads["1"], (9.75, 4.5)) < 1.2
+
+
+def test_a_pad_on_no_other_pad_s_net_keeps_no_zone():
+    from kforge.board.place import escape_zones
+
+    part = _usb_row(10, 3)
+    assert len(escape_zones(part, "F", 1.5)) == 6
+    assert escape_zones(part, "F", 1.5, wired={"SIG2"}) == escape_zones(
+        part, "F", 1.5, wired={"SIG2", "X"}
+    )
+    assert len(escape_zones(part, "F", 1.5, wired={"SIG2"})) == 1
