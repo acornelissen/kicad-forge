@@ -12,6 +12,13 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **PCB-DRC says where a copper sliver is.** KiCad's DRC reports
+  copper_sliver with no item and no position, so dyad.ink main's was
+  hunted down by hand in 2026-10 and recorded beside the wrong pad. kforge
+  now runs KiCad 10's own sliver test (drc_test_provider_sliver_checker)
+  on each layer's merged copper and gives each finding its place. On that
+  board it names (43.23, 112.52) by NT1; a no-pour keep-out there clears
+  the sliver, one at the pad first blamed does not.
 - **PCB-ESCAPE fails a pad no router can connect.** A pad walled in by
   other nets' copper shows up only as "no path" on every router pass:
   ICARUS Rev B's router failed two sealed LED cathodes for 120 passes,

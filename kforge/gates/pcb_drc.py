@@ -88,6 +88,37 @@ def _neck_places(pcb, violations) -> dict[int, str]:
     return places
 
 
+_SLIVER_LAYER_RE = re.compile(r"\(([^()]*Cu)\)\s*$")
+
+
+def _sliver_places(pcb, violations) -> dict[int, tuple[tuple[float, float], ...]]:
+    """Where each copper_sliver finding is, which KiCad keeps to itself (the
+    finding names no item): its own vertex test, run again on the layer's
+    merged copper (kforge.board.board_slivers). KiCad reports a layer's
+    slivers in the order the test finds them, so they pair up in order;
+    where the counts differ, or pcbnew cannot run, nothing is added."""
+    from kforge.board import board_slivers
+
+    by_layer: dict[str, list[int]] = {}
+    for i, v in enumerate(violations):
+        m = _SLIVER_LAYER_RE.search(v.get("description", ""))
+        if v.get("type") == "copper_sliver" and m:
+            by_layer.setdefault(m.group(1), []).append(i)
+    if not by_layer:
+        return {}
+    try:
+        found = board_slivers(pcb, sorted(by_layer))
+    except ForgeError:
+        return {}
+    places = {}
+    for layer, indices in by_layer.items():
+        spots = found.get(layer, [])
+        if len(spots) == len(indices):
+            for i, spot in zip(indices, spots, strict=True):
+                places[i] = (spot,)
+    return places
+
+
 def _nets(v) -> list[str]:
     text = (
         v.get("description", "")
@@ -193,6 +224,7 @@ class PcbDrc:
                 )
 
         places = _neck_places(ctx.pcb, violations)
+        slivers = _sliver_places(ctx.pcb, violations)
         for i, v in enumerate(violations):
             vtype = v["type"]
             nets = _nets(v)
@@ -203,7 +235,7 @@ class PcbDrc:
                 Finding(
                     key=finding_key(vtype, "+".join(nets), digest),
                     detail=v.get("description", "")[:120] + places.get(i, ""),
-                    at=() if i in places else placed(v),
+                    at=() if i in places else slivers.get(i) or placed(v),
                 )
             )
 

@@ -186,7 +186,7 @@ def placed(v: dict) -> tuple[tuple[float, float], ...]:
     """Where KiCad puts the first item a violation names that has a place,
     for a finding's `at`: millimetres on the page, the numbers the board
     file itself holds. Empty when the violation names no such item, as
-    copper_sliver does not."""
+    copper_sliver does not (PCB-DRC finds that one itself)."""
     for item in v.get("items", []):
         pos = item.get("pos")
         if isinstance(pos, dict) and "x" in pos and "y" in pos:

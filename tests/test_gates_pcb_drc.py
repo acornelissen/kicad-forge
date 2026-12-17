@@ -427,3 +427,40 @@ def test_a_neck_that_cannot_be_located_keeps_kicad_s_words(tmp_path, monkeypatch
     r = PcbDrc().run(Context(repo=tmp_path, pcb=_board(tmp_path)))
     (f,) = [f for f in r.findings if f.key.startswith("connection_width")]
     assert r.status == "fail" and f.detail.endswith("(F.Cu)")
+
+
+def _slivers(n):
+    return [
+        {"type": "copper_sliver", "description": "Copper sliver (F.Cu)", "items": []}
+        for _ in range(n)
+    ]
+
+
+def test_a_copper_sliver_says_where_kicad_s_own_test_finds_it(tmp_path, monkeypatch):
+    """KiCad gives a sliver no position; dyad.ink's was hunted down by hand
+    and recorded beside the wrong pad (2026-10-06)."""
+    import kforge.board
+    from kforge.gates import base
+
+    report = {"violations": _slivers(2), "unconnected_items": []}
+    monkeypatch.setattr(base, "drc_json", lambda pcb: report)
+    monkeypatch.setattr(
+        kforge.board,
+        "board_slivers",
+        lambda pcb, layers: {"F.Cu": [(1.0, 2.0), (3.0, 4.0)]},
+    )
+    r = PcbDrc().run(Context(repo=tmp_path, pcb=_board(tmp_path)))
+    assert sorted(f.at for f in r.findings) == [((1.0, 2.0),), ((3.0, 4.0),)]
+
+
+def test_a_sliver_count_that_does_not_match_places_none(tmp_path, monkeypatch):
+    import kforge.board
+    from kforge.gates import base
+
+    report = {"violations": _slivers(2), "unconnected_items": []}
+    monkeypatch.setattr(base, "drc_json", lambda pcb: report)
+    monkeypatch.setattr(
+        kforge.board, "board_slivers", lambda pcb, layers: {"F.Cu": [(1.0, 2.0)]}
+    )
+    r = PcbDrc().run(Context(repo=tmp_path, pcb=_board(tmp_path)))
+    assert [f.at for f in r.findings] == [(), ()]
