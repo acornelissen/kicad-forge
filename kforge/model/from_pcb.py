@@ -21,6 +21,7 @@ from kforge.model import (
     Land,
     Model3d,
     Part,
+    PartsKeepout,
     Stackup,
     Track,
     Via,
@@ -776,6 +777,39 @@ def _zone_outlines(root: Node) -> tuple[ZoneOutline, ...]:
     return tuple(out)
 
 
+def _keeps_parts_out(zone: Node) -> bool:
+    keepout = zone.first("keepout")
+    footprints = keepout.first("footprints") if keepout else None
+    return bool(
+        footprints and footprints.atoms() and footprints.atom() == "not_allowed"
+    )
+
+
+def _parts_keepouts(root: Node) -> tuple[PartsKeepout, ...]:
+    """Every rule area that keeps footprints out, the board's own and those
+    drawn inside footprints (a card socket's "card path")."""
+    owners = [("", z) for z in root.all("zone")]
+    for fp in root.all("footprint"):
+        ref = fp.properties().get("Reference", "")
+        owners += [(ref, z) for z in fp.all("zone")]
+    out = []
+    for ref, zone in owners:
+        if not _keeps_parts_out(zone):
+            continue
+        layers_node = zone.first("layers") or zone.first("layer")
+        polygon = zone.first("polygon")
+        pts = polygon.first("pts") if polygon else None
+        if pts is None:
+            continue
+        points = tuple(
+            (float(xy.atoms()[0]), float(xy.atoms()[1])) for xy in pts.all("xy")
+        )
+        if len(points) >= 3:
+            layers = tuple(layers_node.atoms()) if layers_node else ()
+            out.append(PartsKeepout(ref=ref, layers=layers, points=points))
+    return tuple(out)
+
+
 def load_pcb(path: Path) -> Design:
     root = parse_file(path)
     _check_version(root, path)
@@ -792,6 +826,7 @@ def load_pcb(path: Path) -> Design:
     d.via_protection_declared = _via_protection_declared(root)
     d.zones = _zones(root)
     d.zone_outlines = _zone_outlines(root)
+    d.parts_keepouts = _parts_keepouts(root)
     d.tracks = _tracks(root)
     d.graphics = _graphics(root)
     d.parts = _parts(root, path)

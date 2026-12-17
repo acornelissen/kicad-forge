@@ -195,7 +195,7 @@ to check gives no verdict at all.
 | Stage | Gates |
 | --- | --- |
 | Schematic | SCH-DATASHEET, SCH-ERC, SCH-GOLDEN, SCH-NETCHECK, SCH-PARITY, SCH-SUBUNIT, SYM-KLC |
-| Layout | PCB-AMPACITY, PCB-ARMED, PCB-CPL, PCB-DRC, PCB-DRC-OTHER, PCB-LIB, PCB-OUTLINE, PCB-PARITY, PCB-PLACE, PCB-PLANE, PCB-SILK, PCB-VIAPAD, PCB-ZONEFILL, FP-KLC |
+| Layout | PCB-AMPACITY, PCB-ARMED, PCB-CPL, PCB-DRC, PCB-DRC-OTHER, PCB-LIB, PCB-MATING, PCB-OUTLINE, PCB-PARITY, PCB-PLACE, PCB-PLANE, PCB-SILK, PCB-VIAPAD, PCB-ZONEFILL, FP-KLC |
 | Fab | FAB-DFM, FAB-ERC, FAB-FIDUCIAL, FAB-FLEX, FAB-GOLDEN, FAB-LAND, FAB-LAYERS, FAB-PACKAGE, FAB-PANEL, FAB-ROT, FAB-STACKUP |
 | Any | SRC-LIVE (live stock and price at the fab house), HARNESS-SYNC |
 
@@ -259,6 +259,22 @@ volts = 3.3
 
 A capacitor with no curve, or on a net with no declared voltage, is a
 finding only where the rule's verdict turns on it.
+
+A mating fact in `mating/` says a card, cable or plug goes into a part,
+from its datasheet. PCB-MATING then holds the part to a rule area that
+keeps footprints out of its path, drawn in its footprint or on the board.
+Parts on KiCad's own Connector_Card, Connector_USB and Connector_FFC-FPC
+footprints need no fact, and a part across the board edge passes, since
+its plug goes in from outside.
+
+```toml
+# kforge.facts/mating/C585350.toml
+lcsc = "C585350"
+mpn = "104031-0811"
+what = "a microSD card"
+source = "Molex sales drawing SD-104031-001, rev B2, sheet 1 of 2"
+verified_on = "2026-12-17"
+```
 
 ## Proven in hardware
 

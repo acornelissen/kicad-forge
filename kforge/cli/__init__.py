@@ -379,6 +379,14 @@ def _cmd_facts_show(args: argparse.Namespace) -> int:
         for c in fact_conflicts(Path(args.repo)):
             marker = "redundant" if c.redundant else "OVERRIDES kforge"
             print(f"  [{marker}] {c.detail}")
+    elif args.what == "mating":
+        from kforge.facts.mating import KICAD_LIBRARIES, load_mating_facts
+
+        for lcsc, fact in sorted(load_mating_facts(Path(args.repo)).items()):
+            print(f"{lcsc:<12} {fact.mpn:<20} takes {fact.what}")
+            print(f"             {fact.source}")
+        for library, what in KICAD_LIBRARIES.items():
+            print(f"{library + ':*':<33} takes {what} (KiCad's own library)")
     elif args.what == "bias":
         from kforge.facts.bias import load_bias_facts
 
@@ -709,7 +717,7 @@ def _add_facts_subcommand(subparsers) -> None:
     show = facts_sub.add_parser("show", help="print facts to stdout")
     show.add_argument(
         "what",
-        choices=["rotations", "lands", "parts", "bias", "fab"],
+        choices=["rotations", "lands", "parts", "bias", "mating", "fab"],
         help="rotations, lands, parts and bias list the facts this repo sees"
         " (parts: what each part's datasheet asks for, pin by pin; bias: what"
         " each capacitor keeps under DC bias); fab lists each fab house's"

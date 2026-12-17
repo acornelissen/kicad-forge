@@ -163,6 +163,13 @@ effective one). Say "effective" in the `why`.
   manufacturer publishes it. Say so when a value was read off a plot.
   Never fill a curve from a similar part or a rule of thumb.
 
+**Mating facts** (`kforge/facts/mating/<LCSC>.toml`) must give:
+
+- `mpn` and `source`: the datasheet or drawing that shows what goes into
+  the part, and the page or sheet
+- `what`: what goes in, as a finding names it ("a microSD card")
+- `verified_on`: the date
+
 Volatile data (stock, price, lead time) is never stored as a fact.
 
 ## Field notes
