@@ -12,6 +12,11 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **A part on KiCad's own chip footprint is not held to another land's
+  rotation fact.** R30 (C17477) on `R_0805_2012Metric` failed FAB-ROT and
+  `kforge board fab` because the shipped C17477 fact was measured on an
+  inductor's `L_0805_2012Metric`. A listed chip footprint needs no fact,
+  and one from another land now leaves it as if it had none.
 - **PCB-AMPACITY holds a net to the current it carries.** A net declares
   it in kforge.toml beside its voltage (`[nets.VBAT] amps = 2.0, source =
   "J1"`, with optional `fault_amps`, `rise_k` and `load`), and the layout

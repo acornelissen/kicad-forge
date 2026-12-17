@@ -448,3 +448,21 @@ def test_a_cap_rule_s_effective_minimum_is_a_number_above_zero(tmp_path):
         )
         with pytest.raises(ForgeError, match="effective_uf must be a number above 0"):
             read_part_fact(path)
+
+
+def test_a_kicad_chip_footprint_is_not_held_to_a_fact_from_another_land():
+    """dyad.ink, 2026-12-11: R30 (C17477) on KiCad's R_0805_2012Metric was
+    refused by FAB-ROT because the shipped fact for C17477 was measured on
+    L_0805_2012Metric. A listed chip needs no fact; one measured on another
+    land says nothing about it either way."""
+    from kforge.facts import RotationFact, load_nonpolar, resolve_placement
+
+    other = RotationFact(
+        lcsc="C17477", rotation=0, measured_by="test", residual_mm=0.01,
+        verified_on="2026-01-01", footprint="Inductor_SMD:L_0805_2012Metric",
+        origin_dx_mm=0.0, origin_dy_mm=0.0,
+    )  # fmt: skip
+    placed = resolve_placement("Resistor_SMD:R_0805_2012Metric", other, load_nonpolar())
+    assert (placed.status, placed.rotation, placed.origin) == ("ok", 0, (0.0, 0.0))
+    # A footprint that is not a listed chip still needs its own fact.
+    assert resolve_placement("my:R_0805", other, load_nonpolar()).status == "elsewhere"
