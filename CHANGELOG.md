@@ -12,6 +12,12 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge sch render --circuit` shows only what SKiDL says about the
+  circuit.** A passing capture printed `ERROR: No footprint for
+  PWR_FLAG/#FLG01`, fp-lib-table warnings, a tag warning from Python's
+  import machinery and SKiDL's count of them, and a reader took them for
+  errors. Those lines are left out; a real part with no footprint, and
+  any line kforge does not know, is still shown. SKiDL's log keeps all.
 - **`kforge board stitch` and `fixvias` find a via spot in a narrow
   pocket.** They tried 16 angles a ring, rings 0.1 mm apart, and stepped
   over a clear pocket about 0.2 by 0.14 mm beside a pad (`stitch --pad
