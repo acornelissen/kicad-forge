@@ -867,14 +867,20 @@ class _Placer:
 
 
 def _around(center, start, stop):
+    """Spots round center, nearest first: rings 0.05 mm apart, each tried
+    every 0.05 mm of its length, so no spot is more than about 0.035 mm
+    from one tried. Sixteen angles a ring, 0.1 mm apart, stepped over a
+    clear pocket 0.2 by 0.14 mm beside a pad (dyad.ink, 2026-12-13)."""
+    step = MM(0.05)
     d = start
     while d <= stop:
-        for k in range(16):
-            a = 2 * math.pi * k / 16
+        n = max(16, int(math.ceil(2 * math.pi * d / step)))
+        for k in range(n):
+            a = 2 * math.pi * k / n
             yield pcbnew.VECTOR2I(
                 int(center.x + d * math.cos(a)), int(center.y + d * math.sin(a))
             )
-        d += MM(0.1)
+        d += step
 
 
 def _island(board, net, layer, start):

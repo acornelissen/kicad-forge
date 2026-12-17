@@ -916,6 +916,40 @@ def test_copper_drawn_as_shapes_is_an_obstacle(tmp_path):
     assert out.strip().endswith("shape")
 
 
+@pytest.mark.kicad
+def test_stitch_search_leaves_no_gap_a_via_spot_fits_in(tmp_path):
+    """dyad.ink Rev B main, 2026-12-13: stitch --pad C2:2 found no clear
+    spot, but a via fitted 0.3 mm off the pad's edge, in a pocket about
+    0.2 by 0.14 mm. The search stepped 0.1 mm out and 16 angles round,
+    0.3 mm apart there, and stepped over it. Every point of the searched
+    ring must lie within 0.04 mm of a spot tried."""
+    import subprocess
+
+    import kforge.board
+    from kforge.board import kicad_python
+
+    script = tmp_path / "probe.py"
+    script.write_text(
+        "import math, os, sys, pcbnew\n"
+        f"sys.path.insert(0, {str(Path(kforge.board.__file__).parent)!r})\n"
+        "import _swig39\n"
+        "M = pcbnew.FromMM\n"
+        "pts = [(p.x, p.y) for p in _swig39._around(pcbnew.VECTOR2I(0, 0), M(0.75), M(2.5))]\n"
+        "worst = 0\n"
+        "for i in range(60):\n"
+        "    for j in range(90):\n"
+        "        d, a = M(0.75 + i * 0.029), 2 * math.pi * (j + 0.37) / 90\n"
+        "        x, y = d * math.cos(a), d * math.sin(a)\n"
+        "        worst = max(worst, min(math.hypot(x - px, y - py) for px, py in pts))\n"
+        "print(pcbnew.ToMM(int(worst)))\n"
+        "sys.stdout.flush(); os._exit(0)\n"
+    )
+    out = subprocess.run(
+        [kicad_python(), str(script)], check=True, capture_output=True, text=True
+    ).stdout
+    assert float(out.split()[-1]) <= 0.04
+
+
 def _freerouting() -> Path:
     from kforge.board import freerouting_jar
 
