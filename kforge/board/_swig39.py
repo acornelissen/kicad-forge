@@ -675,6 +675,31 @@ def _reaches(pad, pos, reach):
     return pad.GetEffectiveShape(layer).Collide(pcbnew.VECTOR2I(pos), reach)
 
 
+def _what(item):
+    """An item of copper as a reader would name it: a pad as "R1:2", a via
+    or a track by its net."""
+    cls = item.GetClass()
+    if cls == "PAD":
+        fp = item.GetParentFootprint()
+        ref = fp.GetReference() if fp is not None else "?"
+        return ref + ":" + item.GetNumber()
+    net = item.GetNetname() or "no net"
+    if cls == "PCB_VIA":
+        return "via of " + net
+    if cls in ("PCB_TRACK", "PCB_ARC"):
+        return "track of " + net
+    return "copper of " + net
+
+
+def _blocked_by(seen):
+    """The things that stopped a pad's every try, most often first, as the
+    rest of a sentence: "blocked by R1:2, via of GND"."""
+    if not seen:
+        return ""
+    order = sorted(seen, key=lambda w: (-seen[w], w))
+    return " (blocked by " + ", ".join(order[:3]) + ")"
+
+
 class _Placer:
     """Adds vias and tracks where they clear every other net's copper, every
     hole (whatever its net), the board edge and no-via rule areas, and
@@ -721,32 +746,39 @@ class _Placer:
                         (
                             pad.GetPosition(),
                             max(pad.GetDrillSize().x, pad.GetDrillSize().y) // 2,
+                            _what(pad) + " hole",
                         )
                     )
         for t in self.board.GetTracks():
             if t.GetClass() == "PCB_VIA":
-                self.holes.append((t.GetPosition(), t.GetDrillValue() // 2))
+                self.holes.append((t.GetPosition(), t.GetDrillValue() // 2, _what(t)))
 
     def ok(self, pos, radius, net, layers, hole=0, rules=None, items=None):
         """rules: the rule areas pos must stay out of (no-via areas unless
         given); items: the copper to check against (all of it unless given)."""
+        return self.blocker(pos, radius, net, layers, hole, rules, items) is None
+
+    def blocker(self, pos, radius, net, layers, hole=0, rules=None, items=None):
+        """What stops copper of `net` at pos, as a reader would name it
+        ("R1:2", "track of GND", "the board edge"), or None when nothing
+        does. The arguments are ok's."""
         if not self.outline.Contains(pos):
-            return False
+            return "outside the board"
         for e in self.edges:
             if e.HitTest(pos, radius + MM(0.5)):
-                return False
+                return "the board edge"
         for z in self.rules if rules is None else rules:
             if z.Outline().Contains(pos):
-                return False
+                return "rule area " + (z.GetZoneName() or "(unnamed)")
         for z in self.pours:
             if z.GetNetname() == net or not any(z.IsOnLayer(lid) for lid in layers):
                 continue
             if z.Outline().Collide(pos, radius + self.clr):
-                return False
+                return "pour of " + z.GetNetname()
         if hole:
-            for hp, hr in self.holes:
+            for hp, hr, what in self.holes:
                 if math.hypot(hp.x - pos.x, hp.y - pos.y) < hole + hr + HOLE_TO_HOLE:
-                    return False
+                    return what + " (hole spacing)"
         acc = radius + self.clr
         for it in self.items if items is None else items:
             if it.GetNetname() == net:
@@ -754,8 +786,8 @@ class _Placer:
             if not any(it.IsOnLayer(lid) for lid in layers):
                 continue
             if it.HitTest(pos, acc):
-                return False
-        return True
+                return _what(it)
+        return None
 
     def via_size(self, pad_mm, drill_mm):
         """The via to check and add from here on: one net's class via."""
@@ -764,21 +796,27 @@ class _Placer:
         self.pad_mm = pad_mm
 
     def via_ok(self, pos, net, in_pad=False):
+        return self.via_blocker(pos, net, in_pad) is None
+
+    def via_blocker(self, pos, net, in_pad=False):
+        """What stops a via of `net` at pos (blocker), or None."""
         # Also keep the ring off every SMD pad, own net included: a via in a
         # pad's mask aperture wicks paste, and a ring lapping into one leaves
         # the hole under a sliver of mask (PCB-VIAPAD). in_pad lets it sit in
         # a pad of its own net, on a board declared for via-in-pad.
         own = in_pad and self.via_in_pad
         reach = max(self.vr, self.drill // 2 + MM(0.05))
-        if any(
-            _reaches(p, pos, reach) and not (own and p.GetNetname() == net)
-            for p in self.smd
-        ):
-            return False
-        return self.ok(pos, self.vr, net, self.copper, hole=self.drill // 2)
+        for p in self.smd:
+            if _reaches(p, pos, reach) and not (own and p.GetNetname() == net):
+                return _what(p)
+        return self.blocker(pos, self.vr, net, self.copper, hole=self.drill // 2)
 
     def segment_ok(self, a, b, width, net, layer, skip):
-        """Sample the track from a to b, skipping its first `skip` (in the pad)."""
+        return self.segment_blocker(a, b, width, net, layer, skip) is None
+
+    def segment_blocker(self, a, b, width, net, layer, skip):
+        """What stops the track from a to b, sampled and skipping its first
+        `skip` (in the pad), or None."""
         length = math.hypot(b.x - a.x, b.y - a.y)
         steps = max(1, int(length / MM(0.05)))
         for i in range(steps + 1):
@@ -786,9 +824,10 @@ class _Placer:
             if t * length < skip:
                 continue
             p = pcbnew.VECTOR2I(int(a.x + (b.x - a.x) * t), int(a.y + (b.y - a.y) * t))
-            if not self.ok(p, width // 2, net, [layer]):
-                return False
-        return True
+            what = self.blocker(p, width // 2, net, [layer])
+            if what is not None:
+                return what
+        return None
 
     def add(self, net, via=None, track=None, locked=False):
         group = {"label": "", "via": None, "track": None}
@@ -1213,6 +1252,7 @@ def fanout(plan_path, report_path):
             layer = pcbnew.F_Cu if pad.IsOnLayer(pcbnew.F_Cu) else pcbnew.B_Cu
             label = ref + ":" + pad.GetNumber()
             done = False
+            seen = {}
             step = MM(plan["length_mm"])
             # Straight out first, then angled: a dogbone, so the outer pads of
             # a fine-pitch field escape on diagonals and their vias stagger.
@@ -1229,9 +1269,12 @@ def fanout(plan_path, report_path):
                         int(center.x + dx * (half + step)),
                         int(center.y + dy * (half + step)),
                     )
-                    if pl.segment_ok(center, end, width, net, layer, half) and (
-                        not plan["via"] or pl.via_ok(end, net)
-                    ):
+                    what = pl.segment_blocker(center, end, width, net, layer, half)
+                    if what is None and plan["via"]:
+                        what = pl.via_blocker(end, net)
+                    if what is not None:
+                        seen[what] = seen.get(what, 0) + 1
+                    else:
                         g = pl.add(
                             net,
                             via=end if plan["via"] else None,
@@ -1243,7 +1286,7 @@ def fanout(plan_path, report_path):
                         break
                 step += MM(0.1)
             if not done:
-                unplaced.append(label)
+                unplaced.append(label + _blocked_by(seen))
     _refill(board)
     pcbnew.SaveBoard(plan["pcb"], board)
     with open(report_path, "w") as f:
@@ -1296,7 +1339,7 @@ def fixvias(plan_path, report_path):
         # Judge the via with itself out of the picture.
         me = v.m_Uuid.AsString()
         pl.items = [it for it in _copper_items(board) if it.m_Uuid.AsString() != me]
-        pl.holes = [(hp, hr) for hp, hr in pl.holes if hp != old]
+        pl.holes = [h for h in pl.holes if h[0] != old]
         pl.vr, pl.drill = width // 2, drill
 
         reach = max(width // 2, drill // 2 + mask)

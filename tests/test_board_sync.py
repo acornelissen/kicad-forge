@@ -1273,6 +1273,28 @@ def test_fanout_gives_each_pad_a_locked_stub_and_via_and_unroute_keeps_them(tmp_
     assert unroute(pcb, everything=True).tracks == 0
 
 
+@pytest.mark.kicad
+def test_fanout_names_what_blocks_a_pad_it_cannot_fan_out(tmp_path):
+    """dyad.ink Rev B main, 2026-12-12: fanout said 'not placed: J1:A6' at
+    every length, and the cause, a resistor's pad in the stubs' way, took a
+    hunt to find. A pad it cannot fan out now names what stopped it."""
+    from kforge.board import fanout
+
+    placements = {
+        "J1": (5.0, 15.0, 90.0, "F"), "U1": (12.5, 25.0, 0.0, "F"),
+        "R1": (10.0, 25.0, 0.0, "F"), "R2": (15.0, 15.0, 0.0, "F"),
+        "R3": (30.0, 25.0, 0.0, "F"), "C1": (10.0, 5.0, 0.0, "F"),
+        "C2": (15.0, 5.0, 0.0, "F"), "D1": (30.0, 5.0, 0.0, "F"),
+    }  # fmt: skip
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(
+        SMALL, pcb, outline=OUTLINE, placements=placements, copper_layers=4,
+        zones={"GND": "In1.Cu"}, power_layers=["In1.Cu"],
+    )  # fmt: skip
+    report = fanout(pcb, ["R1"], width_mm=0.15, length_mm=1.0, via=True)
+    assert report.unplaced == ["R1:2 (blocked by U1:1)"]
+
+
 def _via_sizes(pcb) -> dict[str, set[tuple[float, float]]]:
     """Every via's (pad, drill) in mm, by net name."""
     import re
