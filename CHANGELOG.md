@@ -12,6 +12,11 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge board fanout` names what blocks a pad.** A pad it could not
+  fan out was listed as `not placed: J1:A6` and nothing more. It now names
+  the copper that stopped it most often, as `not placed: J1:A6 (blocked
+  by R1:2)`: a pad by reference and number, a via or track by its net, a
+  pour, a rule area, or the board edge.
 - **FP-KLC tests each pad against the courtyard's outline.** It tested
   pads against the courtyard's bounding box, so a notched courtyard whose
   edge runs through a pad passed, while `kforge lib courtyard` rewrote the
