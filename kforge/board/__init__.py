@@ -532,6 +532,22 @@ def board_necks(pcb: Path, wanted: list[tuple[str, str, float]]) -> dict:
     return out
 
 
+def board_slivers(pcb: Path, layers: list[str]) -> dict[str, list[tuple[float, float]]]:
+    """Where KiCad's copper_sliver DRC finds slivers on each of `layers`, in
+    mm, in the order it reports them (kforge.model.slivers)."""
+    from kforge.model.slivers import find_slivers
+
+    d = _run({"pcb": str(Path(pcb).resolve()), "layers": layers}, "layer_copper")
+    return {
+        layer: [
+            (x / 1_000_000, y / 1_000_000)
+            for chain in chains
+            for x, y in find_slivers([tuple(p) for p in chain])
+        ]
+        for layer, chains in d["layers"].items()
+    }
+
+
 # ---------------------------------------------------------------- route
 
 

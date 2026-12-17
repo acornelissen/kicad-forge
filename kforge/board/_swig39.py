@@ -1844,6 +1844,46 @@ def copper(plan_path, report_path):
         )
 
 
+def layer_copper(plan_path, report_path):
+    """All copper on each requested layer, merged as KiCad's copper-sliver
+    DRC builds it (drc_test_provider_sliver_checker.cpp): every zone's fill,
+    and every other item on the layer at ARC_LOW_DEF, error inside, then
+    simplified. Only the outer outlines, which are all that check reads
+    (kforge.model.slivers)."""
+    with open(plan_path) as f:
+        plan = json.load(f)
+    board = _open(plan["pcb"])
+    arc = 20000  # ARC_LOW_DEF: 0.02 mm
+    footprints = list(board.GetFootprints())
+    out = {}
+    for name in plan["layers"]:
+        layer = board.GetLayerID(name)
+        poly = pcbnew.SHAPE_POLY_SET()
+        zones = list(board.Zones()) + [z for fp in footprints for z in fp.Zones()]
+        for z in zones:
+            if not z.GetIsRuleArea() and z.IsOnLayer(layer):
+                fill = z.GetFill(layer)
+                if fill is not None:
+                    poly.Append(fill)
+        items = list(board.GetTracks()) + list(board.GetDrawings())
+        for fp in footprints:
+            items += list(fp.Pads()) + list(fp.GraphicalItems())
+            items += [t for t in fp.GetFields() if t.IsVisible()]
+        for item in items:
+            if item.IsOnLayer(layer):
+                item.TransformShapeToPolygon(poly, layer, 0, arc, pcbnew.ERROR_INSIDE)
+        poly.Simplify()
+        chains = []
+        for k in range(poly.OutlineCount()):
+            o = poly.COutline(k)
+            chains.append(
+                [[o.CPoint(i).x, o.CPoint(i).y] for i in range(o.PointCount())]
+            )
+        out[name] = chains
+    with open(report_path, "w") as f:
+        json.dump({"layers": out}, f)
+
+
 def layout(plan_path, report_path):
     """The geometry kforge board place packs against, in the outline frame:
     outline and holes, footprint rule areas per side, vias, outer tracks, and every
@@ -2171,6 +2211,7 @@ MODES = {
     "join": join,
     "layout": layout,
     "copper": copper,
+    "layer_copper": layer_copper,
 }
 
 
