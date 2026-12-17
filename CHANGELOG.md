@@ -12,6 +12,13 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge board place` keeps clear of a fine-pitch connector's escape.**
+  On dyad.ink Rev B it packed a resistor 1.0 mm in front of a USB-C's
+  0.5 mm pad row, and two pads could then be neither fanned out nor
+  routed. A connector with pads at 0.5 mm pitch or finer now keeps
+  `--escape` mm (default 1.5) clear in front of each wired pad; a part
+  with a pad on that pad's net may still stand there. `--escape 0` packs
+  as before.
 - **`kforge board escape-report` counts the via sites round each
   fine-pitch part.** ICARUS Rev B's nRF had about one via site for each of
   its 32 signal nets and the router stalled there for hours. For each part

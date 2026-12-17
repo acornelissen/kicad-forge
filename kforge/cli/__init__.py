@@ -1700,6 +1700,12 @@ def _add_board_subcommand(subparsers) -> None:
     bplace.add_argument(
         "--reach", type=float, default=13.0, help="mm to search from a part's pins"
     )
+    bplace.add_argument(
+        "--escape",
+        type=float,
+        default=1.5,
+        help="mm kept clear in front of a fine-pitch connector's pads (0: none)",
+    )
     bplace.set_defaults(func=_cmd_board_place)
 
     bstack = board_sub.add_parser(
@@ -1805,6 +1811,7 @@ def _cmd_board_place(args: argparse.Namespace) -> int:
         gap=args.gap,
         edge=args.edge,
         reach=args.reach,
+        escape=args.escape,
     )
     write_placements(Path(args.out), result.placements)
     print(f"packed {len(result.placements)} part(s) beside their pins -> {args.out}")

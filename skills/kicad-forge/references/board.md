@@ -158,5 +158,9 @@ footprint rule areas on that side (`sync --parts-keepout`); vias count
 only on a side they reach. A keep-out that only steers the packer, such as
 an LED field its parts must stay out of, goes in as `--keepout
 outline.dxf:LAYER`: a rule area there would be a DRC rule too, and flag
-every part already inside it. It knows no height zones: a tall part under a
+every part already inside it. A connector (J, P, CN) with pads at 0.5 mm
+pitch or finer keeps `--escape` mm (default 1.5; 0 for none) clear in
+front of its wired pads, away from its body, so its pins can still be
+fanned out: a part may stand only in front of a pad on its own net, as a
+CC pull-down does. ICs keep no zone. It knows no height zones: a tall part under a
 cover is still yours to keep out with a rule area.
