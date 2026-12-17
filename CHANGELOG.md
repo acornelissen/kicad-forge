@@ -12,6 +12,13 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **A sheet placed more than once now counts each placement.** A
+  schematic that draws one sheet file as several sheets (two channels
+  drawn once) lost every placement's parts but one: kforge read each
+  symbol's Reference property, which holds one placement's reference, not
+  the per-placement references KiCad keeps in its instances. SCH-PARITY,
+  SCH-DATASHEET and `kforge next` saw only one channel.
+
 ## 0.2.18 (2026-12-17)
 
 - **SCH-DATASHEET derates capacitors for DC bias.** A cap rule can now
