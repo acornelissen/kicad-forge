@@ -12,6 +12,13 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge board escape-report` counts the via sites round each
+  fine-pitch part.** ICARUS Rev B's nRF had about one via site for each of
+  its 32 signal nets and the router stalled there for hours. For each part
+  at 0.5 mm pitch or finer it prints its signal nets, the vias of those
+  nets already near it, and the free spots a via fits within 1 mm of its
+  courtyard. A report, never a gate: a ratio that stalls one router can
+  route on another.
 - **PCB-DRC says where a copper sliver is.** KiCad's DRC reports
   copper_sliver with no item and no position, so dyad.ink main's was
   hunted down by hand in 2026-10 and recorded beside the wrong pad. kforge

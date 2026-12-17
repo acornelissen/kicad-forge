@@ -1576,6 +1576,31 @@ def _add_board_subcommand(subparsers) -> None:
     blab.add_argument("--thickness", type=float, default=0.15, help="mm, stroke")
     _edits_in_place(blab, _cmd_board_labels)
 
+    besc = board_sub.add_parser(
+        "escape-report",
+        help="count the via sites round each fine-pitch part against the nets"
+        " that need one; run before routing",
+        description="For each part of 8 pads or more at --pitch or finer: its"
+        " signal nets (nets of two pads or more that no declared zone pours),"
+        " the vias of those nets already within --reach of its courtyard, and"
+        " how many more vias fit there, packed a via plus a clearance apart and"
+        " clear of all copper on every layer. ICARUS Rev B's nRF had about one"
+        " for each of its 32 nets and never routed on standard vias. A report,"
+        " never a gate.",
+    )
+    besc.add_argument("--pcb", required=True)
+    besc.add_argument("--reach", type=float, default=1.0, help="mm round the courtyard")
+    besc.add_argument(
+        "--pitch", type=float, default=0.5, help="mm, finest pitch to count"
+    )
+    besc.add_argument(
+        "--via", type=float, help="mm, via diameter; default: the Default net class's"
+    )
+    besc.add_argument(
+        "--clearance", type=float, help="mm; default: the Default net class's"
+    )
+    besc.set_defaults(func=_cmd_board_escape_report)
+
     bfab = board_sub.add_parser(
         "fab",
         help="write a JLCPCB, PCBWay or NextPCB package: gerbers.zip, bom.csv and"
@@ -2020,6 +2045,51 @@ def _cmd_board_step(args: argparse.Namespace) -> int:
     if report.plugs:
         line += f", and {_count(report.plugs, 'mated plug')}"
     print(line)
+    return 0
+
+
+def _cmd_board_escape_report(args: argparse.Namespace) -> int:
+    from kforge.board import _net_classes
+    from kforge.model.escape import NetClass, escape_supply
+    from kforge.model.from_pcb import load_pcb
+
+    pcb = Path(args.pcb)
+    design = load_pcb(pcb)
+    default = (_net_classes(pcb, [""]) or [{}])[0]
+    via = NetClass(
+        track_mm=float(default.get("track_width", 0.2)),
+        clearance_mm=(
+            args.clearance
+            if args.clearance is not None
+            else float(default.get("clearance", 0.2))
+        ),
+        via_mm=args.via
+        if args.via is not None
+        else float(default.get("via_diameter", 0.6)),
+    )
+    edge = float(design.rules.get("min_copper_edge_clearance", 0.0))
+    rows = escape_supply(
+        design, via, edge, reach_mm=args.reach, max_pitch_mm=args.pitch
+    )
+    if not rows:
+        print(f"no part of 8 pads or more at {args.pitch:g} mm pitch or finer")
+        return 0
+    print(
+        f"{via.via_mm:g} mm vias, {via.clearance_mm:g} mm clearance, "
+        f"within {args.reach:g} mm of each courtyard:"
+    )
+    wide = max(len(r.ref) for r in rows)
+    for r in sorted(rows, key=lambda r: (r.ratio, r.ref)):
+        ratio = "-" if not r.signal_nets else f"{r.ratio:.1f}x"
+        print(
+            f"  {r.ref:<{wide}}  {r.pitch_mm:.2f} mm pitch  "
+            f"{r.signal_nets:>3} signal nets  {r.in_use:>3} vias in use  "
+            f"{r.sites:>4} free sites  {ratio}"
+        )
+    print(
+        "Under about 1.5x, expect the router to stall at the part's pins: "
+        "spread the parts round it, or use smaller vias"
+    )
     return 0
 
 
