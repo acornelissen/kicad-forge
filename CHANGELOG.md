@@ -12,6 +12,8 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.2.18 (2026-12-17)
+
 - **SCH-DATASHEET derates capacitors for DC bias.** A cap rule can now
   carry `effective_uf`, the least that must be left at the net's DC
   voltage, and the six shipped facts whose datasheets state such a
