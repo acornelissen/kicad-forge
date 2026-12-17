@@ -27,7 +27,25 @@ class PcbOutline:
         design = ctx.load_pcb()
         outline = design.outline
         if outline is None:
-            return na(self, "no Edge.Cuts geometry found; nothing to check against")
+            if not design.parts:
+                return na(self, "no Edge.Cuts geometry and no parts")
+            # Parts and no outline: where they sit cannot be checked, and no
+            # house can cut the board. Not "does not apply".
+            return finish(
+                self,
+                ctx,
+                [
+                    Finding(
+                        key="outline",
+                        detail=(
+                            f"the board has {len(design.parts)} part(s) and no "
+                            "Edge.Cuts geometry, on the board or in a footprint: "
+                            "draw the board outline"
+                        ),
+                    )
+                ],
+                f"{len(design.parts)} parts, no outline to check them against",
+            )
 
         findings = []
         for part in design.parts.values():
