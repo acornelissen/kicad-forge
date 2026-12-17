@@ -49,3 +49,55 @@ def test_corpus_t45_loads(t45):
     d = to_design(doc)
     assert len(d.parts) > 40  # the T45 has ~84 components
     assert any(p.lcsc for p in d.parts.values())
+
+
+def _sym(ref, value, paths):
+    """A resistor; `paths` gives (sheet path, reference) for each instance."""
+    inst = "".join(f'(path "{p}" (reference "{r}") (unit 1))' for p, r in paths)
+    return (
+        f'(symbol (lib_id "Device:R") (uuid "u-{ref}")'
+        f' (property "Reference" "{ref}") (property "Value" "{value}")'
+        f' (instances (project "p" {inst})))'
+    )
+
+
+def _sheet(uuid, file):
+    return (
+        f'(sheet (uuid "{uuid}") (property "Sheetname" "{uuid}")'
+        f' (property "Sheetfile" "{file}"))'
+    )
+
+
+def test_a_sheet_placed_twice_gives_each_placement_its_own_parts(tmp_path):
+    """Two channels drawn once: KiCad keeps each placement's references in
+    the symbol's instances, and the Reference property holds only one."""
+    from kforge.sch.read import load_hierarchy
+
+    (tmp_path / "root.kicad_sch").write_text(
+        '(kicad_sch (version 20250114) (uuid "ROOT")'
+        + _sym("R9", "1k", [("/ROOT", "R9")])
+        + _sheet("A", "ch.kicad_sch")
+        + _sheet("B", "ch.kicad_sch")
+        + ")"
+    )
+    (tmp_path / "ch.kicad_sch").write_text(
+        '(kicad_sch (version 20250114) (uuid "CH")'
+        + _sym("R1", "10k", [("/ROOT/A", "R1"), ("/ROOT/B", "R101")])
+        + ")"
+    )
+    parts = to_design(load_hierarchy(tmp_path / "root.kicad_sch")).parts
+    assert sorted(parts) == ["R1", "R101", "R9"]
+    assert parts["R101"].value == "10k"
+
+
+def test_a_symbol_without_instances_keeps_its_reference_property(tmp_path):
+    from kforge.sch.read import load_hierarchy
+
+    (tmp_path / "root.kicad_sch").write_text(
+        '(kicad_sch (version 20250114) (uuid "ROOT")'
+        ' (symbol (lib_id "Device:R") (property "Reference" "R3")'
+        ' (property "Value" "1k")))'
+    )
+    assert sorted(to_design(load_hierarchy(tmp_path / "root.kicad_sch")).parts) == [
+        "R3"
+    ]
