@@ -12,6 +12,12 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge board stitch` and `fixvias` find a via spot in a narrow
+  pocket.** They tried 16 angles a ring, rings 0.1 mm apart, and stepped
+  over a clear pocket about 0.2 by 0.14 mm beside a pad (`stitch --pad
+  C2:2` on dyad.ink said no clear spot; a via fitted 0.3 mm off the pad's
+  edge). Spots are now tried every 0.05 mm both ways. A long search with
+  no spot to find takes about twice as long.
 - **A part on KiCad's own chip footprint is not held to another land's
   rotation fact.** R30 (C17477) on `R_0805_2012Metric` failed FAB-ROT and
   `kforge board fab` because the shipped C17477 fact was measured on an

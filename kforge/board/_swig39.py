@@ -874,7 +874,7 @@ def _around(center, start, stop):
     step = MM(0.05)
     d = start
     while d <= stop:
-        n = max(16, int(math.ceil(2 * math.pi * d / step)))
+        n = max(16, math.ceil(2 * math.pi * d / step))
         for k in range(n):
             a = 2 * math.pi * k / n
             yield pcbnew.VECTOR2I(
