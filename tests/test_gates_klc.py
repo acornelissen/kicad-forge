@@ -197,3 +197,31 @@ def test_fp_klc_passes_pads_inside_their_courtyard(tmp_path):
     (pretty / "OSC-SMD_4P.kicad_mod").write_text(_crystal((-2.05, -1.65, 2.05, 1.65)))
     r = FpKlc().run(Context(repo=tmp_path))
     assert not [f for f in r.findings if f.key.endswith(":pads-outside-courtyard")]
+
+
+def test_fp_klc_flags_a_pad_a_notched_courtyard_cuts_through(tmp_path):
+    """EasyEDA's FH34SRJ-24S (C324726) notched its courtyard round the
+    body and ran the notch's edge through pads: every pad sits inside the
+    courtyard's bounding box, and kforge lib courtyard rewrites it. The gate
+    tests each pad against the outline too, as the fixer does."""
+    # An L-shaped courtyard: the top-right quarter is cut out, through pad 3
+    # at (1.1, -0.8), which spans x 0.4..1.8 and y -1.4..-0.2.
+    notch = (
+        "(fp_poly (pts (xy -2.05 -1.65) (xy 1.0 -1.65) (xy 1.0 0) (xy 2.05 0)"
+        " (xy 2.05 1.65) (xy -2.05 1.65)) (stroke (width 0.05) (type default))"
+        ' (fill none) (layer "F.CrtYd"))'
+    )
+    text = _crystal((-2.05, -1.65, 2.05, 1.65))
+    text = (
+        text[: text.index("  (fp_rect")]
+        + "  "
+        + notch
+        + "\n"
+        + text[text.index("  (pad") :]
+    )
+    pretty = tmp_path / "lib.pretty"
+    pretty.mkdir()
+    (pretty / "OSC-SMD_4P.kicad_mod").write_text(text)
+    r = FpKlc().run(Context(repo=tmp_path))
+    (f,) = [f for f in r.findings if f.key.endswith(":pads-outside-courtyard")]
+    assert "pad(s) 3 " in f.detail

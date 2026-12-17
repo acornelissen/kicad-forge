@@ -12,6 +12,13 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **FP-KLC tests each pad against the courtyard's outline.** It tested
+  pads against the courtyard's bounding box, so a notched courtyard whose
+  edge runs through a pad passed, while `kforge lib courtyard` rewrote the
+  same footprint (EasyEDA's FH34SRJ-24S, C324726). The gate now uses the
+  fixer's test. It is stricter: a library footprint that passed before
+  can fail now.
+
 ## 0.2.19 (2026-12-17)
 
 - **Edge.Cuts drawn inside a footprint is a board edge.** A board whose
