@@ -15,7 +15,11 @@ from __future__ import annotations
 import re
 
 from kforge.gates.base import Context, Finding, finish, na
-from kforge.model.footprint_lib import find_footprint_libraries, load_footprint
+from kforge.model.footprint_lib import (
+    find_footprint_libraries,
+    load_footprint,
+    pad_covered,
+)
 
 _ABS_PATH = re.compile(r"^(/|[A-Za-z]:[\\/])")
 
@@ -25,15 +29,21 @@ _TOLERANCE_MM = 0.005
 
 
 def _pads_outside(fp) -> list[tuple[str, float]]:
-    """(pad, mm past the courtyard) for every pad its courtyard misses."""
+    """(pad, mm past the courtyard's bounding box) for every pad the
+    courtyard does not wholly cover. Each pad is tested against the outline
+    itself (footprint_lib.pad_covered), as kforge lib courtyard tests it: a
+    notch whose edge runs through a pad leaves the pad inside the box, and
+    that pad's figure is 0."""
     if fp.courtyard_box is None:
         return []
     cx0, cy0, cx1, cy1 = fp.courtyard_box
     out = []
-    for name, (x0, y0, x1, y1) in fp.pad_boxes:
-        by = max(cx0 - x0, cy0 - y0, x1 - cx1, y1 - cy1)
-        if by > _TOLERANCE_MM:
-            out.append((name, round(by, 3)))
+    for name, box in fp.pad_boxes:
+        if pad_covered(box, fp.courtyard_box, fp.courtyard_outlines, _TOLERANCE_MM):
+            continue
+        x0, y0, x1, y1 = box
+        by = max(cx0 - x0, cy0 - y0, x1 - cx1, y1 - cy1, 0.0)
+        out.append((name, round(by, 3)))
     return out
 
 
@@ -87,8 +97,13 @@ class FpKlc:
                     Finding(
                         key=f"{path.name}:pads-outside-courtyard",
                         detail=(
-                            f"pad(s) {names} reach up to {worst:.2f}mm past the "
-                            "courtyard - KLC F5.3. Neither KiCad's courtyard DRC "
+                            f"pad(s) {names} are not wholly inside the courtyard"
+                            + (
+                                f", reaching up to {worst:.2f}mm past it"
+                                if worst > 0
+                                else ": its outline runs through them"
+                            )
+                            + " - KLC F5.3. Neither KiCad's courtyard DRC "
                             "nor kforge board place sees a pad its own courtyard "
                             "misses"
                         ),

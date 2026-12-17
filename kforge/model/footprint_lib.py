@@ -37,6 +37,9 @@ class LibraryFootprint:
     # (x0, y0, x1, y1). None when there is no courtyard.
     courtyard_box: tuple[float, float, float, float] | None = None
     pad_boxes: tuple[tuple[str, tuple[float, float, float, float]], ...] = ()
+    # The courtyard's closed outlines (_courtyard_outlines), or None when
+    # its lines close none and only the box can be tested.
+    courtyard_outlines: list | None = None
 
 
 def _layers(node: Node) -> set[str]:
@@ -287,6 +290,7 @@ def load_footprint(path: Path) -> LibraryFootprint:
         has_courtyard=has_courtyard,
         courtyard_box=_courtyard_box(root),
         pad_boxes=_pad_boxes(root),
+        courtyard_outlines=_courtyard_outlines(root),
     )
 
 
