@@ -337,7 +337,8 @@ def resolve_placement(
     A fact holds on the land it was measured on. Measured on another
     footprint, it is refused for the angle as much as for the origin: which
     way round a footprint is drawn is its author's choice. A listed chip
-    needs no fact, and none for its origin.
+    needs no fact, and none for its origin, so a fact from another land
+    leaves it as if it had none.
 
     `pads` is the part's own pads (board_pads_for_matching). A fact that
     recorded its footprint's pads holds only where they match: the same
@@ -347,7 +348,10 @@ def resolve_placement(
     if fact is None:
         return Placement("ok") if chip else Placement("missing")
     if fact.footprint and not same_land(fact.footprint, footprint):
-        return Placement("elsewhere", fact)
+        # A fact measured on another land says nothing about this one; a
+        # listed chip needed none in the first place (C17477's fact is for
+        # an inductor's L_0805, and refused a resistor on R_0805).
+        return Placement("ok") if chip else Placement("elsewhere", fact)
     if fact.pads and pads is not None and not same_pads(fact.pads, pads):
         return Placement("redrawn", fact)
     measured = fact.origin_dx_mm is not None and fact.origin_dy_mm is not None
