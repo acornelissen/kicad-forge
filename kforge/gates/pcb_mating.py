@@ -129,7 +129,8 @@ class PcbMating:
             kept = any(
                 _on_side(k.layers, part.side)
                 and (k.ref == part.ref or (not k.ref and _touches(outline, k.points)))
-                for k in design.parts_keepouts
+                for k in design.rule_areas
+                if "footprints" in k.forbids
             )
             if kept:
                 continue

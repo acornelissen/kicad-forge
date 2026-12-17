@@ -236,14 +236,17 @@ class ZoneOutline:
 
 
 @dataclass(frozen=True)
-class PartsKeepout:
-    """A rule area that keeps footprints out, on the board or drawn inside
-    a footprint, with its outline in board coordinates (a board file keeps
-    a footprint's zones there too)."""
+class RuleArea:
+    """A rule area (keep-out), on the board or drawn inside a footprint,
+    with its outline in board coordinates (a board file keeps a footprint's
+    zones there too), and what it keeps out."""
 
     ref: str  # the footprint that draws it; "" for the board's own
     layers: tuple[str, ...]  # as declared: "F.Cu", "*.Cu", "F&B.Cu", ...
     points: tuple[tuple[float, float], ...]
+    # What it forbids, from its (keepout ...): the names KiCad writes
+    # not_allowed for, among tracks, vias, pads, copperpour, footprints.
+    forbids: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -275,8 +278,8 @@ class Design:
     zones: tuple[FilledZone, ...] = ()
     # Zones as declared, including ones nothing was ever poured into.
     zone_outlines: tuple[ZoneOutline, ...] = ()
-    # Rule areas that keep footprints out, the board's and its footprints'.
-    parts_keepouts: tuple[PartsKeepout, ...] = ()
+    # Rule areas, the board's and its footprints'.
+    rule_areas: tuple[RuleArea, ...] = ()
     tracks: tuple[Track, ...] = ()
     graphics: tuple[Graphic, ...] = ()
 
