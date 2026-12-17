@@ -379,6 +379,20 @@ def _cmd_facts_show(args: argparse.Namespace) -> int:
         for c in fact_conflicts(Path(args.repo)):
             marker = "redundant" if c.redundant else "OVERRIDES kforge"
             print(f"  [{marker}] {c.detail}")
+    elif args.what == "bias":
+        from kforge.facts.bias import load_bias_facts
+
+        curves = load_bias_facts(Path(args.repo))
+        if not curves:
+            print("no DC-bias curves recorded yet")
+        for lcsc, curve in sorted(curves.items()):
+            at = ", ".join(
+                f"{uf:.2g} uF at {v:g} V"
+                for v in (1.8, 3.3, 5.0)
+                if (uf := curve.uf_at(v)) is not None
+            )
+            print(f"{lcsc:<12} {curve.mpn:<20} {curve.points[0][1]:g} uF; {at}")
+            print(f"             {curve.source}")
     elif args.what == "parts":
         from kforge.facts.parts import load_part_facts
         from kforge.gates.sch_datasheet import _range, _span, _uh
@@ -398,6 +412,8 @@ def _cmd_facts_show(args: argparse.Namespace) -> int:
                     size = f"at least {rule.min_uf:g} uF"
                     if rule.max_uf is not None:
                         size = f"{rule.min_uf:g} to {rule.max_uf:g} uF"
+                    if rule.effective_uf is not None:
+                        size += f" ({rule.effective_uf:g} uF left after DC bias)"
                     how = "capacitors together," if rule.together else "a capacitor,"
                     asks = f"{how} {size}, to pin {rule.to}{by}"
                 elif rule.kind == "pull":
@@ -693,10 +709,11 @@ def _add_facts_subcommand(subparsers) -> None:
     show = facts_sub.add_parser("show", help="print facts to stdout")
     show.add_argument(
         "what",
-        choices=["rotations", "lands", "parts", "fab"],
-        help="rotations, lands and parts list the facts this repo sees (parts:"
-        " what each part's datasheet asks for, pin by pin); fab lists each fab"
-        " house's profile",
+        choices=["rotations", "lands", "parts", "bias", "fab"],
+        help="rotations, lands, parts and bias list the facts this repo sees"
+        " (parts: what each part's datasheet asks for, pin by pin; bias: what"
+        " each capacitor keeps under DC bias); fab lists each fab house's"
+        " profile",
     )
     show.add_argument("--repo", default=".")
     show.set_defaults(func=_cmd_facts_show)

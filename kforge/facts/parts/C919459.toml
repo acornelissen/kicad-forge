@@ -9,12 +9,12 @@ verified_on = "2026-12-06"
 
 [[require]]
 pins = ["3"]
-cap = { min_uf = 1.0, to = "4" }
+cap = { min_uf = 1.0, effective_uf = 1.0, to = "4" }
 why = "VIN needs an input capacitor: effective input capacitance 1.0 uF minimum, C_IN in section 6.3 p4; section 8.2.2.5 p15"
 
 [[require]]
 pins = ["6"]
-cap = { min_uf = 4.0, to = "4" }
+cap = { min_uf = 4.0, effective_uf = 4.0, to = "4" }
 why = "VOUT needs an output capacitor: effective output capacitance 4 uF minimum, C_OUT in section 6.3 p4; below that range the regulator can become unstable, section 8.2.2.3 p14"
 
 [[require]]

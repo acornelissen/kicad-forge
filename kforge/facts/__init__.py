@@ -514,6 +514,7 @@ def fact_conflicts(repo: Path | None) -> tuple[FactConflict, ...]:
             )
         )
     conflicts += _part_conflicts(overlay)
+    conflicts += _bias_conflicts(overlay)
     return tuple(conflicts)
 
 
@@ -538,6 +539,7 @@ def _part_conflicts(overlay: Path) -> list[FactConflict]:
                 r.max_ohm,
                 r.max_uf,
                 r.together,
+                r.effective_uf,
                 r.min_uh,
                 r.max_uh,
                 r.when,
@@ -571,6 +573,41 @@ def _part_conflicts(overlay: Path) -> list[FactConflict]:
                         f"({local.source}) asks for something other than the "
                         f"one kforge ships ({shipped.source}). The repo's is "
                         "being used"
+                    )
+                ),
+            )
+        )
+    return found
+
+
+def _bias_conflicts(overlay: Path) -> list[FactConflict]:
+    """A repo's DC-bias curve that kforge also ships one for."""
+    from kforge.facts.bias import read_bias_fact
+
+    found: list[FactConflict] = []
+    shipped_dir = _root() / "bias"
+    for path in sorted((overlay / "bias").glob("*.toml")):
+        shipped_path = shipped_dir / path.name
+        if not shipped_path.is_file():
+            continue
+        local = read_bias_fact(Path(str(path)))
+        shipped = read_bias_fact(Path(str(shipped_path)))
+        same = local.points == shipped.points
+        here = f"{overlay.name}/bias/{path.name}"
+        found.append(
+            FactConflict(
+                kind="bias",
+                key=local.lcsc,
+                redundant=same,
+                detail=(
+                    f"{local.lcsc}: this repo's DC-bias curve is the one kforge "
+                    f"ships. Delete {here}, so a correction to the shipped curve "
+                    "reaches this board"
+                    if same
+                    else (
+                        f"{local.lcsc}: this repo's DC-bias curve ({local.source}) "
+                        f"differs from the one kforge ships ({shipped.source}). "
+                        "The repo's is being used"
                     )
                 ),
             )

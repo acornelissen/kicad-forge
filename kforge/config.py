@@ -141,3 +141,41 @@ def board_config(repo: Path, board: str | tuple[str, ...]) -> dict:
     # bare folder name (board_names).
     own = next((tables[n] for n in names if n and n in tables), {})
     return {**cfg.get("board", {}), **own}
+
+
+def net_config(repo: Path, board: str | tuple[str, ...]) -> dict[str, float]:
+    """The DC voltage the board declares for each net, as {net: volts}.
+
+        [nets."+3V3"]
+        volts = 3.3
+
+    A net is named as the netlist names it. `volts` is the highest DC the
+    net runs at, which is where a ceramic capacitor on it keeps the least.
+    `[boards.<name>.nets]` adds to `[nets]` for one board, net by net: two
+    boards in a repo can both have a VOUT and run it at different voltages.
+    """
+    cfg = load_repo_toml(repo, CONFIG)
+    names = (board,) if isinstance(board, str) else board
+    boards = cfg.get("boards", {})
+    own = next((boards[n] for n in names if n and n in boards), {})
+    out: dict[str, float] = {}
+    for where, table in (
+        ("[nets]", cfg.get("nets", {})),
+        ("its own nets", own.get("nets", {})),
+    ):
+        if not isinstance(table, dict):
+            raise ForgeError(f"{CONFIG}: {where} must be a table of nets")
+        for net, entry in table.items():
+            volts = entry.get("volts") if isinstance(entry, dict) else None
+            if (
+                not isinstance(entry, dict)
+                or set(entry) != {"volts"}
+                or isinstance(volts, bool)
+                or not isinstance(volts, (int, float))
+            ):
+                raise ForgeError(
+                    f'{CONFIG}: write the net {net!r} as [nets."{net}"] volts = N, '
+                    "the highest DC voltage it runs at"
+                )
+            out[net] = float(volts)
+    return out

@@ -12,6 +12,19 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **SCH-DATASHEET derates capacitors for DC bias.** A cap rule can now
+  carry `effective_uf`, the least that must be left at the net's DC
+  voltage, and the six shipped facts whose datasheets state such a
+  minimum now do (TPS63802, TPS7A02 in both voltages, nRF52833, BQ25180,
+  TPS61023). The gate reads each capacitor's DC-bias curve, a new fact
+  kind in `bias/` keyed by LCSC number, at the voltage the board declares
+  for the net in `kforge.toml` (`[nets.NAME] volts = N`). Before, a 10 uF
+  0402 counted as 10 uF against a 7 uF effective minimum whatever it kept.
+  A capacitor with no curve, or a net with no declared voltage, is a
+  finding (`bias:<LCSC>`, `volts:<net>`) only where the rule's verdict
+  turns on it. **A board using one of these parts needs its nets'
+  voltages declared** or it gets `volts:` findings.
+
 ## 0.2.17 (2026-12-16)
 
 - **License:** kicad-forge is now under the PolyForm Noncommercial

@@ -882,3 +882,173 @@ def test_a_netlist_keeps_each_pins_type():
         ("U1", "5", "power_out"),
         ("U2", "1", "power_in"),
     )
+
+
+# DC bias: a rule that asks for capacitance after derating, and the curve of
+# the capacitor _circuit fits as C2 (C1525), made up for the test: 10 uF at
+# 0 V, 4 uF at 3.3 V, 2.5 uF at 5 V.
+DERATED = _with(
+    'pins = ["OUT"]\ncap = { min_uf = 4.7, effective_uf = 4.0, to = "GND" }\n'
+    'why = "C_OUT 4 uF effective after derating, p19"\n'
+)
+CURVE = """lcsc = "C1525"
+mpn = "CAP106"
+source = "ACME CAP106 DC-bias curve, 25 C"
+verified_on = "2026-12-17"
+points = [[0, 10.0], [3.3, 4.0], [5.0, 2.5]]
+"""
+VOLTS = "[nets.V3V3]\nvolts = VOUT\n[nets.GND]\nvolts = 0\n"
+
+
+def _derated(
+    tmp_path, *, c_out="10uF", vout="3.3", curve=CURVE, volts=VOLTS, overrides=()
+):
+    if curve is not None:
+        folder = tmp_path / "kforge.facts" / "bias"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "C1525.toml").write_text(curve)
+    if volts is not None:
+        (tmp_path / "kforge.toml").write_text(volts.replace("VOUT", vout))
+    nets, values = _circuit(c_out=c_out)
+    return _run(tmp_path, nets, values, DERATED, overrides=overrides)
+
+
+def test_a_capacitor_is_counted_at_what_it_keeps_under_dc_bias(tmp_path):
+    r = _derated(tmp_path)
+    assert r.status == "pass", [f.detail for f in r.findings]
+    assert r.evidence.endswith("; 1 capacitor(s) derated for DC bias")
+
+    r = _derated(tmp_path, vout="5")
+    (f,) = r.findings
+    assert f.key == "U1:4:cap"
+    assert "at least 4.7 uF, with at least 4 uF left at 5 V after DC bias" in f.detail
+    assert "10 uF, 2.5 uF left at 5 V" in f.detail
+    assert "C_OUT 4 uF effective after derating, p19" in f.detail
+
+
+def test_the_curve_is_read_between_its_points(tmp_path):
+    # Half-way from 3.3 V to 5 V: 3.25 uF, short of 4.
+    (f,) = _derated(tmp_path, vout="4.15").findings
+    assert "3.2 uF left at 4.15 V" in f.detail
+
+
+def test_a_derated_rule_still_asks_for_its_nominal_minimum(tmp_path):
+    # 4.3 uF keeps all of it at 0 V, above the 4 uF effective, and is still
+    # under the 4.7 uF nominal minimum.
+    curve = CURVE.replace("10.0", "4.3")
+    (f,) = _derated(tmp_path, c_out="4.3uF", curve=curve, vout="0").findings
+    assert f.key == "U1:4:cap"
+    assert "needs a capacitor of its own, at least 4.7 uF," in f.detail
+
+
+def test_a_net_without_a_declared_voltage_is_named_and_can_be_accepted(tmp_path):
+    r = _derated(tmp_path, volts="[nets.GND]\nvolts = 0\n")
+    assert [f.key for f in r.findings] == ["volts:V3V3"]
+    assert '[nets."V3V3"] volts = N' in r.findings[0].detail
+    assert "Whether the rule is met turns on it" in r.findings[0].detail
+    why = Override(
+        gate="SCH-DATASHEET", key="volts:V3V3", because="bench-measured, rev A",
+        date="2026-12-17",
+    )  # fmt: skip
+    r = _derated(tmp_path, volts="[nets.GND]\nvolts = 0\n", overrides=[why])
+    assert r.status == "pass" and [f.key for f in r.accepted] == ["volts:V3V3"]
+
+
+def test_a_capacitor_without_a_curve_is_named(tmp_path):
+    r = _derated(tmp_path, curve=None)
+    assert [f.key for f in r.findings] == ["bias:C1525"]
+    assert "C2 (C1525) has no DC-bias curve fact" in r.findings[0].detail
+    assert "kforge.facts/bias/C1525.toml" in r.findings[0].detail
+
+
+def test_a_curve_that_stops_short_of_the_voltage_is_not_extended(tmp_path):
+    r = _derated(tmp_path, vout="6.3")
+    assert [f.key for f in r.findings] == ["bias:C1525"]
+    assert "up to 6.3 V" in r.findings[0].detail
+    assert "stops at 5 V" in r.findings[0].detail
+
+
+def test_a_nominal_rule_asks_for_no_voltage_or_curve(tmp_path):
+    # REGULATOR's rules have no effective_uf, and there is no kforge.toml.
+    nets, values = _circuit(c_out="1uF")
+    r = _run(tmp_path, nets, values)
+    assert r.status == "pass" and "derated" not in r.evidence
+
+
+def test_capacitors_together_are_derated_one_by_one(tmp_path):
+    together = _with(
+        'pins = ["OUT"]\ncap = { min_uf = 4.7, effective_uf = 6.0, to = "GND", '
+        'together = true }\nwhy = "6 uF effective on the supply, p150"\n'
+    )
+    folder = tmp_path / "kforge.facts" / "bias"
+    folder.mkdir(parents=True)
+    (folder / "C1525.toml").write_text(CURVE)
+    (folder / "C25804.toml").write_text(
+        CURVE.replace("C1525", "C25804").replace("4.0]", "3.0]")
+    )
+    (tmp_path / "kforge.toml").write_text(VOLTS.replace("VOUT", "3.3"))
+    # 4 uF and 3 uF left: 7 together, enough. One alone is not.
+    nets, values = _circuit(c_out="10uF", extra=[("C9", "10uF", "V3V3", "GND")])
+    assert _run(tmp_path, nets, values, together).status == "pass"
+    nets, values = _circuit(c_out="10uF")
+    (f,) = _run(tmp_path, nets, values, together).findings
+    assert "needs at least 6 uF left at 3.3 V after DC bias" in f.detail
+    assert "has 10 uF, 4 uF left at 3.3 V" in f.detail
+
+
+def test_a_repo_s_curve_that_shadows_a_shipped_one_says_so(tmp_path, monkeypatch):
+    from kforge import facts
+
+    shipped = tmp_path / "shipped"
+    (shipped / "bias").mkdir(parents=True)
+    (shipped / "bias" / "C1525.toml").write_text(CURVE)
+    monkeypatch.setattr(facts, "_root", lambda: shipped)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    r = _derated(repo, curve=CURVE.replace("4.0]", "5.0]"))
+    assert [f.key for f in r.findings] == ["fact:bias:C1525"]
+    assert "The repo's is being used" in r.findings[0].detail
+
+
+def test_a_capacitor_without_a_curve_that_cannot_decide_the_rule_is_let_be(tmp_path):
+    # C9, a 100 nF decoupler with no curve, sits beside C2: C2 meets the
+    # rule on its own, and C9 could not meet it.
+    folder = tmp_path / "kforge.facts" / "bias"
+    folder.mkdir(parents=True)
+    (folder / "C1525.toml").write_text(CURVE)
+    (tmp_path / "kforge.toml").write_text(VOLTS.replace("VOUT", "3.3"))
+    nets, values = _circuit(c_out="10uF", extra=[("C9", "100nF", "V3V3", "GND")])
+    r = _run(tmp_path, nets, values, DERATED)
+    assert r.status == "pass", [f.detail for f in r.findings]
+
+
+def test_a_capacitor_too_small_even_at_its_marked_value_is_short_not_unknown(tmp_path):
+    # 3.3 uF with no curve can never keep the 4.7 uF nominal minimum.
+    r = _derated(tmp_path, c_out="3.3uF", curve=None)
+    assert [f.key for f in r.findings] == ["U1:4:cap"]
+
+
+def test_a_nominal_rule_and_a_derated_rule_share_capacitors_so_both_are_met(tmp_path):
+    # MRBP's V3V3: the RP2350 asks for 4.7 uF nominal, the TPS7A02 for 1 uF
+    # with 0.5 uF left. A 4.7 uF that keeps 1.7 uF and a 1 uF that keeps
+    # 0.73 uF serve both, the large one to the nominal rule.
+    two = _with(
+        'pins = ["OUT"]\ncap = { min_uf = 1.0, effective_uf = 0.5, to = "GND" }\n'
+        'why = "0.5 uF effective, p3"\n\n[[require]]\npins = ["OUT"]\n'
+        'cap = { min_uf = 4.7, to = "GND" }\nwhy = "4.7 uF, p401"\n'
+    )
+    folder = tmp_path / "kforge.facts" / "bias"
+    folder.mkdir(parents=True)
+    (folder / "C1525.toml").write_text(
+        CURVE.replace("10.0", "1.0").replace("4.0]", "0.73]").replace("2.5]", "0.55]")
+    )
+    (folder / "C25804.toml").write_text(
+        CURVE.replace("C1525", "C25804")
+        .replace("10.0", "4.7")
+        .replace("4.0]", "1.7]")
+        .replace("2.5]", "1.0]")
+    )
+    (tmp_path / "kforge.toml").write_text(VOLTS.replace("VOUT", "3.3"))
+    nets, values = _circuit(c_out="1uF", extra=[("C9", "4.7uF", "V3V3", "GND")])
+    r = _run(tmp_path, nets, values, two)
+    assert r.status == "pass", [f.detail for f in r.findings]

@@ -18,6 +18,7 @@ from kforge.facts import (
     load_rotations,
     rotation_fact_filename,
 )
+from kforge.facts.bias import load_bias_facts, read_bias_fact
 from kforge.facts.parts import load_part_facts, read_part_fact
 
 STORE = Path(__file__).resolve().parents[1] / "kforge" / "facts"
@@ -44,7 +45,7 @@ def test_the_store_has_only_the_kinds_of_fact_there_are_readers_for():
     kinds = sorted(
         p.name for p in STORE.iterdir() if p.is_dir() and p.name != "__pycache__"
     )
-    assert kinds == ["bodies", "fab", "lands", "parts", "plugs", "rotations"]
+    assert kinds == ["bias", "bodies", "fab", "lands", "parts", "plugs", "rotations"]
     for kind in kinds:
         assert _files(kind), kind
         strays = [p.name for p in (STORE / kind).iterdir() if p.suffix != ".toml"]
@@ -122,3 +123,13 @@ def test_a_rotation_fact_without_a_footprint_claims_nothing(path):
     if not fact.footprint:
         assert fact.rotation == 0
         assert fact.origin_dx_mm is None and fact.origin_dy_mm is None
+
+
+@pytest.mark.parametrize("path", _files("bias"), ids=lambda p: p.stem)
+def test_a_bias_curve_names_its_part_and_its_source(path):
+    fact = read_bias_fact(path)
+    assert fact.lcsc == path.stem
+    assert _is_a_date(fact.verified_on), fact.verified_on
+    # Where to look it up again: a page or a document, not just a maker.
+    assert "http" in fact.source or any(ch.isdigit() for ch in fact.source)
+    assert load_bias_facts()[fact.lcsc] == fact

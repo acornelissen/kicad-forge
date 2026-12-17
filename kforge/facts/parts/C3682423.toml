@@ -12,7 +12,7 @@ verified_on = "2026-12-07"
 
 [[require]]
 pins = ["A2"]
-cap = { min_uf = 1.0, to = "D2" }
+cap = { min_uf = 1.0, effective_uf = 1.0, to = "D2" }
 why = "bypass IN to GND with at least 1 uF of ceramic capacitance: Table 6-1 p4; CIN minimum is 1 uF in Table 9-2 p42, and section 9.2.2.1 p42 says the capacitance after derating must be higher than 1 uF"
 
 [[require]]
@@ -22,7 +22,7 @@ why = "bypass BAT to GND with at least 1 uF of ceramic capacitance: Table 6-1 p4
 
 [[require]]
 pins = ["B2"]
-cap = { min_uf = 1.0, to = "D2" }
+cap = { min_uf = 1.0, effective_uf = 1.0, to = "D2" }
 why = "Table 6-1 p4 asks for at least 10 uF of ceramic capacitor on SYS, or at least 1 uF of capacitance after DC bias derating; CSYS minimum is 1 uF in Table 9-2 p42, so 1 uF is the effective figure used here"
 
 [[require]]

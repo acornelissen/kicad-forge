@@ -27,7 +27,10 @@ them (a name several pins share covers each), and one of eight checks:
                                      together = true, when the minimum may
                                      be met by them added up; near =
                                      ["PIN", ...], other pins the capacitor
-                                     may stand by (see below)
+                                     may stand by (see below);
+                                     effective_uf = N, the least that must
+                                     be left at the net's DC voltage (see
+                                     below)
   pull = { to = "PIN" }              a resistor from each pin to the net of
                                      PIN: a pull-up to a supply pin, a
                                      pull-down to a ground pin. With
@@ -71,6 +74,14 @@ datasheet states a minimum for a whole supply and not for one pin, the rule
 names one of the supply's pins and lists the others in `near`: the one
 capacitor may then stand by any of them.
 
+A ceramic capacitor loses capacitance under DC bias: a 10 uF 0402 at 5 V
+can keep less than half. Where the datasheet states a minimum after
+derating, the rule says so with `effective_uf`, beside the nominal
+`min_uf` the datasheet also gives (or the same number, when it gives only
+the effective one). SCH-DATASHEET then reads each capacitor's DC-bias curve
+(kforge.facts.bias) at the voltage across it, which the board declares in
+kforge.toml as `[nets.NAME] volts = N`.
+
 Nets are named through the part's own pins, never by a board's net names,
 so one fact fits every board. A part whose datasheet asks for nothing
 around it says so, with the reason: `nothing_required = "..."`.
@@ -110,6 +121,10 @@ class Rule:
     # to, and whether the minimum may be met by them added up too.
     max_uf: float | None = None
     together: bool = False
+    # cap only: the least capacitance that must be left at the DC voltage
+    # across the capacitor, in uF, where the datasheet states its minimum
+    # after derating. None: the datasheet's minimum is nominal.
+    effective_uf: float | None = None
     # inductor only: its value, in microhenries.
     min_uh: float | None = None
     max_uh: float | None = None
@@ -251,7 +266,7 @@ def _rule(raw: dict, where: str) -> Rule:
         limits = _limits(value, {"to"}, where, "inductor", "uh", "an inductance in uH")
         return Rule(**common, to=value["to"], **limits)
     min_uf = value.get("min_uf")
-    allowed = {"to", "min_uf", "near", "max_uf", "together"}
+    allowed = {"to", "min_uf", "near", "max_uf", "together", "effective_uf"}
     if not {"to", "min_uf"} <= set(value) <= allowed or isinstance(min_uf, bool):
         raise ForgeError(f'{where}: write cap = {{ min_uf = N, to = "PIN" }}')
     if not isinstance(min_uf, (int, float)) or min_uf <= 0:
@@ -263,6 +278,13 @@ def _rule(raw: dict, where: str) -> Rule:
         or max_uf < min_uf
     ):
         raise ForgeError(f"{where}: cap max_uf is a number, at least min_uf")
+    effective_uf = value.get("effective_uf")
+    if effective_uf is not None and (
+        isinstance(effective_uf, bool)
+        or not isinstance(effective_uf, (int, float))
+        or effective_uf <= 0
+    ):
+        raise ForgeError(f"{where}: cap effective_uf must be a number above 0")
     together = value.get("together", False)
     if not isinstance(together, bool) or ("together" in value and not together):
         raise ForgeError(f"{where}: write together = true, or leave it out")
@@ -285,6 +307,7 @@ def _rule(raw: dict, where: str) -> Rule:
         near=tuple(near),
         max_uf=None if max_uf is None else float(max_uf),
         together=together,
+        effective_uf=None if effective_uf is None else float(effective_uf),
     )
 
 
