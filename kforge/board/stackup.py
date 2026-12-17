@@ -1,5 +1,6 @@
 """Set a board's stackup: its copper finish, copper weights, and each
-dielectric's thickness and relative permittivity (Er).
+dielectric's thickness, relative permittivity (Er) and type (core or
+prepreg).
 
 pcbnew's SWIG API does not wrap BOARD_STACKUP (GetStackupDescriptor
 returns an opaque object), so none of these can be set through pcbnew, and
@@ -244,6 +245,31 @@ def _set_er(block: str, n: int, er: float) -> str:
     return block[: span[0]] + body + block[span[1] :]
 
 
+_DIELECTRIC_TYPES = ("core", "prepreg")
+
+
+def _set_type(block: str, n: int, kind: str) -> str:
+    """Set "dielectric n"'s type, core or prepreg. A standard 4-layer is
+    prepreg against each outer foil and a core between; dyad.ink's two
+    boards called the same build each way round, and only Board Setup
+    could change it."""
+    name = f"dielectric {n}"
+    span = _layer_span(block, name)
+    if span is None:
+        raise ForgeError(f'the stackup has no layer "{name}"')
+    body = block[span[0] : span[1]]
+    if _has_sublayers(body):
+        raise ForgeError(
+            f"{name} has sublayers; one type cannot say which of them it is. "
+            "Set it in Board Setup"
+        )
+    t = child_span(body, 0, len(body), "type")
+    if t is None:
+        raise ForgeError(f"stackup layer {name} carries no type")
+    body = body[: t[0]] + f'(type "{kind}")' + body[t[1] :]
+    return block[: span[0]] + body + block[span[1] :]
+
+
 def _layer_span(block: str, name: str) -> tuple[int, int] | None:
     i = block.find(f'(layer "{name}"')
     return (i, close_span(block, i)) if i >= 0 else None
@@ -277,6 +303,7 @@ def stackup_text(
     inner_copper_oz: float | None = None,
     dielectric_mm: dict[int, float] | None = None,
     dielectric_er: dict[int, float] | None = None,
+    dielectric_type: dict[int, str] | None = None,
 ) -> str:
     """The board file text with its stackup set. Pure: no file is touched."""
     given = [copper_oz, inner_copper_oz, *(dielectric_mm or {}).values()]
@@ -284,15 +311,20 @@ def stackup_text(
         raise ForgeError("every copper weight and dielectric thickness must be above 0")
     if any(er < 1 for er in (dielectric_er or {}).values()):
         raise ForgeError("a dielectric's Er is 1 or more: 1 is a vacuum")
+    wrong = [k for k in (dielectric_type or {}).values() if k not in _DIELECTRIC_TYPES]
+    if wrong:
+        raise ForgeError(f"a dielectric is core or prepreg, not {wrong[0]!r}")
     text = _stackup_text(text, finish, copper_oz, inner_copper_oz, dielectric_mm)
-    if not dielectric_er:
+    if not dielectric_er and not dielectric_type:
         return text
     whole = (0, len(text))
     setup = child_span(text, *whole, "setup")
     stack = child_span(text, *setup, "stackup")
     block = text[stack[0] : stack[1]]
-    for n, er in sorted(dielectric_er.items()):
+    for n, er in sorted((dielectric_er or {}).items()):
         block = _set_er(block, n, er)
+    for n, kind in sorted((dielectric_type or {}).items()):
+        block = _set_type(block, n, kind)
     return text[: stack[0]] + block + text[stack[1] :]
 
 
@@ -354,14 +386,25 @@ def _stackup_text(
     return text
 
 
-def _check_er(pcb: Path, wanted: dict[int, float]) -> None:
-    """Prove KiCad reads each dielectric's Er as written. Its gerber job
-    file leaves Er out; its IPC-2581 export states it for each dielectric
-    (to two places), so that is what is read."""
+def _check_dielectrics(
+    pcb: Path, wanted: dict[int, float], kinds: dict[int, str]
+) -> None:
+    """Prove KiCad reads each dielectric's Er and type as written. Its
+    gerber job file leaves both out; its IPC-2581 export states them for
+    each dielectric (Er to two places), so that is what is read."""
     with tempfile.TemporaryDirectory() as td:
         out = Path(td) / "board.xml"
         _run(["pcb", "export", "ipc2581", "-o", str(out), str(pcb)])
         xml = out.read_text()
+    for n, kind in sorted(kinds.items()):
+        m = re.search(
+            rf'<Spec name="DIELECTRIC_{n}_1">.*?<Property text="Type : (\w+)"/>',
+            xml,
+            re.DOTALL,
+        )
+        if m is None or m.group(1) != kind:
+            read = m.group(1) if m else "nothing"
+            raise ForgeError(f"KiCad reads dielectric {n} as {read}, not {kind}")
     for n, er in sorted(wanted.items()):
         m = re.search(
             rf'<Spec name="DIELECTRIC_{n}_1">.*?type="DIELECTRIC_CONSTANT">\s*'
@@ -382,6 +425,7 @@ def set_stackup(
     inner_copper_oz: float | None = None,
     dielectric_mm: dict[int, float] | None = None,
     dielectric_er: dict[int, float] | None = None,
+    dielectric_type: dict[int, str] | None = None,
 ) -> StackupReport:
     """Write the stackup into `pcb`, then prove KiCad reads it back."""
     pcb = Path(pcb)
@@ -395,6 +439,7 @@ def set_stackup(
             inner_copper_oz=inner_copper_oz,
             dielectric_mm=dielectric_mm,
             dielectric_er=dielectric_er,
+            dielectric_type=dielectric_type,
         )
     )
     try:
@@ -421,8 +466,8 @@ def set_stackup(
                 f"KiCad reads the board as {specs['BoardThickness']} mm thick, "
                 f"kforge wrote {s.board_thickness_mm}"
             )
-        if dielectric_er:
-            _check_er(pcb, dielectric_er)
+        if dielectric_er or dielectric_type:
+            _check_dielectrics(pcb, dielectric_er or {}, dielectric_type or {})
     except Exception:
         pcb.write_bytes(original)
         raise

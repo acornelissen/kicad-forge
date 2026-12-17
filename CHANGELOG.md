@@ -12,6 +12,10 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge board stackup --type N=core|prepreg` sets a dielectric's
+  type.** Only KiCad's Board Setup could, and dyad.ink's two 4-layer
+  boards called the same build each way round. The type is read back
+  from KiCad's IPC-2581 export, as Er is.
 - **The RV-3032-C7 TA-QA (C5366550) has its part fact.** Only the TA-QC
   (C5127802) had one, so a board that moved to the automotive grade got
   `no-fact:C5366550` from SCH-DATASHEET. The Application Manual's rules

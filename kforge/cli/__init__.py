@@ -1698,6 +1698,15 @@ def _add_board_subcommand(subparsers) -> None:
         help='relative permittivity of "dielectric N" as the fab quotes it,'
         " e.g. 1=4.4; repeatable",
     )
+    bstack.add_argument(
+        "--type",
+        action="append",
+        default=[],
+        dest="dielectric_type",
+        metavar="N=core|prepreg",
+        help='whether "dielectric N" is a core or a prepreg, as the fab builds'
+        " it, e.g. 1=prepreg; repeatable",
+    )
     bstack.set_defaults(func=_cmd_board_stackup, _parser=bstack)
 
 
@@ -2059,15 +2068,25 @@ def _cmd_board_stackup(args: argparse.Namespace) -> int:
 
     dielectric_mm = pairs("--dielectric", args.dielectric, "2=0.475")
     dielectric_er = pairs("--epsilon-r", args.epsilon_r, "1=4.4")
+    dielectric_type = {}
+    for spec in args.dielectric_type:
+        n, sep, kind = spec.partition("=")
+        if not sep or not n.isdigit() or kind not in ("core", "prepreg"):
+            args._parser.error(
+                f"--type takes N=core or N=prepreg, e.g. 1=prepreg, not {spec!r}"
+            )
+        dielectric_type[int(n)] = kind
     if (
         args.finish is None
         and args.copper_oz is None
         and args.inner_copper_oz is None
         and not dielectric_mm
         and not dielectric_er
+        and not dielectric_type
     ):
         args._parser.error(
-            "give --finish, --copper-oz, --inner-copper-oz, --dielectric or --epsilon-r"
+            "give --finish, --copper-oz, --inner-copper-oz, --dielectric, "
+            "--epsilon-r or --type"
         )
     r = set_stackup(
         Path(args.pcb),
@@ -2076,6 +2095,7 @@ def _cmd_board_stackup(args: argparse.Namespace) -> int:
         inner_copper_oz=args.inner_copper_oz,
         dielectric_mm=dielectric_mm,
         dielectric_er=dielectric_er,
+        dielectric_type=dielectric_type,
     )
     copper = ", ".join(f"{k} {v:g} mm" for k, v in r.copper_mm.items())
     made = "created a stackup" if r.created else "updated the stackup"
@@ -2085,6 +2105,8 @@ def _cmd_board_stackup(args: argparse.Namespace) -> int:
     )
     for n, er in sorted(dielectric_er.items()):
         print(f"  dielectric {n}: Er {er:g} (read back by kicad-cli)")
+    for n, kind in sorted(dielectric_type.items()):
+        print(f"  dielectric {n}: {kind} (read back by kicad-cli)")
     return 0
 
 

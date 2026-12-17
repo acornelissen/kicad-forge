@@ -371,3 +371,63 @@ def test_kicad_reads_back_each_er(tmp_path):
     pcb.write_text(text.replace("\t(setup\n", "\t(setup\n" + _four_layer_stackup(), 1))
     set_stackup(pcb, dielectric_er={1: 4.6, 2: 4.4, 3: 4.6})
     assert pcb.read_text().count("(epsilon_r 4.6)") == 2
+
+
+# --- core or prepreg per dielectric
+
+
+def _types(text: str) -> dict[str, str]:
+    return {
+        part.split('"')[0]: part.split('(type "')[1].split('"')[0]
+        for part in text.split('(layer "')
+        if part.startswith("dielectric")
+    }
+
+
+def test_each_dielectric_takes_its_own_type():
+    """dyad.ink Rev B: half-b's stackup called dielectrics 1 and 3 core and
+    2 prepreg, main the reverse, with the same thicknesses. A standard
+    4-layer is prepreg outside one core, and only Board Setup could say so."""
+    from kforge.board.stackup import stackup_text
+
+    out = stackup_text(
+        _four_layer(), finish=None, copper_oz=None,
+        dielectric_type={1: "prepreg", 2: "core", 3: "prepreg"},
+    )  # fmt: skip
+    assert _types(out) == {
+        "dielectric 1": "prepreg", "dielectric 2": "core", "dielectric 3": "prepreg"
+    }  # fmt: skip
+    # The type alone changes nothing else in the file.
+    assert out.replace('"prepreg"', '"X"').replace('"core"', '"X"') == (
+        _four_layer().replace('"prepreg"', '"X"').replace('"core"', '"X"')
+    )
+
+
+@pytest.mark.parametrize(
+    "kind, message",
+    [({4: "core"}, "dielectric 4"), ({2: "glass"}, "core or prepreg"),
+     ({2: "core"}, "sublayer")],
+)  # fmt: skip
+def test_a_type_kforge_cannot_set_is_refused(kind, message):
+    from kforge.board.stackup import stackup_text
+
+    with pytest.raises(ForgeError, match=message):
+        stackup_text(
+            _four_layer(SUBLAYER), finish=None, copper_oz=None, dielectric_type=kind
+        )
+
+
+@pytest.mark.kicad
+def test_kicad_reads_back_each_type(tmp_path):
+    from kforge.board import sync
+    from kforge.board.stackup import set_stackup
+
+    pcb = tmp_path / "four.kicad_pcb"
+    sync(FIX / "render" / "small.net", pcb, outline=FIX / "board" / "outline.dxf",
+         copper_layers=4, thickness_mm=0.8)  # fmt: skip
+    text = pcb.read_text()
+    pcb.write_text(text.replace("\t(setup\n", "\t(setup\n" + _four_layer_stackup(), 1))
+    set_stackup(pcb, dielectric_type={1: "prepreg", 2: "core", 3: "prepreg"})
+    assert _types(pcb.read_text()) == {
+        "dielectric 1": "prepreg", "dielectric 2": "core", "dielectric 3": "prepreg"
+    }  # fmt: skip
