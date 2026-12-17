@@ -12,6 +12,10 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **The RV-3032-C7 TA-QA (C5366550) has its part fact.** Only the TA-QC
+  (C5127802) had one, so a board that moved to the automotive grade got
+  `no-fact:C5366550` from SCH-DATASHEET. The Application Manual's rules
+  hold for both grades (section 1.3, p8).
 - **`kforge sch render --circuit` shows only what SKiDL says about the
   circuit.** A passing capture printed `ERROR: No footprint for
   PWR_FLAG/#FLG01`, fp-lib-table warnings, a tag warning from Python's
