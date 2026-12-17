@@ -103,7 +103,8 @@ OWNED: dict[str, str] = {
 DEFERRED: dict[str, str] = {
     "invalid_outline": (
         "PCB-OUTLINE answers this question by parsing Edge.Cuts geometry "
-        "directly, and should not grow a DRC dependency for one category"
+        "directly (a board with parts and none fails there), and should not "
+        "grow a DRC dependency for one category"
     ),
     "track_angle": (
         "acid-trap geometry - a DFM question FAB-DFM should own once it "

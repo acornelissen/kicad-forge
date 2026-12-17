@@ -114,6 +114,22 @@ def test_outline_na_without_edge_cuts(tmp_path):
     assert PcbOutline().run(Context(repo=tmp_path, pcb=p)).status == "na"
 
 
+def test_outline_parts_without_any_outline_fail(tmp_path):
+    """Parts and no Edge.Cuts at all: nothing can be said about where they
+    sit, and no fab house can cut the board. That is not 'does not
+    apply'."""
+    p = tmp_path / "b.kicad_pcb"
+    p.write_text(
+        '(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal))\n'
+        + _footprint("H1", 50, 40)
+        + ")\n"
+    )
+    r = PcbOutline().run(Context(repo=tmp_path, pcb=p))
+    assert r.status == "fail"
+    assert [f.key for f in r.findings] == ["outline"]
+    assert "Edge.Cuts" in r.findings[0].detail
+
+
 def test_outline_part_inside_passes(tmp_path):
     pcb = _bounded_board(tmp_path, _footprint("H1", 50, 40))
     assert PcbOutline().run(Context(repo=tmp_path, pcb=pcb)).status == "pass"

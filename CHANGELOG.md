@@ -18,6 +18,9 @@ sync` and then the gates.
   edge-distance checks did not see those edges. They are now read with
   the board's own drawings, moved into the board frame like the
   footprint's pads.
+- **PCB-OUTLINE fails a board with parts and no outline.** It reported
+  NA, "nothing to check against", where it could not check and no house
+  could cut the board. A board with neither parts nor outline is still NA.
 
 - **A sheet placed more than once now counts each placement.** A
   schematic that draws one sheet file as several sheets (two channels
