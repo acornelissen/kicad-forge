@@ -21,10 +21,9 @@ before routing a board.
   IC's pads as clearance allowed, three 0.4 mm-pitch QFN pins sat in
   pockets of about 0.3 mm2 on B.Cu with no via site, and the router failed
   them on every pass. Keep generated vias a fan-out band off every IC's
-  pads (0.40 mm beyond clearance left room for one track and a via), and
-  before a long routing run flood-fill each pad's free region at the
-  net's width to check it holds a via site: a pad with none can never
-  route, whatever the pass count.
+  pads (0.40 mm beyond clearance left room for one track and a via).
+  PCB-ESCAPE now fails a pad whose free region at its net's width holds
+  no via site: run the layout gate before a long routing run.
 - **Generated escapes wall in the pads they leave to the router.** Same
   board (ICARUS Rev B, 2026-11-04): a greedy search ran each displaced
   cathode out on F.Cu to a via site one at a time and left the ones with
@@ -34,8 +33,9 @@ before routing a board.
   Re-ordering or reserving leads only moved the wall. What worked: after
   the search, flood-fill each pad left to the router; while one is sealed,
   hand the escapes bounding its region to the router as well, which
-  negotiates them together. A pad a generator leaves for later needs the
-  same reachability check as one it never touched.
+  negotiates them together. PCB-ESCAPE checks every pad its own net's
+  copper does not yet cover, so it finds these too (LED99 and LED100 on
+  the board before the fix, and nothing after).
 - **Under an LED via lattice a QFN gets half its via sites; count them
   before routing.** Same board (2026-11-05). Counting legal 0.45/0.30 via
   centres (0.35 mm off any pad or face track, 0.58 mm between centres)

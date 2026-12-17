@@ -1,0 +1,97 @@
+import json
+
+from kforge.gates.base import Context
+from kforge.gates.pcb_escape import PcbEscape
+
+# A 20 x 20 mm board; SIG has a pad at (10, 10) on U1 and another far off.
+_EDGE = '  (gr_rect (start 0 0) (end 20 20) (layer "Edge.Cuts"))\n'
+
+
+def _pad(ref, x, y, net, size=0.5):
+    return (
+        f'  (footprint "lib:P" (layer "F.Cu") (at {x} {y})\n'
+        f'    (property "Reference" "{ref}")\n'
+        f'    (pad "1" smd rect (at 0 0) (size {size} {size}) (layers "F.Cu") '
+        f'(net "{net}")))\n'
+    )
+
+
+def _track(x0, y0, x1, y1, net, width=0.2):
+    return (
+        f"  (segment (start {x0} {y0}) (end {x1} {y1}) (width {width}) "
+        f'(layer "F.Cu") (net "{net}"))\n'
+    )
+
+
+def _ring(half, *, open_side=False):
+    """GND tracks in a square round (10, 10), centre lines `half` out."""
+    lo, hi = 10 - half, 10 + half
+    sides = [
+        _track(lo, lo, hi, lo, "GND"),
+        _track(lo, hi, hi, hi, "GND"),
+        _track(lo, lo, lo, hi, "GND"),
+    ]
+    if not open_side:
+        sides.append(_track(hi, lo, hi, hi, "GND"))
+    return "".join(sides)
+
+
+def _run(tmp_path, *items, via=0.6, project=True):
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(
+        '(kicad_pcb (version 20241229)\n  (layers (0 "F.Cu" signal) (2 "B.Cu" signal))\n'
+        + _EDGE
+        + _pad("U1", 10, 10, "SIG")
+        + _pad("U2", 3, 17, "SIG")
+        + _pad("U3", 17, 3, "GND")
+        + "".join(items)
+        + ")\n"
+    )
+    if project:
+        default = {
+            "name": "Default",
+            "track_width": 0.2,
+            "clearance": 0.2,
+            "via_diameter": via,
+            "via_drill": 0.3,
+        }
+        (tmp_path / "b.kicad_pro").write_text(
+            json.dumps({"net_settings": {"classes": [default]}})
+        )
+    return PcbEscape().run(Context(repo=tmp_path, pcb=pcb))
+
+
+def test_a_pad_sealed_in_by_other_nets_fails(tmp_path):
+    """ICARUS Rev B: a generated escape sealed two cathodes, and the router
+    said "no path" to them for 120 passes."""
+    r = _run(tmp_path, _ring(0.6))
+    assert r.status == "fail"
+    (f,) = r.findings
+    assert f.key == "U1:1"
+    assert "walled in on F.Cu" in f.detail and "SIG" in f.detail
+
+
+def test_a_pad_with_a_way_out_passes(tmp_path):
+    assert _run(tmp_path, _ring(0.6, open_side=True)).status == "pass"
+
+
+def test_a_pocket_its_net_s_via_fits_in_passes_and_its_class_decides(tmp_path):
+    """Inside a ring 0.9 mm out a 0.6 mm via fits, a 1.2 mm one does not."""
+    assert _run(tmp_path, _ring(0.9), via=0.6).status == "pass"
+    assert _run(tmp_path, _ring(0.9), via=1.2).status == "fail"
+
+
+def test_a_pad_reaching_its_own_net_s_copper_passes(tmp_path):
+    """SIG copper inside the pocket, off the pad's centre: the pad can join it."""
+    stub = _track(10.25, 9.9, 10.25, 10.1, "SIG", width=0.1)
+    assert _run(tmp_path, _ring(0.6), stub).status == "pass"
+
+
+def test_a_pad_its_own_track_covers_passes(tmp_path):
+    routed = _track(10, 10, 10, 10.3, "SIG", width=0.1)
+    assert _run(tmp_path, _ring(0.6), routed).status == "pass"
+
+
+def test_without_the_project_file_it_cannot_check(tmp_path):
+    r = _run(tmp_path, _ring(0.6), project=False)
+    assert r.status == "fail" and "kicad_pro" in r.findings[0].detail
