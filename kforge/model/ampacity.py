@@ -20,11 +20,13 @@ actually needs to carry, are for whatever calls this to decide.
 
 from __future__ import annotations
 
+import itertools
 import math
 
+from kforge import ForgeError
 from kforge.model import Design
 from kforge.model.vias import absolute_pad_center, in_pad_frame
-from kforge.model.zones import on_copper
+from kforge.model.zones import _point_in_ring, on_copper
 
 _MM2_PER_MIL2 = 1.0 / 1550.0031
 _OUTER_LAYERS = ("F.Cu", "B.Cu")
@@ -139,30 +141,215 @@ def ipc2221_ampacity(area_mm2: float, external: bool, dt_c: float) -> float:
     return k * (dt_c**0.44) * (a_mil2**0.725)
 
 
+_TAU = 2 * math.pi
+
+
+def _measure(intervals: list[tuple[float, float]]) -> float:
+    """The total angle the union of `intervals` covers. Each is (a, b) with
+    a <= b, both in [0, tau]: _wrapped splits one that crosses 0."""
+    total, top = 0.0, -1.0
+    for a, b in sorted(intervals):
+        if b <= top:
+            continue
+        total += b - max(a, top)
+        top = b
+    return total
+
+
+def _wrapped(a: float, b: float) -> list[tuple[float, float]]:
+    """The arc from angle a anticlockwise to b, as intervals in [0, tau]."""
+    a, b = a % _TAU, b % _TAU
+    return [(a, b)] if a <= b else [(a, _TAU), (0.0, b)]
+
+
+def _in_disc(
+    cx: float, cy: float, r: float, ox: float, oy: float, rho: float
+) -> list[tuple[float, float]]:
+    """The angles at which the circle about (cx, cy) of radius r lies inside
+    the disc about (ox, oy) of radius rho."""
+    d = math.hypot(ox - cx, oy - cy)
+    if d + r <= rho:
+        return [(0.0, _TAU)]  # the whole circle is inside the disc
+    if d >= r + rho or r >= d + rho or d == 0:
+        return []
+    half = math.acos(max(-1.0, min(1.0, (r * r + d * d - rho * rho) / (2 * r * d))))
+    toward = math.atan2(oy - cy, ox - cx)
+    return _wrapped(toward - half, toward + half)
+
+
+def _in_polygon(
+    cx: float, cy: float, r: float, pts: tuple[tuple[float, float], ...]
+) -> list[tuple[float, float]]:
+    """The angles at which the circle lies inside a polygon (one ring,
+    even-odd, as FilledZone keeps it): where the circle crosses the edges,
+    and which of the arcs between those crossings are inside."""
+    xs = [x for x, _ in pts]
+    ys = [y for _, y in pts]
+    # The circle misses the polygon's box, or the box lies wholly inside
+    # the circle: no crossing, and the circle is outside.
+    dx = max(min(xs) - cx, 0.0, cx - max(xs))
+    dy = max(min(ys) - cy, 0.0, cy - max(ys))
+    if math.hypot(dx, dy) > r:
+        return []
+    fx = max(abs(min(xs) - cx), abs(max(xs) - cx))
+    fy = max(abs(min(ys) - cy), abs(max(ys) - cy))
+    if math.hypot(fx, fy) < r:
+        return []
+    angles = []
+    n = len(pts)
+    for i in range(n):
+        x0, y0 = pts[i]
+        x1, y1 = pts[(i + 1) % n]
+        ex, ey = x1 - x0, y1 - y0
+        a = ex * ex + ey * ey
+        if a == 0:
+            continue
+        b = 2 * (ex * (x0 - cx) + ey * (y0 - cy))
+        c = (x0 - cx) ** 2 + (y0 - cy) ** 2 - r * r
+        disc = b * b - 4 * a * c
+        if disc < 0:
+            continue
+        root = math.sqrt(disc)
+        for t in ((-b - root) / (2 * a), (-b + root) / (2 * a)):
+            if 0 <= t <= 1:
+                angles.append(math.atan2(y0 + t * ey - cy, x0 + t * ex - cx) % _TAU)
+    if not angles:
+        return [(0.0, _TAU)] if _point_in_ring(cx + r, cy, pts) else []
+    angles.sort()
+    out = []
+    for i, a in enumerate(angles):
+        b = angles[i + 1] if i + 1 < len(angles) else angles[0] + _TAU
+        if b - a < 1e-12:
+            continue
+        mid = (a + b) / 2
+        if _point_in_ring(cx + r * math.cos(mid), cy + r * math.sin(mid), pts):
+            out.extend(_wrapped(a, b))
+    return out
+
+
+def _rect(
+    x: float, y: float, ux: float, uy: float, half_u: float, half_v: float
+) -> tuple[tuple[float, float], ...]:
+    """The corners of a rectangle centred on (x, y), half_u along the unit
+    direction (ux, uy) and half_v across it."""
+    vx, vy = -uy, ux
+    return tuple(
+        (
+            x + su * half_u * ux + sv * half_v * vx,
+            y + su * half_u * uy + sv * half_v * vy,
+        )
+        for su, sv in ((-1, -1), (1, -1), (1, 1), (-1, 1))
+    )
+
+
+def _track_points(t) -> list[tuple[float, float]]:
+    """A track's centre line as points: its two ends, or a curved track cut
+    into 16 straight pieces."""
+    sx, sy, ex, ey = t.start_x_mm, t.start_y_mm, t.end_x_mm, t.end_y_mm
+    if t.mid_x_mm is None or t.mid_y_mm is None:
+        return [(sx, sy), (ex, ey)]
+    mx, my = t.mid_x_mm, t.mid_y_mm
+    d = 2 * (sx * (my - ey) + mx * (ey - sy) + ex * (sy - my))
+    if abs(d) < 1e-12:
+        return [(sx, sy), (ex, ey)]
+    s2, m2, e2 = sx * sx + sy * sy, mx * mx + my * my, ex * ex + ey * ey
+    ox = (s2 * (my - ey) + m2 * (ey - sy) + e2 * (sy - my)) / d
+    oy = (s2 * (ex - mx) + m2 * (sx - ex) + e2 * (mx - sx)) / d
+    rad = math.hypot(sx - ox, sy - oy)
+    a0 = math.atan2(sy - oy, sx - ox)
+    am = (math.atan2(my - oy, mx - ox) - a0) % _TAU
+    a1 = (math.atan2(ey - oy, ex - ox) - a0) % _TAU
+    sweep = a1 if am <= a1 else a1 - _TAU  # the way that passes the middle
+    return [
+        (
+            ox + rad * math.cos(a0 + sweep * k / 16),
+            oy + rad * math.sin(a0 + sweep * k / 16),
+        )
+        for k in range(17)
+    ]
+
+
+def _copper_shapes(design: Design, layer: str, net: str) -> tuple[list, list]:
+    """`net`'s copper on `layer` as (discs, polygons): discs as
+    (x, y, radius), polygons as point rings. A track is a rectangle along
+    each straight piece and a disc at each end of one; a pad is its
+    rectangle at the angle it lies, or a disc when round (see _on_pad for
+    which pads reach which layer); a zone fill is its polygon."""
+    discs: list[tuple[float, float, float]] = []
+    polys: list[tuple[tuple[float, float], ...]] = [
+        z.points for z in design.zones if z.layer == layer and z.net == net
+    ]
+    for t in design.tracks:
+        if t.layer != layer or t.net != net:
+            continue
+        half = t.width_mm / 2
+        pts = _track_points(t)
+        for x, y in pts:
+            discs.append((x, y, half))
+        for (x0, y0), (x1, y1) in itertools.pairwise(pts):
+            length = math.hypot(x1 - x0, y1 - y0)
+            if length > 0:
+                polys.append(
+                    _rect(
+                        (x0 + x1) / 2,
+                        (y0 + y1) / 2,
+                        (x1 - x0) / length,
+                        (y1 - y0) / length,
+                        length / 2,
+                        half,
+                    )
+                )
+    for part in design.parts.values():
+        for land in part.lands:
+            if land.net != net:
+                continue
+            if not land.drill_mm and _SIDE_LAYER.get(part.side) != layer:
+                continue
+            x, y = absolute_pad_center(part, land)
+            if land.shape == "circle":
+                discs.append((x, y, land.size_x_mm / 2))
+                continue
+            # in_pad_frame takes the board direction (cos, -sin) to the
+            # pad's own x axis.
+            rad = math.radians(land.rotation_deg)
+            polys.append(
+                _rect(
+                    x,
+                    y,
+                    math.cos(rad),
+                    -math.sin(rad),
+                    land.size_x_mm / 2,
+                    land.size_y_mm / 2,
+                )
+            )
+    return discs, polys
+
+
 def _arc_copper_mm2(
-    design: Design,
-    layer: str,
-    net: str,
+    shapes: tuple[list, list],
     cx_mm: float,
     cy_mm: float,
     r_mm: float,
     thickness_mm: float,
-    samples: int,
 ) -> float:
     """Copper cross-section (mm^2) a circle of radius r_mm around
-    (cx_mm, cy_mm) crosses on one layer, restricted to `net`: the
-    fraction of the circumference that's on that net's copper, times the
-    circumference, times thickness. Must be net-restricted, not "any
-    copper" - a different net's plane sitting next to the source is not
-    part of this net's current path."""
-    hits = 0
-    for k in range(samples):
-        a = 2 * math.pi * k / samples
-        x, y = cx_mm + r_mm * math.cos(a), cy_mm + r_mm * math.sin(a)
-        if _on_net_copper(design, layer, net, x, y):
-            hits += 1
-    arc_length_mm = 2 * math.pi * r_mm * hits / samples
-    return arc_length_mm * thickness_mm
+    (cx_mm, cy_mm) crosses on one layer: the length of the circle that
+    lies on the copper (_copper_shapes, one net's only), times thickness.
+    Must be net-restricted, not "any copper" - a different net's plane
+    sitting next to the source is not part of this net's current path.
+
+    The crossings are worked out exactly, not sampled: a circle sampled at
+    a fixed number of points spaced them 0.35 mm apart 20 mm out, so a
+    thin track fell between two samples or counted a whole sample's arc.
+    A track that crosses the circle at a slant still counts the slanted
+    length, more than its width."""
+    discs, polys = shapes
+    intervals: list[tuple[float, float]] = []
+    for x, y, rho in discs:
+        intervals.extend(_in_disc(cx_mm, cy_mm, r_mm, x, y, rho))
+    for pts in polys:
+        intervals.extend(_in_polygon(cx_mm, cy_mm, r_mm, pts))
+    return r_mm * _measure(intervals) * thickness_mm
 
 
 def min_ampacity(
@@ -175,7 +362,6 @@ def min_ampacity(
     r_max_mm: float,
     dt_c: float,
     r_step_mm: float = 0.05,
-    samples: int = 1440,
 ) -> tuple[float, float]:
     """Sweep concentric circles from r_min_mm to r_max_mm around
     (cx_mm, cy_mm); return (minimum total IPC-2221 ampacity in amps, the
@@ -199,6 +385,7 @@ def min_ampacity(
     function only sweeps and measures.
     """
     thickness = design.stackup.copper_thickness_mm
+    shapes = {layer: _copper_shapes(design, layer, net) for layer in layers}
     best_amps: float | None = None
     best_r = r_min_mm
     r = r_min_mm
@@ -208,9 +395,51 @@ def min_ampacity(
             t = thickness.get(layer)
             if not t:
                 continue
-            area = _arc_copper_mm2(design, layer, net, cx_mm, cy_mm, r, t, samples)
+            area = _arc_copper_mm2(shapes[layer], cx_mm, cy_mm, r, t)
             total_amps += ipc2221_ampacity(area, layer in _OUTER_LAYERS, dt_c)
         if best_amps is None or total_amps < best_amps:
             best_amps, best_r = total_amps, r
         r += r_step_mm
     return best_amps or 0.0, best_r
+
+
+_CLEARANCE_MM = 0.2
+
+
+def source_cluster(design: Design, ref: str, net: str) -> tuple[float, float, float]:
+    """The (centre_x, centre_y, r_min) of `ref`'s pads on `net`: the
+    centroid of those pads, and the smallest sweep radius that clears
+    every one of them. A circle that doesn't enclose the source isn't a
+    cut - nothing crosses it, and the "bottleneck" would be stray copper
+    between the pins rather than the path out."""
+    part = design.parts.get(ref)
+    if part is None:
+        raise ForgeError(f"no part {ref!r} on this board")
+    pads = [land for land in part.lands if land.net == net]
+    if not pads:
+        raise ForgeError(f"{ref} has no pads on net {net!r}")
+
+    centres = [absolute_pad_center(part, land) for land in pads]
+    cx = sum(c[0] for c in centres) / len(centres)
+    cy = sum(c[1] for c in centres) / len(centres)
+
+    r_min = 0.0
+    for land, (px, py) in zip(pads, centres):
+        half = max(land.size_x_mm, land.size_y_mm) / 2
+        r_min = max(r_min, math.hypot(px - cx, py - cy) + half)
+    return cx, cy, r_min + _CLEARANCE_MM
+
+
+def far_end(design, net: str, source: str, cx: float, cy: float) -> float | None:
+    """How far from (cx, cy) the net's farthest pad is, the source's own
+    left out; None when no other part has a pad on it."""
+    far = None
+    for ref, part in design.parts.items():
+        if ref == source:
+            continue
+        for land in part.lands:
+            if land.net == net:
+                x, y = absolute_pad_center(part, land)
+                d = math.hypot(x - cx, y - cy)
+                far = d if far is None else max(far, d)
+    return far

@@ -92,7 +92,6 @@ def test_run_ampacity_check_reports_margins():
         fault_a=1.0,
         dt_c=10.0,
         r_max_mm=5.0,
-        samples=90,
         r_step_mm=0.5,
     )
     assert result.amps > 0
@@ -112,7 +111,6 @@ def test_run_ampacity_check_survives_fault_flag():
         fault_a=0.02,
         dt_c=10.0,
         r_max_mm=5.0,
-        samples=90,
         r_step_mm=0.5,
     )
     assert result.survives_fault is True
@@ -127,7 +125,28 @@ def test_run_ampacity_check_survives_fault_flag():
         fault_a=100.0,
         dt_c=10.0,
         r_max_mm=5.0,
-        samples=90,
         r_step_mm=0.5,
     )
     assert result2.survives_fault is False
+
+
+def test_run_ampacity_check_stops_at_the_net_s_far_end():
+    """c6l: a sweep run past the net's farthest pad crossed no copper and
+    reported a 0.00 A bottleneck there."""
+
+    def part(ref, x):
+        land = Land("1", 0.0, 0.0, 1.0, 1.0, "rect", "smd", 0.0, "VBAT")
+        return Part(ref=ref, x_mm=x, y_mm=0.0, side="F", lands=(land,))
+
+    d = Design(
+        source=Path("x"), kind="pcb",
+        parts={"J1": part("J1", 0.0), "U1": part("U1", 10.0)},
+        tracks=(Track(0.0, 0.0, 10.0, 0.0, 0.5, "F.Cu", "VBAT"),),
+    )  # fmt: skip
+    d.stackup = Stackup(copper_layers=("F.Cu",), copper_thickness_mm={"F.Cu": 0.035})
+    result = run_ampacity_check(
+        d, ("F.Cu",), "VBAT", "J1", steady_a=0.5, fault_a=1.0, dt_c=10.0,
+        r_max_mm=20.0, r_step_mm=0.5,
+    )  # fmt: skip
+    assert result.r_max_mm == 10.0
+    assert result.amps > 1.0

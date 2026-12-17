@@ -195,7 +195,7 @@ to check gives no verdict at all.
 | Stage | Gates |
 | --- | --- |
 | Schematic | SCH-DATASHEET, SCH-ERC, SCH-GOLDEN, SCH-NETCHECK, SCH-PARITY, SCH-SUBUNIT, SYM-KLC |
-| Layout | PCB-ARMED, PCB-CPL, PCB-DRC, PCB-DRC-OTHER, PCB-LIB, PCB-OUTLINE, PCB-PARITY, PCB-PLACE, PCB-PLANE, PCB-SILK, PCB-VIAPAD, PCB-ZONEFILL, FP-KLC |
+| Layout | PCB-AMPACITY, PCB-ARMED, PCB-CPL, PCB-DRC, PCB-DRC-OTHER, PCB-LIB, PCB-OUTLINE, PCB-PARITY, PCB-PLACE, PCB-PLANE, PCB-SILK, PCB-VIAPAD, PCB-ZONEFILL, FP-KLC |
 | Fab | FAB-DFM, FAB-ERC, FAB-FIDUCIAL, FAB-FLEX, FAB-GOLDEN, FAB-LAND, FAB-LAYERS, FAB-PACKAGE, FAB-PANEL, FAB-ROT, FAB-STACKUP |
 | Any | SRC-LIVE (live stock and price at the fab house), HARNESS-SYNC |
 
@@ -309,8 +309,25 @@ layers = 1
 ```
 
 `[nets.NAME]` gives a net's DC voltage, the highest it runs at, for the
-part rules that ask for capacitance after DC bias. `[boards.<name>.nets]`
-adds to it for one board.
+part rules that ask for capacitance after DC bias, and the current it
+carries, for PCB-AMPACITY. `[boards.<name>.nets]` adds to it for one
+board, key by key.
+
+```toml
+[nets.VBAT]
+volts = 4.2
+amps = 2.0          # what it carries, steady
+fault_amps = 3.0    # optional: what it must survive
+source = "J1"       # the part the current comes from
+rise_k = 10         # optional: the temperature rise allowed, K (default 10)
+```
+
+PCB-AMPACITY sweeps circles out from the source's pads to the net's
+farthest pad and finds the narrowest copper on the way, every layer
+added up. It fails when that copper carries less than `fault_amps`, or
+`amps` when no fault figure is given. A branch that runs past the load to
+a small part is counted as if it carried the whole current: accept that
+finding for the net.
 
 A repo with one KiCad project per folder needs no `[board]` paths: each
 board is found by its project.

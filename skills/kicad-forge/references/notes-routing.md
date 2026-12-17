@@ -84,9 +84,12 @@ before routing a board.
   (`silk_edge_clearance`): run the layout gate when the parts are placed,
   before routing, and read it.
 - **`kforge ampacity` reads a track that stops at a pad's edge as the pad's
-  narrow side.** Run the track across the whole pad, and set `--r-max` so
-  the sweep ends at the load pad; past it the sweep measures unrelated
-  branches (a 0.5 mm charger branch read as a 1.74 A VBAT bottleneck).
+  narrow side.** Run the track across the whole pad. The sweep stops at
+  the net's farthest pad; when a branch runs on past the load, set
+  `--r-max` so it ends at the load pad, or past it the sweep measures that
+  branch (a 0.5 mm charger branch read as a 1.74 A VBAT bottleneck).
+  PCB-AMPACITY cannot be told where the load is: accept its finding for
+  such a net, after checking the copper to the load with `--r-max`.
 - **Freerouting won't stitch SMD pads to planes.** `kforge board stitch`
   does, and holds each via it adds to KiCad's DRC. A hand-written stitching
   pass must check collisions against rule areas, pads, vias **and tracks**:

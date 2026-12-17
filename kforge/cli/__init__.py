@@ -948,13 +948,11 @@ def _cmd_ampacity_check(args: argparse.Namespace) -> int:
         fault_a=args.fault,
         dt_c=args.dt,
         r_max_mm=args.r_max,
-        samples=args.samples,
         r_step_mm=args.r_step,
     )
 
     print(
-        f"sweeping r={result.r_min_mm:.2f}..{args.r_max:.1f}mm "
-        f"({len(layers)} layers, {args.samples} samples/circle)\n"
+        f"sweeping r={result.r_min_mm:.2f}..{result.r_max_mm:.1f}mm ({len(layers)} layers)\n"
     )
     print(f"BOTTLENECK at r={result.r_at_mm:.2f}mm")
     print(f"  IPC-2221 ampacity at {args.dt:.0f}K rise: {result.amps:.2f} A\n")
@@ -996,8 +994,9 @@ def _add_ampacity_subcommand(subparsers) -> None:
         help="how far from the source to look for a narrow place (default: 20)",
     )  # fmt: skip
     check.add_argument(
-        "--samples", type=int, default=360,
-        help="points measured round each circle about the source (default: 360)",
+        # Kept so a script that passes it still runs: each circle's
+        # crossings are now worked out exactly, not sampled.
+        "--samples", type=int, default=360, help=argparse.SUPPRESS,
     )  # fmt: skip
     check.add_argument(
         "--r-step", type=float, default=0.2, dest="r_step", metavar="MM",
