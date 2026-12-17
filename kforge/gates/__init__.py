@@ -38,6 +38,7 @@ def all_gates() -> list:
     from kforge.gates.pcb_cpl import PcbCpl
     from kforge.gates.pcb_drc import PcbDrc
     from kforge.gates.pcb_drc_other import PcbDrcOther
+    from kforge.gates.pcb_escape import PcbEscape
     from kforge.gates.pcb_lib import PcbLib
     from kforge.gates.pcb_mating import PcbMating
     from kforge.gates.pcb_outline import PcbOutline
@@ -69,6 +70,7 @@ def all_gates() -> list:
         PcbSilk(),
         PcbDrc(),
         PcbDrcOther(),
+        PcbEscape(),
         PcbLib(),
         PcbMating(),
         PcbParity(),
