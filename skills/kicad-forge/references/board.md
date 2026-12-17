@@ -59,12 +59,13 @@ at least 1.6 mm wherever it must stay whole: the router's keep-out is the
 pour inset 0.6 mm, and a narrower stretch has none.
 
 `kforge board stackup --pcb board.kicad_pcb` sets what pcbnew's API cannot:
-`--finish`, `--copper-oz`, `--inner-copper-oz`, `--dielectric N=MM` and
-`--epsilon-r N=ER`. Take each dielectric's Er from the fab's stackup, not
-the 4.5 kforge writes by default: JLC04161H-7628 is 4.4 for its prepreg
-and 4.6 for its core, which matters for a controlled-impedance pair. Each
-value is read back through kicad-cli, and the file is put back if KiCad
-reads anything else.
+`--finish`, `--copper-oz`, `--inner-copper-oz`, `--dielectric N=MM`,
+`--epsilon-r N=ER` and `--type N=core|prepreg`. Take each dielectric's Er
+and type from the fab's stackup, not the 4.5 kforge writes by default:
+JLC04161H-7628 is 4.4 for its prepreg and 4.6 for its core, which matters
+for a controlled-impedance pair, and a standard 4-layer is prepreg
+against each outer foil with a core between. Each value is read back
+through kicad-cli, and the file is put back if KiCad reads anything else.
 
 `kforge board rules --pcb board.kicad_pcb [--fab HOUSE] [--dry-run]` raises
 every design rule in the board's `.kicad_pro` that is under the fab
