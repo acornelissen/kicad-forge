@@ -74,7 +74,12 @@ each part at 0.5 mm pitch or finer, its signal nets against the vias of
 those nets already within 1 mm of its courtyard plus the free spots a via of
 the Default class fits. Under about 1.5x the router stalls at its pins:
 spread what crowds it, or use smaller vias (`--via`, `--clearance` to try
-them). PCB-ESCAPE fails any single pad with no way out at all.
+them). PCB-ESCAPE fails any single pad with no way out at all, at its net
+class's clearance or a `.kicad_dru` clearance rule's where one matches. It
+reads conditions on NetName, NetClass, Type, Reference and
+memberOfFootprint, with && || ! and parentheses, and a layer clause of
+outer, inner or one layer; a clearance rule using anything else stops the
+gate, naming the rule.
 
 `kforge board stackup --pcb board.kicad_pcb` sets what pcbnew's API cannot:
 `--finish`, `--copper-oz`, `--inner-copper-oz`, `--dielectric N=MM`,
