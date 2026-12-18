@@ -12,6 +12,8 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.3.0 (2026-12-18)
+
 - **SCH-DATASHEET reads `C_IN1` as a capacitor.** It took a reference's
   class to run up to its number, underscores included, so on a board that
   names parts `C_IN1` and `R_USBDM1` no capacitor or resistor counted and
