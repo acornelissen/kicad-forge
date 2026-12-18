@@ -12,6 +12,8 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.4.2 (2026-12-18)
+
 - **PCB-BODY no longer measures a rounded body as larger than it is.**
   Reading a board STEP, kforge boxed each torus by its full radius on
   every axis, though along its own axis a torus reaches only its minor
