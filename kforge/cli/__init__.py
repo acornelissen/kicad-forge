@@ -916,6 +916,80 @@ def _cmd_source_search(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_source_basic_alt(args: argparse.Namespace) -> int:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from kforge.board.place import _refkey
+    from kforge.model.from_pcb import load_pcb
+    from kforge.source.basic_alt import (
+        KINDS,
+        alternatives,
+        attribute,
+        is_extended_passive,
+        rating,
+    )
+    from kforge.source.jlcpcb import SourceError, basic_parts, lookup
+    from kforge.source.reply import printable
+
+    design = load_pcb(Path(args.pcb))
+    refs: dict[str, list[str]] = {}
+    for ref, p in design.parts.items():
+        if p.in_bom and not p.dnp and p.lcsc:
+            refs.setdefault(p.lcsc, []).append(ref)
+
+    def ask(lcsc):
+        try:
+            return lcsc, lookup(lcsc), None
+        except SourceError as e:
+            return lcsc, None, e
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        answers = list(pool.map(ask, sorted(refs)))
+    failed = [(lcsc, e) for lcsc, _, e in answers if e is not None]
+    extended = [
+        (lcsc, hit) for lcsc, hit, _ in answers if hit and is_extended_passive(hit)
+    ]
+
+    basics: dict[str, list[dict]] = {}
+    shown = 0
+    for lcsc, hit in extended:
+        package = hit.get("componentSpecificationEn") or ""
+        if package not in basics:
+            try:
+                basics[package] = basic_parts(package)
+            except SourceError as e:
+                failed.append((f"Basic {package}", e))
+                basics[package] = []
+                continue
+        alts = alternatives(hit, basics[package])
+        if not alts:
+            continue
+        shown += 1
+        name = KINDS[hit["componentTypeEn"]]
+        who = " ".join(sorted(refs[lcsc], key=_refkey))
+        print(
+            printable(
+                f"{who}: {lcsc} {attribute(hit, name)}{rating(hit)} {package}, Extended"
+            )
+        )
+        for a in alts:
+            b = a.hit
+            change = "same value" if a.change == 0 else f"{a.change:+.0%}"
+            print(
+                printable(
+                    f"    {b['componentCode']:<10} {attribute(b, name):<8} {change:<11}"
+                    f"{rating(b)}  stock {b.get('stockCount', 0):,}"
+                )
+            )
+    print(
+        f"{len(refs)} LCSC part(s), {len(extended)} Extended resistor(s) or"
+        f" capacitor(s), {shown} with a Basic alternative"
+    )
+    for what, e in failed:
+        print(f"could not look up {what}: {e}", file=sys.stderr)
+    return 1 if failed else 0
+
+
 def _add_source_subcommand(subparsers) -> None:
     source = subparsers.add_parser("source", help="query part supplier catalogues")
     source_sub = source.add_subparsers(dest="source_command", required=True)
@@ -928,6 +1002,14 @@ def _add_source_subcommand(subparsers) -> None:
         "--json", action="store_true", help="print the catalogue's own records as JSON"
     )
     search.set_defaults(func=_cmd_source_search)
+
+    alt = source_sub.add_parser(
+        "basic-alt",
+        help="list the board's Extended resistors and capacitors that a Basic part"
+        " of the same package could replace, and the value change it would take",
+    )
+    alt.add_argument("--pcb", required=True, help="the board whose BOM to look at")
+    alt.set_defaults(func=_cmd_source_basic_alt)
 
 
 def _cmd_ampacity_check(args: argparse.Namespace) -> int:

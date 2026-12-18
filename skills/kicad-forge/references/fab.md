@@ -86,6 +86,14 @@ stored - SRC-LIVE re-fetches at gate time.
 Is it in JLCPCB's catalogue, how many on the shelf, Basic or Extended.
 Print with the date; re-run before ordering.
 
+JLCPCB charges a loading fee for each unique Extended part. Before the
+quote, `kforge source basic-alt --pcb board.kicad_pcb` lists each Extended
+chip resistor and ceramic capacitor on the board with the Basic part of the
+same package and value, or else the nearest Basic value below and above
+with the change in per cent. A capacitor's alternative is rated for at
+least its voltage, and both dielectrics are shown. Whether the circuit
+takes the new value is yours to judge; it changes nothing.
+
 ## Reports and comparing revisions
 
 These read boards and write nothing into them.

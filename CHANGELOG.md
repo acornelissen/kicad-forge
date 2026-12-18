@@ -12,6 +12,14 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge source basic-alt` lists Extended passives a Basic part could
+  replace.** JLCPCB charges a loading fee for each unique Extended part, and
+  a board went to quote with a 27 ohm and a 1.8 kohm resistor as Extended
+  where Basic 22 ohm and 2.2 kohm would have done. For each Extended chip
+  resistor and ceramic capacitor in the BOM it prints the Basic part of the
+  same package and value, or the nearest Basic value either side with the
+  change in per cent; a capacitor's alternative is rated for at least its
+  voltage. A report: it changes nothing, and fails only when a lookup does.
 - **`kforge board place` keeps clear of a fine-pitch connector's escape.**
   On dyad.ink Rev B it packed a resistor 1.0 mm in front of a USB-C's
   0.5 mm pad row, and two pads could then be neither fanned out nor

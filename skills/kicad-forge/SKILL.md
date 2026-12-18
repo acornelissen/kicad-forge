@@ -189,6 +189,7 @@ One line each; the reference named has the detail. `kforge <command>
 | `kforge harness sync` | rewrite the generated block of the repo's CLAUDE.md and mise tasks | below |
 | `kforge decisions lint` | check the decision log's numbering and open questions | `idea-to-schematic.md` |
 | `kforge source search` | live stock, price and Basic or Extended at JLCPCB | `fab.md` |
+| `kforge source basic-alt` | the board's Extended resistors and capacitors a Basic part could replace | `fab.md` |
 | `kforge facts show` | list rotations, lands, parts or fab-house limits | `fab.md` |
 | `kforge facts verify-rotation` | measure a part's placement rotation; `--record` writes it | `fab.md` |
 | `kforge facts coverage` | which of a board's parts have a measured rotation | `fab.md` |

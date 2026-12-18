@@ -103,18 +103,28 @@ def _curl_once(url: str, body: str) -> subprocess.CompletedProcess:
 
 
 def search(
-    keyword: str, page_size: int = 25, *, fetch: Fetch | None = None
+    keyword: str,
+    page_size: int = 25,
+    *,
+    fetch: Fetch | None = None,
+    library: str | None = None,
+    page: int = 1,
 ) -> list[dict]:
-    """Search JLCPCB's assembly-parts catalogue. Raises SourceError loudly
-    on any transport or shape failure rather than returning an empty list
-    that could be mistaken for "no results"."""
+    """Search JLCPCB's assembly-parts catalogue: one page of it, of Basic
+    parts only when `library` is "base". Raises SourceError loudly on any
+    transport or shape failure rather than returning an empty list that
+    could be mistaken for "no results"."""
+    return _page(keyword, page_size, fetch, library, page)["list"] or []
+
+
+def _page(keyword, page_size, fetch, library, page) -> dict:
     fetch = fetch or _curl_fetch
     body = json.dumps(
         {
-            "currentPage": 1,
+            "currentPage": page,
             "pageSize": page_size,
             "keyword": keyword,
-            "componentLibraryType": None,
+            "componentLibraryType": library,
             "searchSource": "search",
         }
     )
@@ -144,9 +154,36 @@ def search(
         )
     try:
         # A search that finds nothing answers with a null list.
-        return d["data"]["componentPageInfo"]["list"] or []
-    except KeyError as e:
+        info = d["data"]["componentPageInfo"]
+        info["list"]
+        return info
+    except (KeyError, TypeError) as e:
         raise SourceError(f"missing key {e} in reply: {shown(text)}") from None
+
+
+def basic_parts(package: str, *, fetch: Fetch | None = None) -> list[dict]:
+    """Every Basic part JLCPCB lists in one package, such as "0402".
+    The package alone is the keyword that finds them all: the catalogue's
+    own category names find some and miss others."""
+    found: list[dict] = []
+    page = 1
+    while True:
+        info = _page(package, 100, fetch, "base", page)
+        rows = info["list"] or []
+        found += [c for c in rows if c.get("componentSpecificationEn") == package]
+        total = info.get("total") or 0
+        if not rows or page * 100 >= total:
+            return found
+        page += 1
+
+
+def lookup(lcsc: str, *, fetch: Fetch | None = None) -> dict | None:
+    """One part's whole catalogue record by LCSC code, matched exactly;
+    None when the catalogue has no such part."""
+    for c in search(lcsc, fetch=fetch):
+        if c.get("componentCode") == lcsc:
+            return c
+    return None
 
 
 @dataclass(frozen=True)
