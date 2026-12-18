@@ -848,6 +848,30 @@ class Stiffener:
 
 
 @dataclass(frozen=True)
+class LayupPly:
+    """One sheet of dielectric in a house's layup: a core, or a prepreg ply
+    named by its glass style, with the Er the house gives that style."""
+
+    style: str
+    mm: float
+    er: float
+
+    @property
+    def kind(self) -> str:
+        return "core" if self.style == "core" else "prepreg"
+
+
+@dataclass(frozen=True)
+class Layup:
+    """A build the house publishes: each gap is the dielectric between two
+    copper layers, top down, as its plies."""
+
+    name: str
+    source: str
+    gaps: tuple[tuple[LayupPly, ...], ...]
+
+
+@dataclass(frozen=True)
 class CostCliff:
     """A published figure a board can be built past, at a price: the house
     takes the order, and the quote jumps. FAB-DFM refuses a board over one
@@ -892,6 +916,11 @@ class FabProfile:
     rail_fiducials: bool = False
     # The stiffeners a flex house lists, by material (FAB-FLEX).
     stiffeners: tuple[Stiffener, ...] = ()
+    # The layups the house builds for impedance control (FAB-STACKUP).
+    layups: tuple[Layup, ...] = ()
+
+    def layup(self, name: str) -> Layup | None:
+        return next((lay for lay in self.layups if lay.name == name), None)
 
     def copper_class(self, oz: float, layers: int) -> CopperClass | None:
         """The first class the board fits, or None. None means "this house's
@@ -981,6 +1010,7 @@ def _fab_profile(
             )
             for st in data.get("stiffener", ())
         ),
+        layups=_layups(data, name),
         cost_cliffs=tuple(
             CostCliff(
                 key=c["key"],
@@ -992,6 +1022,28 @@ def _fab_profile(
             for c in data.get("cost_cliff", ())
         ),
     )
+
+
+def _layups(data: dict, name: str) -> tuple[Layup, ...]:
+    er = data.get("layup_er", {})
+    out = []
+    for lay in data.get("layup", ()):
+        for field_name in ("name", "source"):
+            if field_name not in lay:
+                raise ForgeError(f"{name}: a [[layup]] is missing {field_name!r}")
+        gaps = []
+        for gap in lay["gaps"]:
+            plies = []
+            for ply in gap:
+                style = str(ply["ply"])
+                if style not in er:
+                    raise ForgeError(
+                        f"{name} {lay['name']}: no Er for ply {style!r} in [layup_er]"
+                    )
+                plies.append(LayupPly(style, float(ply["mm"]), float(er[style])))
+            gaps.append(tuple(plies))
+        out.append(Layup(lay["name"], lay["source"], tuple(gaps)))
+    return tuple(out)
 
 
 def _parts_by(data: dict, name: str) -> str:

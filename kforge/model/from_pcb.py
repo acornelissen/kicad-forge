@@ -21,6 +21,7 @@ from kforge.model import (
     Land,
     Model3d,
     Part,
+    Ply,
     RuleArea,
     Stackup,
     Track,
@@ -379,6 +380,40 @@ def _copper_thickness(root: Node) -> dict[str, float]:
             continue
         out[layer.atom()] = float(thickness.atom())
     return out
+
+
+def _gaps(root: Node) -> tuple[tuple[Ply, ...], ...]:
+    """The dielectric between each pair of neighbouring copper layers. A
+    dielectric's further sublayers follow a bare `addsublayer` word, each
+    with its own thickness and Er, and share the layer's type."""
+    setup = root.first("setup")
+    stackup = setup.first("stackup") if setup else None
+    if stackup is None:
+        return ()
+    gaps: list[list[Ply]] = []
+    for layer in stackup.all("layer"):
+        kind_node = layer.first("type")
+        kind = kind_node.atom() if kind_node and kind_node.atoms() else ""
+        if kind == "copper":
+            gaps.append([])
+            continue
+        if kind not in ("core", "prepreg") or not gaps:
+            continue
+        sheets: list[list[Node]] = [[]]
+        for item in layer.items:
+            if item == "addsublayer":
+                sheets.append([])
+            elif isinstance(item, Node):
+                sheets[-1].append(item)
+        for sheet in sheets:
+            t = next((n for n in sheet if n.head == "thickness" and n.atoms()), None)
+            er = next((n for n in sheet if n.head == "epsilon_r" and n.atoms()), None)
+            if t is not None:
+                gaps[-1].append(
+                    Ply(kind, float(t.atom()), float(er.atom()) if er else None)
+                )
+    # The last copper layer opens no gap.
+    return tuple(tuple(g) for g in gaps[:-1])
 
 
 def _board_thickness(root: Node) -> float | None:
@@ -825,6 +860,7 @@ def load_pcb(path: Path) -> Design:
         copper_finish=_copper_finish(root),
         copper_thickness_mm=_copper_thickness(root),
         board_thickness_mm=_board_thickness(root),
+        gaps=_gaps(root),
     )
     d.outline = _board_outline(root)
     d.edge_segments, d.edge_arcs = _edge_geometry(root)

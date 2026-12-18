@@ -135,6 +135,19 @@ class Stackup:
     copper_finish: str | None = None
     copper_thickness_mm: dict[str, float] = field(default_factory=dict)
     board_thickness_mm: float | None = None
+    # The dielectric between each pair of neighbouring copper layers, top
+    # down, as its plies: one per dielectric layer and one per sublayer.
+    gaps: tuple[tuple[Ply, ...], ...] = ()
+
+
+@dataclass(frozen=True)
+class Ply:
+    """One dielectric sheet of a board's stackup, as the board file states
+    it: core or prepreg, its thickness, and its Er when one is given."""
+
+    kind: str
+    thickness_mm: float
+    epsilon_r: float | None = None
 
 
 @dataclass(frozen=True)
