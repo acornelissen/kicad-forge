@@ -61,10 +61,19 @@ def test_a_board_keepout_touching_the_courtyard_passes(tmp_path):
     assert _run(tmp_path, _socket(10, 10), _keepout(12, 8.5, 16, 11.5)).status == "pass"
 
 
+def test_a_keepout_narrower_than_the_courtyard_in_front_of_it_passes(tmp_path):
+    """dyad.ink's FH34SRJ cable paths start 0.02 mm in front of the
+    connector's courtyard and are narrower than it, so no courtyard corner
+    is within reach of the area: the gap between their edges is what counts."""
+    keepout = _keepout(8.6, 11.52, 11.4, 14)
+    assert _run(tmp_path, _socket(10, 10), keepout).status == "pass"
+
+
 @pytest.mark.parametrize(
     "keepout",
     [
         _keepout(14, 8.5, 18, 11.5),  # 2 mm away: another part's
+        _keepout(8.6, 12.1, 11.4, 14),  # 0.6 mm in front: not touching
         _keepout(12, 8.5, 16, 11.5, footprints="allowed"),  # keeps only copper out
         _keepout(12, 8.5, 16, 11.5, layer='"B.Cu"'),  # the other side's
     ],
