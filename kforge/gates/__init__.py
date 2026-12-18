@@ -35,6 +35,7 @@ def all_gates() -> list:
     from kforge.gates.harness_sync import HarnessSync
     from kforge.gates.pcb_ampacity import PcbAmpacity
     from kforge.gates.pcb_armed import PcbArmed
+    from kforge.gates.pcb_body import PcbBody
     from kforge.gates.pcb_cpl import PcbCpl
     from kforge.gates.pcb_drc import PcbDrc
     from kforge.gates.pcb_drc_other import PcbDrcOther
@@ -73,6 +74,7 @@ def all_gates() -> list:
         PcbEscape(),
         PcbLib(),
         PcbMating(),
+        PcbBody(),
         PcbParity(),
         PcbPlace(),
         PcbPlane(),

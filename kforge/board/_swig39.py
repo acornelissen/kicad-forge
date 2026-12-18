@@ -348,6 +348,8 @@ def main(plan_path, report_path):
                 fp.SetPosition(origin)
                 report["added"].append(ref)
         current[ref] = fp
+        if comp.get("no_model"):
+            fp.Models().clear()
         _describe(fp, comp, _own_exclusions(comp, library))
         pads = plan["pads"].get(ref, {})
         for pad in fp.Pads():

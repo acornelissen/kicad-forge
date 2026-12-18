@@ -2951,3 +2951,21 @@ def test_pours_file_reads_each_pour_table(tmp_path):
     path.write_text('[[pour]]\nnet = "VBAT"\n')
     with pytest.raises(ForgeError, match="layers, outline"):
         _read_pours([path])
+
+
+@pytest.mark.kicad
+def test_no_model_leaves_that_parts_3d_model_out_and_keeps_the_rest(tmp_path):
+    """KiCad 10.0.9's own HRO USB-C footprint names a model its 3D library
+    does not ship: the board must be able to leave it out, sync after sync."""
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(SMALL, pcb, no_model=["R1"])
+    parts = load_pcb(pcb).parts
+    assert parts["R1"].models == ()
+    assert all(p.models for ref, p in parts.items() if ref != "R1")
+    sync(SMALL, pcb, no_model=["R1"])
+    assert load_pcb(pcb).parts["R1"].models == ()
+
+
+def test_no_model_refuses_a_part_the_netlist_does_not_have(tmp_path):
+    with pytest.raises(ForgeError, match=r"--no-model names .*R99"):
+        sync(SMALL, tmp_path / "small.kicad_pcb", no_model=["R99"])

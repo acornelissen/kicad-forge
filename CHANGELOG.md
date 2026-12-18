@@ -12,6 +12,18 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **PCB-BODY: every part's 3D body stays inside its courtyard.** New
+  layout and fab gate. It exports the board's STEP, as `kforge board step`
+  does, and fails each part whose body stands more than 0.01 mm past its
+  courtyard, naming the side. Neither KiCad's DRC nor FP-KLC compared the
+  two: an EasyEDA courtyard stopped 0.19 mm short of its connector, and one
+  drawn by hand came out mirrored. A board with a 3D model this machine
+  does not have is refused, not passed. The gate adds about 5 to 10
+  seconds a board.
+- **`kforge board sync --no-model REF`** leaves a part's 3D model out, for
+  a stock footprint whose model KiCad's library does not ship. The worked
+  example's USB-C receptacle (KiCad's HRO footprint) now carries none.
+
 ## 0.3.0 (2026-12-18)
 
 - **SCH-DATASHEET reads `C_IN1` as a capacitor.** It took a reference's
