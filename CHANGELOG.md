@@ -12,6 +12,16 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **PCB-BODY no longer measures a rounded body as larger than it is.**
+  Reading a board STEP, kforge boxed each torus by its full radius on
+  every axis, though along its own axis a torus reaches only its minor
+  radius. A part with rounded edges, such as MRBP's USB-C shell, came out
+  up to a millimetre longer than its solid and failed against a courtyard
+  that covered it. Each torus is now boxed square to its own axis. `board
+  step`'s body heights read the same boxes and may come out lower.
+- **FAB-FLEX's description is a whole sentence.** It was cut to fit and
+  ended "... kept to" in `kforge gate --list`.
+
 ## 0.4.1 (2026-12-18)
 
 - **PCB-MATING sees a keep-out flush in front of a narrower opening.** It

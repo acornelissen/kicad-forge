@@ -5,7 +5,8 @@ by its reference designator, placed by a transform, and often holding the
 model's own sub-assemblies with transforms of their own. This reads only
 what a box needs. For every solid it takes the vertices, the furthest
 points of the circle and ellipse arcs between them, the control points of
-spline curves and surfaces, and the extent of spheres and tori. Then it
+spline curves and surfaces, and the box round each whole sphere and torus,
+square to its own axis. Then it
 follows the transforms up to the board. A box measured this way can come
 out larger than the body only where a spline or a sphere bulges less than
 its hull, never smaller.
@@ -293,11 +294,19 @@ class _Points:
                     else "TOROIDAL_SURFACE"
                 )
                 args = e[kind]
-                o = step.frame(args[1])[0]
-                r = float(args[2]) + (
-                    float(args[3]) if kind == "TOROIDAL_SURFACE" else 0
+                o, x, y, z = step.frame(args[1])
+                if kind == "TOROIDAL_SURFACE":
+                    # Out to major + minor radius round its axis, but only
+                    # the minor radius along it.
+                    radial, axial = float(args[2]) + float(args[3]), float(args[3])
+                else:
+                    radial = axial = float(args[2])
+                pts.extend(
+                    tuple(o[i] + a * x[i] + b * y[i] + c * z[i] for i in range(3))
+                    for a in (-radial, radial)
+                    for b in (-radial, radial)
+                    for c in (-axial, axial)
                 )
-                pts.extend([tuple(c - r for c in o), tuple(c + r for c in o)])
                 continue
             if any(k.startswith("B_SPLINE_SURFACE") for k in e):
                 pts.extend(self._controls(e))

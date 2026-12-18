@@ -12,7 +12,9 @@ from kforge.board.step_bodies import Body, Box, bodies
 from kforge.model import Design, Model3d, Part
 
 
-def _step(sense=".T.", unit="SI_UNIT(.MILLI.,.METRE.)", place=(10.0, 20.0, 1.6)):
+def _step(
+    sense=".T.", unit="SI_UNIT(.MILLI.,.METRE.)", place=(10.0, 20.0, 1.6), extra=""
+):
     """A board assembly holding one part, U1: a solid with a corner at
     (-1, -0.5, 0) and one at (1, 0.5, 0.5), and an arc of radius 0.3 about
     (0, 0, 0.5) standing up in the XZ plane. With sense .T. the arc runs
@@ -43,7 +45,7 @@ DATA;
 #23 = AXIS2_PLACEMENT_3D('',#21,#22,#4);
 #24 = CIRCLE('',#23,0.3);
 #25 = EDGE_CURVE('',#18,#20,#24,{sense});
-#30 = CLOSED_SHELL('',(#16,#25));
+{extra}#30 = CLOSED_SHELL('',(#16,#25{",#60" if extra else ""}));
 #31 = MANIFOLD_SOLID_BREP('a name; with a semicolon',#30);
 #32 = ADVANCED_BREP_SHAPE_REPRESENTATION('',(#31,#5),#99);
 #33 = SHAPE_REPRESENTATION('',(#5),#99);
@@ -82,6 +84,25 @@ def test_an_arc_is_bounded_by_the_part_it_spans_not_its_whole_circle():
     box = bodies(_step(sense=".F."))["U1"].box
     assert box.hi[2] == pytest.approx(1.6 + 0.5)
     assert box.lo[2] == pytest.approx(1.6)
+
+
+# A torus lying flat on top of the solid, as a rounded rim would: centre
+# (0, 0, 0.45), axis z, major radius 0.2, minor 0.05. It reaches 0.25 from
+# its axis but only 0.05 along it, so its top is at 0.5.
+_TORUS = """#60 = ADVANCED_FACE('',(),#61,.T.);
+#61 = TOROIDAL_SURFACE('',#63,0.2,0.05);
+#62 = CARTESIAN_POINT('',(0.,0.,0.45));
+#63 = AXIS2_PLACEMENT_3D('',#62,#3,#4);
+"""
+
+
+def test_a_torus_is_bounded_by_its_own_extent_along_its_axis():
+    """MRBP's USB-C shell came out 0.97 mm longer than its solid: a torus
+    was boxed by its full radius on every axis, though along its own axis
+    it reaches only its minor radius."""
+    u1 = bodies(_step(sense=".F.", extra=_TORUS))["U1"]
+    assert u1.box.hi[2] == pytest.approx(1.6 + 0.5)  # the arc's and torus' top
+    assert u1.box.lo[0] == pytest.approx(9.0)  # radially, still inside the body
 
 
 def test_a_file_in_inches_is_read_in_millimetres():
