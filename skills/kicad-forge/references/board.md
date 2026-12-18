@@ -38,6 +38,17 @@ stackup, which pcbnew's Python API cannot set). This is the only board
 mutation kforge performs, through `kforge/board/_swig39.py` under KiCad's
 bundled Python.
 
+`--no-model J1` leaves that part's 3D model out of the board, for a stock
+footprint whose model KiCad's library does not ship (10.0.9 has none for
+its own `USB_C_Receptacle_HRO_TYPE-C-31-M-12` or `D_0402_1005Metric`).
+Pass it on every sync. PCB-BODY, at layout and fab, exports the board's
+STEP and fails each part whose 3D body stands more than 0.01 mm past its
+courtyard: the courtyard is the room every placement check trusts. It
+refuses while any model file is missing, so point the footprint at a model
+that exists or leave the model out; never accept the refusal. A part
+turned off a quarter turn cannot be measured and is a finding to check in
+the 3D viewer and accept.
+
 `kforge board sync` also pours planes and blocks copper: `--zone GND=In1.Cu`
 fills a net over the whole outline on one layer (or several: `GND=F.Cu,B.Cu`), and `--keepout DXF_LAYER`
 makes that layer's extent a no-copper rule area on every copper layer. Both

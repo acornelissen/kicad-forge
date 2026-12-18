@@ -98,7 +98,10 @@ before sourcing a part, trusting a footprint or deriving a rotation.
   y -1.55..2.25 came out round the tab side when the body reaches the
   contact side, y -2.25..1.55 (2026-12-11). Check on a part with a known
   side: KiCad's stock Hirose FH12-6S has its pads at y -1.85 and its
-  model's contact feet at model y +0.2..+2.0.
+  model's contact feet at model y +0.2..+2.0. PCB-BODY now measures each
+  body against its courtyard on the board; on dyad.ink main it found L5's
+  courtyard 0.065 mm short of its body, and on MRBP J1 and J2 0.47 and
+  0.98 mm short (2026-12-18).
 - **Never trust an `easyeda2kicad` footprint on sight.** Read the
   `.kicad_mod`, compute the pad envelope, compare it with the datasheet's
   recommended land, and subtract it from the placement pitch before drawing.

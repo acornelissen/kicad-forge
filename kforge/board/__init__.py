@@ -300,6 +300,7 @@ def sync(
     power_layers: list[str] | None = None,
     parts_keepouts: list[str] | None = None,
     pours: list[dict] | None = None,
+    no_model: list[str] | None = None,
 ) -> SyncReport:
     """Make pcb match netlist: add, replace and remove footprints, set every
     pad's net, redraw the mapped outline layers, and apply placements.
@@ -321,6 +322,11 @@ def sync(
     router's tracks are too thin for. All four are redrawn each sync.
     power_layers are typed power, which KiCad's Specctra export marks as
     planes, so Freerouting routes no tracks on them.
+    no_model names parts whose footprint keeps no 3D model on the board:
+    for a library footprint that names a model its library does not ship
+    (KiCad 10.0.9 has none for its own HRO USB-C receptacle). Pass it on
+    every sync: a part synced without it again gets its model back only
+    when its footprint is reloaded.
     Raises ForgeError, before writing anything, on a footprint no library
     has or a placement for a part the netlist does not have.
     """
@@ -366,6 +372,11 @@ def sync(
     unknown = sorted(set(placements or {}) - refs)
     if unknown:
         raise ForgeError(f"placements name parts the netlist does not have: {unknown}")
+    unknown = sorted(set(no_model or []) - refs)
+    if unknown:
+        raise ForgeError(f"--no-model names parts the netlist does not have: {unknown}")
+    for c in components:
+        c["no_model"] = c["ref"] in set(no_model or [])
     pads: dict[str, dict[str, str]] = {}
     # unconnected-(...) nets included: KiCad's parity check expects a free
     # pin to carry its own.

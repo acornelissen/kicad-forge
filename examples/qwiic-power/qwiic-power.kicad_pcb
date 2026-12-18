@@ -2701,17 +2701,6 @@
 			(uuid "1f43d091-c01f-4054-8ec8-fadf16fd1fce")
 		)
 		(embedded_fonts no)
-		(model "${KICAD10_3DMODEL_DIR}/Connector_USB.3dshapes/USB_C_Receptacle_HRO_TYPE-C-31-M-12.step"
-			(offset
-				(xyz 0 0 0)
-			)
-			(scale
-				(xyz 1 1 1)
-			)
-			(rotate
-				(xyz 0 0 0)
-			)
-		)
 	)
 	(footprint "Resistor_SMD:R_0603_1608Metric"
 		(layer "F.Cu")
@@ -3462,7 +3451,7 @@
 			(type default)
 		)
 		(layer "Edge.Cuts")
-		(uuid "2551c989-465d-468d-96de-c00e3c3adf19")
+		(uuid "5af3adea-6780-4095-87c9-ac68f050eb32")
 	)
 	(gr_line
 		(start 20 38)
@@ -3472,7 +3461,7 @@
 			(type default)
 		)
 		(layer "Edge.Cuts")
-		(uuid "522d202a-7724-4cb9-9857-3dfff5ee6c11")
+		(uuid "c6426817-ea67-43c3-b47f-82acb28fb4d7")
 	)
 	(gr_line
 		(start 44 20)
@@ -3482,7 +3471,7 @@
 			(type default)
 		)
 		(layer "Edge.Cuts")
-		(uuid "904b617a-989b-4115-9829-23d2b2feb096")
+		(uuid "80da0db6-e1f3-40a8-b83a-dbb29df18b10")
 	)
 	(gr_line
 		(start 44 38)
@@ -3492,7 +3481,7 @@
 			(type default)
 		)
 		(layer "Edge.Cuts")
-		(uuid "a6cf965f-9d8c-46b7-9a61-2d43fb67c79e")
+		(uuid "c21e1934-3fc3-436a-bf30-363f167cc8de")
 	)
 	(segment
 		(start 36.2 21.625)

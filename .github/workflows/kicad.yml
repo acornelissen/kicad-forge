@@ -81,6 +81,24 @@ jobs:
           print(f"freerouting {FREEROUTING_VERSION} -> {jar}")
           EOF
 
+      # KiCad's image has no 3D model library, and PCB-BODY refuses a board
+      # whose models are missing. Fetch the worked example's five from
+      # KiCad's own library, at the commit of the image's KiCad (10.0.8).
+      - name: Fetch the worked example's 3D models
+        run: |
+          set -eu
+          base="https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/8975715167d1a76f9b44be155ac02326f704cdbb"
+          for f in \
+            Capacitor_SMD.3dshapes/C_0603_1608Metric.step \
+            Connector_JST.3dshapes/JST_SH_SM04B-SRSS-TB_1x04-1MP_P1.00mm_Horizontal.step \
+            LED_SMD.3dshapes/LED_0603_1608Metric.step \
+            Package_TO_SOT_SMD.3dshapes/SOT-23-5.step \
+            Resistor_SMD.3dshapes/R_0603_1608Metric.step
+          do
+            mkdir -p "/usr/share/kicad/3dmodels/$(dirname "$f")"
+            curl -fsSL --retry 3 -o "/usr/share/kicad/3dmodels/$f" "$base/$f"
+          done
+
       # A fresh KiCad install has no usable global library tables.
       - name: Write KiCad's global library tables
         run: |

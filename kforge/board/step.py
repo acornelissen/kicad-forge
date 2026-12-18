@@ -161,6 +161,18 @@ def height_problems(
     return problems
 
 
+def board_step(pcb: Path, step: Path) -> str:
+    """Export the board's fitted parts to `step` as kicad-cli does it for a
+    fit check, and return the file's text."""
+    _run(
+        [
+            "pcb", "export", "step", "--no-dnp", "--subst-models",
+            "--force", "-o", str(step), str(pcb),
+        ]
+    )  # fmt: skip
+    return Path(step).read_text(errors="replace")
+
+
 def export_step(
     pcb: Path, out: Path, repo: Path | None = None, plugs: bool = True
 ) -> StepReport:
@@ -175,13 +187,7 @@ def export_step(
     check_files(design, pcb.parent)
     with tempfile.TemporaryDirectory() as td:
         step = Path(td) / "board.step"
-        _run(
-            [
-                "pcb", "export", "step", "--no-dnp", "--subst-models",
-                "--force", "-o", str(step), str(pcb),
-            ]
-        )  # fmt: skip
-        text = step.read_text(errors="replace")
+        text = board_step(pcb, step)
         missing = missing_bodies(design, text)
         if missing:
             raise ForgeError(

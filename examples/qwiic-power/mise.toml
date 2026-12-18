@@ -29,11 +29,13 @@ run = "kforge sch render --circuit circuits/board.py --out . --name qwiic-power"
 [tasks.board]
 description = "Build or update the board from the schematic, outline and placements"
 run = [
-  # The connectors and the regulator, where place.toml puts them.
-  "kforge board sync --sch qwiic-power.kicad_sch --pcb qwiic-power.kicad_pcb --outline outline.dxf --layer OUTLINE=Edge.Cuts --place place.toml",
+  # The connectors and the regulator, where place.toml puts them. KiCad 10
+  # ships no 3D model for its own HRO USB-C footprint, so J1 carries none:
+  # PCB-BODY measures every model the board names.
+  "kforge board sync --sch qwiic-power.kicad_sch --pcb qwiic-power.kicad_pcb --outline outline.dxf --layer OUTLINE=Edge.Cuts --place place.toml --no-model J1",
   # Every two-pad part, packed beside the pins it serves.
   "kforge board place --pcb qwiic-power.kicad_pcb --anchors place.toml --out pack.toml",
-  "kforge board sync --sch qwiic-power.kicad_sch --pcb qwiic-power.kicad_pcb --outline outline.dxf --layer OUTLINE=Edge.Cuts --place place.toml --place pack.toml",
+  "kforge board sync --sch qwiic-power.kicad_sch --pcb qwiic-power.kicad_pcb --outline outline.dxf --layer OUTLINE=Edge.Cuts --place place.toml --place pack.toml --no-model J1",
   # What the order will say: 1 oz copper, HASL. Change both together with decisions.md.
   "kforge board stackup --pcb qwiic-power.kicad_pcb --copper-oz 1 --finish HASL",
 ]

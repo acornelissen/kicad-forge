@@ -1498,6 +1498,14 @@ def _add_board_subcommand(subparsers) -> None:
         action="store_true",
         help="reload every footprint from its library, keeping its place",
     )
+    bsync.add_argument(
+        "--no-model",
+        action="append",
+        default=[],
+        metavar="REF",
+        help="leave this part's 3D model out: for a library footprint whose model"
+        " its library does not ship; repeatable, pass on every sync",
+    )
     bsync.add_argument("--copper-layers", type=int, help="for a new board only")
     bsync.add_argument(
         "--thickness", type=float, help="board thickness in mm, new board only"
@@ -1940,6 +1948,7 @@ def _cmd_board_sync(args: argparse.Namespace) -> int:
             power_layers=args.power_layer,
             parts_keepouts=args.parts_keepout,
             pours=_read_pours([Path(p) for p in args.pours]),
+            no_model=args.no_model,
         )
     for label, refs in (
         ("added", report.added),
