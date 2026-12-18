@@ -1138,3 +1138,25 @@ def test_a_held_rule_names_only_its_pin(tmp_path):
     bad = HELD.replace('held = { to = "GND" }', 'held = { to = "GND", max_ohm = 1 }')
     with pytest.raises(ForgeError, match="held"):
         read_part_fact(_fact_file(tmp_path, bad))
+
+
+def test_a_reference_with_an_underscore_keeps_its_class(tmp_path):
+    """theEYE names its parts C_IN1, R_USBDM1, U_MCU1: SCH-DATASHEET read
+    C_IN as the prefix, saw no capacitor anywhere, and failed every
+    decoupling rule on the board."""
+    nets, values = _circuit()
+    rename = {"C1": "C_IN1", "C2": "C_OUT1", "U1": "U_REG1"}
+    nets = [
+        Net(
+            name=n.name,
+            nodes=tuple(sorted((rename.get(r, r), p) for r, p in n.nodes)),
+            functions=tuple(
+                sorted((rename.get(r, r), p, f) for r, p, f in n.functions)
+            ),
+        )
+        for n in nets
+    ]
+    values = {rename.get(r, r): v for r, v in values.items()}
+    r = _run(tmp_path, nets, values)
+    assert r.status == "pass", [f.detail for f in r.findings]
+    assert "1 part(s) to check" in r.evidence

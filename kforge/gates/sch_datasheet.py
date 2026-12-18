@@ -35,7 +35,10 @@ from kforge.sch.read import load_hierarchy, to_design
 # hardware and fiducials.
 _NOT_CHECKED = ("J", "P", "CN", "X", "TP", "SW", "S", "H", "MH", "FID")
 
-_PREFIX = re.compile(r"[A-Za-z_#]+")
+# A reference's class: the letters before its number or an underscore, so
+# C_IN1 is a capacitor as C1 is. theEYE names its parts that way, and with
+# the underscore read as part of the class no capacitor on it counted.
+_PREFIX = re.compile(r"[A-Za-z#]+")
 _CAPACITANCE = re.compile(
     r"^\s*(?P<whole>\d+(?:[.,]\d+)?)\s*(?P<unit>[pnuµμm])?(?P<frac>\d+)?\s*[Ff]?(?![A-Za-z0-9])"
 )
