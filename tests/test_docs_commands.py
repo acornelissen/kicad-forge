@@ -20,7 +20,7 @@ DOCS = sorted(
     [
         ROOT / "README.md",
         ROOT / "CONTRIBUTING.md",
-        ROOT / "docs" / "install.md",
+        *(ROOT / "docs").glob("*.md"),
         *(ROOT / "skills").rglob("*.md"),
         *(ROOT / "examples").rglob("*.md"),
         *(ROOT / "kforge" / "scaffold" / "files").glob("*.tmpl"),

@@ -1,11 +1,11 @@
 # qwiic-power: one board, from an idea to a fab package
 
-A worked example. It takes one small, real board from a paragraph of
-intent to files you could upload to JLCPCB, using only `kforge` commands
-and an agent, and shows every command with the output it really gave.
-Everything in this folder is what those commands left behind, so you can
-run them yourself and compare. A test in kicad-forge rebuilds this board
-from its circuit on every change, so what you read here stays true.
+A worked example: one small, real board, from a paragraph of intent to
+a JLCPCB fab package, made with `kforge` commands and an agent. Every
+command shows the output it really gave. Everything in this folder is
+what those commands left behind, so you can run them yourself and
+compare. A test in kicad-forge rebuilds this board from its circuit on
+every change, so what you read here stays true.
 
 To build it yourself with an agent, and then break it on purpose, follow
 the [tutorial](tutorial.md).
@@ -14,7 +14,8 @@ the [tutorial](tutorial.md).
 
 **The idea:** power a chain of Qwiic sensor boards from a USB-C cable.
 
-You will need the tools the main [README](../../README.md#install) lists.
+You need KiCad 10, uv and mise; [Installing the
+toolchain](../../docs/install.md) has the steps.
 `mise install && mise run setup` fetches Java and a pinned Freerouting,
 then runs `kforge doctor`.
 
@@ -40,7 +41,7 @@ records each choice after that as a numbered row with its reason:
 
 ```console
 $ kforge decisions lint decisions.md
-clean: 11 decisions numbered sequentially
+clean: 12 decisions numbered sequentially
 ```
 
 The check is on the form. You read the brief: it is the one stage where
@@ -141,7 +142,8 @@ a reason to be somewhere go.
   tool, with its lines on a layer called `OUTLINE`.
 - [`place.toml`](place.toml): the three connectors, the regulator and
   three fiducials. The USB-C position comes from its drawing: the board
-  edge is 5.79 mm from the rear shell slots.
+  edge is 5.79 mm from the rear shell slots. KiCad ships no 3D model
+  for this USB-C receptacle, so in a 3D render J1 shows only its pads.
 
 ```console
 $ mise run board
@@ -233,10 +235,10 @@ SHIPPABLE
 ```
 
 [`fab/`](fab) holds the three files JLCPCB asks for, and
-`kforge.package.json`, which records the board they were written from so
-that FAB-PACKAGE can refuse a package the board has moved on from. The placement file
-carries each part's measured rotation, which is why J1 reads 270 and U1
-180 there where KiCad has them at other angles:
+`kforge.package.json`, which records the board they were written from.
+FAB-PACKAGE uses it to refuse a package the board has moved on from.
+The placement file carries each part's measured rotation, which is why
+J1 reads 270 and U1 180 there where KiCad has them at other angles:
 
 ```csv
 Designator,Mid X,Mid Y,Layer,Rotation
@@ -251,10 +253,10 @@ on the day you order. Placing the order is yours.
 
 | | You | The agent | kforge |
 | --- | --- | --- | --- |
-| Brief | Said what it is for; read the brief | Wrote it; recorded 11 decisions | Checked the log's form |
+| Brief | Said what it is for; read the brief | Wrote it; recorded 12 decisions | Checked the log's form |
 | Parts | Approved them | Chose them from datasheets | Stock, price, rotation and datasheet facts |
 | Connections | | Wrote `golden.yaml` from the pin tables | Checked the circuit against it |
 | Circuit | Read the drawn schematic | Wrote the SKiDL | Ran it, drew it, proved the drawing, checked the datasheet rules |
-| Board | Drew the outline | Placed four parts | Built the board, packed six passives, set the stackup |
-| Routing | Looked at the result | Accepted one finding, with its reason | Routed, widened, labelled, ran KiCad's DRC |
+| Board | Drew the outline | Placed seven parts | Built the board, packed six passives, set the stackup |
+| Routing | Looked at the result | Accepted two findings, each with its reason | Routed, widened, labelled, ran KiCad's DRC |
 | Fab | Places the order | | Wrote the package; checked rotations, stackup and live stock |

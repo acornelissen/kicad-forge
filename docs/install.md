@@ -13,17 +13,43 @@ names what each missing piece blocks.
 | KiCad 10: `kicad-cli` | every gate, schematic render, fab output | on `PATH`, or in the macOS app | `KFORGE_KICAD_CLI` |
 | KiCad's symbol libraries | `kforge sch render`, SKiDL | the macOS app, or `/usr/share/kicad/symbols` | `KICAD10_SYMBOL_DIR` |
 | KiCad's footprint libraries | every `kforge board` command | the macOS app, or `/usr/share/kicad/footprints` | `KICAD10_FOOTPRINT_DIR` |
+| KiCad's 3D models | `kforge board step` | the macOS app, or `/usr/share/kicad/3dmodels` | `KICAD10_3DMODEL_DIR` |
 | A Python that has KiCad's `pcbnew` | every `kforge board` command | the macOS app's own Python, or a system `python3` that can import it | `KFORGE_KICAD_PYTHON` |
 | [SKiDL](https://github.com/devbisme/skidl) 2.3 or 3.0 | writing the circuit as code | installed beside kforge by the `skidl` extra | |
 | Java 25 | `kforge board route` | `java` on `PATH` | `KFORGE_JAVA` |
 | [Freerouting](https://github.com/freerouting/freerouting) 2.4.1 | `kforge board route` | `~/.cache/kforge/freerouting-2.4.1.jar` | `KFORGE_FREEROUTING_JAR` |
 
-Only the first two are needed to run the gates on a board you already
-have. The rest come in as you use more of the pipeline.
+To run the gates on a board you already have, you need only kforge and
+`kicad-cli`. The rest come in as you use more of the pipeline.
 
 KiCad's `pcbnew` cannot be installed with pip. It comes with KiCad and
-lives in whichever Python KiCad was built against, which is why kforge
+lives in whichever Python KiCad was built against. That is why kforge
 runs board commands in that Python and not in its own.
+
+## What each tool does
+
+kforge is glue and checks. Tools that already do the job well do the
+real work, and kforge runs each one headless so an agent can drive it.
+
+| Tool | What kforge uses it for |
+| --- | --- |
+| [KiCad](https://www.kicad.org/) 10 | The file formats, and everything that touches them. `kicad-cli` runs ERC and DRC, exports netlists, and plots gerber, drill, position and STEP files. KiCad's Python (`pcbnew`) makes every board edit: footprints, nets, zones, tracks. SYM-KLC and FP-KLC check against the [KiCad Library Convention](https://klc.kicad.org/). |
+| [SKiDL](https://github.com/devbisme/skidl) | The circuit, written as Python. SKiDL writes the netlist; kforge draws it as a schematic and builds the board from it. An agent writes the circuit as code, and a person reviews it as a drawing. |
+| [Freerouting](https://github.com/freerouting/freerouting) | The autorouter behind `kforge board route`, run headless over Specctra DSN and SES files. kforge prepares the board for it (planes typed as power, locked fan-outs) and finishes what the router leaves (plane stitching, via fixes, power widths). |
+| JLCPCB, LCSC and EasyEDA catalogues | Live stock and price for `kforge source search`. Live stock for SRC-LIVE. EasyEDA footprints are what `kforge facts verify-rotation` measures placement rotations against. |
+| [kicad-jlcpcb-tools](https://github.com/Bouni/kicad-jlcpcb-tools), NextPCB's KiCad plugin | The placement-file conventions kforge follows for each house, so its output matches what the house's own tooling writes. |
+| [resvg](https://pypi.org/project/resvg-py/) and [Pillow](https://python-pillow.org/) | Rasterising KiCad's plots for `kforge board diff` and PCB-ZONEFILL. |
+| [mise](https://mise.jdx.dev/) and [uv](https://docs.astral.sh/uv/) | Tool versions and tasks. `kforge harness sync` writes a mise task for each gate stage (`mise run kforge:gate-fab`), and one per board when a repo has several. |
+
+Some jobs kforge leaves to others on purpose.
+[KiKit](https://github.com/yaqwsx/KiKit) panelizes; FAB-PANEL only checks
+that a board is ready for it.
+[easyeda2kicad](https://github.com/uPesy/easyeda2kicad.py) imports parts.
+
+resvg and Pillow install with kforge. KiCad, Java and Freerouting do
+not; `kforge doctor` says which of them it found and what each missing
+one blocks. KiKit, easyeda2kicad and mise are yours to install if you
+want them, and doctor does not check them.
 
 ## kforge
 
@@ -33,6 +59,14 @@ kforge --version
 ```
 
 Leave out `[skidl]` if you will only check boards drawn in KiCad.
+
+kforge reads boards saved by KiCad 9 or 10. It refuses an older board
+and names its file version: open it in KiCad 10 and save it first.
+
+A board repo can also pin kforge in its own `pyproject.toml` and call
+`uv run kforge`. When that file names `kicad-forge` under
+`[tool.uv.sources]`, `kforge harness sync` writes its mise tasks with
+`uv run kforge` as well.
 
 ## macOS
 
@@ -52,7 +86,7 @@ kforge's tests, board commands included, run on every push. There
 `kicad-cli` is on `PATH`, the libraries are under `/usr/share/kicad` and
 `pcbnew` is in the system Python, and kforge finds all three.
 
-On Ubuntu, the KiCad 10 PPA is what the reusable gate workflow installs:
+On Ubuntu, the reusable gate workflow installs KiCad 10 from its PPA:
 
 ```sh
 sudo add-apt-repository --yes ppa:kicad/kicad-10.0-releases
@@ -60,10 +94,10 @@ sudo apt-get update
 sudo apt-get install --yes --no-install-recommends kicad
 ```
 
-That is checked only as far as the gates go, which need `kicad-cli`
-alone. Run `kforge doctor` to see whether the libraries and `pcbnew` were
-found. On any layout where they were not, such as a Flatpak, set the
-variables in the table; these are the values in the container image:
+That is checked only as far as the gates go, and they need only
+`kicad-cli`. Run `kforge doctor` to see whether the libraries and
+`pcbnew` were found. Where they were not, such as in a Flatpak, set the
+variables in the table. These are the values in the container image:
 
 ```sh
 export KFORGE_KICAD_PYTHON=/usr/bin/python3
@@ -72,9 +106,11 @@ export KICAD10_FOOTPRINT_DIR=/usr/share/kicad/footprints
 export KICAD10_3DMODEL_DIR=/usr/share/kicad/3dmodels
 ```
 
-**A machine where KiCad has never been opened** has no library tables,
-and `kicad-cli` then cannot resolve a symbol or footprint by library
-name. Open KiCad once, or on a headless machine write the two tables:
+### A machine where KiCad has never been opened
+
+Such a machine has no library tables, so `kicad-cli` cannot resolve a
+symbol or footprint by library name. Open KiCad once. On a headless
+machine, write the two tables instead:
 
 ```sh
 cfg="$HOME/.config/kicad/10.0"
@@ -100,11 +136,11 @@ mkdir -p "$cfg"
 ## Windows
 
 Not tested. Nothing in kforge is known to be specific to macOS or Linux,
-but nobody has run it on Windows, and the board commands and the plugin's
+but nobody has run it on Windows. The board commands and the plugin's
 hook have only ever run under a POSIX shell. If you try it, set every
 variable in the table to where your KiCad 10 install keeps each piece,
 run `kforge doctor`, and please report what you find. Windows Subsystem
-for Linux with the Linux steps above is the path more likely to work.
+for Linux with the Linux steps above is more likely to work.
 
 ## Java and Freerouting
 
@@ -124,8 +160,8 @@ to `~/.cache/kforge/` and check it before you use it:
 echo "251101c3eeac22d7e7dfcf6796603279e5d1000283eb82d8f093780f7afc6aa9  $HOME/.cache/kforge/freerouting-2.4.1.jar" | shasum -a 256 -c -
 ```
 
-That is the release kforge's routing was written against. Another
-version may route differently or need a different Java.
+kforge's routing was written against that release. Another version may
+route differently or need a different Java.
 
 ## Check it
 
@@ -135,10 +171,11 @@ Run `kforge doctor` in a board repo:
 $ kforge doctor
 OK    board files  sch=qwiic-power.kicad_sch, pcb=qwiic-power.kicad_pcb
 OK    kicad-cli    /Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli
-OK    harness sync v0.4.1
+OK    harness sync v...
 OK    skidl        SKiDL 2.3.0
 OK    symbols      /Applications/KiCad/KiCad.app/Contents/SharedSupport/symbols
 OK    footprints   /Applications/KiCad/KiCad.app/Contents/SharedSupport/footprints
+OK    3dmodels     /Applications/KiCad/KiCad.app/Contents/SharedSupport/3dmodels
 OK    pcbnew       .../Python.framework/Versions/3.9/bin/python3 (pcbnew 10.0.3)
 OK    java         .../temurin-25/bin/java (Java 25)
 OK    freerouting  ~/.cache/kforge/freerouting-2.4.1.jar

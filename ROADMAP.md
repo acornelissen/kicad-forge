@@ -15,7 +15,7 @@ HDI output and has not been checked in hardware yet.
 What exists today:
 
 - **Gates** for the schematic, layout and fab stages, plus live sourcing
-  (SRC-LIVE) and harness freshness (HARNESS-SYNC). See the README for
+  (SRC-LIVE) and harness freshness (HARNESS-SYNC). See [docs/gates.md](docs/gates.md) for
   the list.
 - **Facts store** keyed by LCSC part number, with provenance: placement
   rotations, land patterns, and fab-house capability profiles for
