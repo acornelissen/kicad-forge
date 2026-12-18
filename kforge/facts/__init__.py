@@ -821,6 +821,33 @@ class CopperClass:
 
 
 @dataclass(frozen=True)
+class Stiffener:
+    """One stiffener material a flex house lists, and the thicknesses it
+    offers: a list, a range, or neither when the house names the material
+    without publishing a thickness."""
+
+    material: str
+    thicknesses_mm: tuple[float, ...] = ()
+    min_mm: float | None = None
+    max_mm: float | None = None
+
+    def offers(self, mm: float) -> bool | None:
+        """Is `mm` a thickness the house offers? None when it publishes none."""
+        if self.thicknesses_mm:
+            return any(abs(mm - t) < 1e-6 for t in self.thicknesses_mm)
+        if self.min_mm is not None and self.max_mm is not None:
+            return self.min_mm - 1e-6 <= mm <= self.max_mm + 1e-6
+        return None
+
+    def listed(self) -> str:
+        if self.thicknesses_mm:
+            return "/".join(f"{t:g}" for t in self.thicknesses_mm) + " mm"
+        if self.min_mm is not None and self.max_mm is not None:
+            return f"{self.min_mm:g} to {self.max_mm:g} mm"
+        return "thickness not published"
+
+
+@dataclass(frozen=True)
 class CostCliff:
     """A published figure a board can be built past, at a price: the house
     takes the order, and the quote jumps. FAB-DFM refuses a board over one
@@ -863,6 +890,8 @@ class FabProfile:
     # The house adds fiducials on the panel rails for assembly, so a board
     # needs none of its own (FAB-FIDUCIAL).
     rail_fiducials: bool = False
+    # The stiffeners a flex house lists, by material (FAB-FLEX).
+    stiffeners: tuple[Stiffener, ...] = ()
 
     def copper_class(self, oz: float, layers: int) -> CopperClass | None:
         """The first class the board fits, or None. None means "this house's
@@ -943,6 +972,15 @@ def _fab_profile(
         hdi=hdi,
         parts_by=_parts_by(data, name),
         rail_fiducials=bool(data.get("rail_fiducials", False)),
+        stiffeners=tuple(
+            Stiffener(
+                material=st["material"],
+                thicknesses_mm=tuple(float(t) for t in st.get("thickness_mm", ())),
+                min_mm=st.get("min_thickness_mm"),
+                max_mm=st.get("max_thickness_mm"),
+            )
+            for st in data.get("stiffener", ())
+        ),
         cost_cliffs=tuple(
             CostCliff(
                 key=c["key"],

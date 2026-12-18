@@ -476,8 +476,29 @@ def plot_layers(design: Design, cfg: dict) -> list[str]:
     return [*copper, *non_copper, *([stiffener] if stiffener else [])]
 
 
+def stiffener_spec(cfg: dict) -> dict | None:
+    """kforge.toml's stiffener side, material and thickness, when all three
+    are declared and the side is one the job file can name; FAB-FLEX fails
+    a board that leaves any out."""
+    keys = ("stiffener_side", "stiffener_material", "stiffener_thickness_mm")
+    spec = {k: cfg.get(k) for k in keys}
+    mm = spec["stiffener_thickness_mm"]
+    if (
+        spec["stiffener_side"] not in ("F", "B")
+        or not isinstance(spec["stiffener_material"], str)
+        or isinstance(mm, bool)
+        or not isinstance(mm, (int, float))
+    ):
+        return None
+    return spec
+
+
 def job_as_plotted(
-    job: dict, renamed: dict[str, str], layers: int, flex: bool = False
+    job: dict,
+    renamed: dict[str, str],
+    layers: int,
+    flex: bool = False,
+    stiffener: dict | None = None,
 ) -> dict:
     """kicad-cli's gerber job file, corrected to the package kforge wrote:
     the copper layer count it plotted and the names it gave the files.
@@ -488,13 +509,25 @@ def job_as_plotted(
     figures to describe a flex build with, so the stackup is left out
     whenever it cannot be true: the process is flex, or it stacks a
     different number of copper layers than were plotted. The job file
-    format makes it optional, and no stackup is better than a wrong one."""
+    format makes it optional, and no stackup is better than a wrong one.
+
+    `stiffener` is what kforge.toml says the stiffener is (stiffener_side,
+    stiffener_material, stiffener_thickness_mm). The drawing says only where
+    it goes, so the stiffener file's entry gains a Stiffener object with its
+    side (Top or Bot), material and thickness: the job file format has no
+    attribute for any of them, and a reader ignores a name it does not know."""
     job = json.loads(json.dumps(job))
     job["GeneralSpecs"]["LayerNumber"] = layers
     for f in job.get("FilesAttributes", []):
         f["Path"] = renamed.get(f["Path"], f["Path"])
         if f["Path"].removesuffix(".gbr").endswith(f"-{STIFFENER_NAME}"):
             f["FileFunction"] = f"Other,{STIFFENER_NAME}"
+            if stiffener:
+                f[STIFFENER_NAME] = {
+                    "Side": {"F": "Top", "B": "Bot"}[stiffener["stiffener_side"]],
+                    "Material": stiffener["stiffener_material"],
+                    "Thickness": float(stiffener["stiffener_thickness_mm"]),
+                }
     stack = job.get("MaterialStackup")
     if stack is not None:
         copper = sum(1 for m in stack if m.get("Type") == "Copper")
@@ -659,11 +692,11 @@ def export_fab(
         copper = sum(1 for name in layers if name.endswith(".Cu"))
         fab_house = house or cfg.get("fab")
         flex = bool(fab_house) and load_fab_profile(fab_house).flex
+        spec = stiffener_spec(cfg)
         for job_file in plots.glob("*.gbrjob"):
             job = json.loads(job_file.read_text())
-            job_file.write_text(
-                json.dumps(job_as_plotted(job, renamed, copper, flex), indent=2) + "\n"
-            )
+            plotted = job_as_plotted(job, renamed, copper, flex, spec)
+            job_file.write_text(json.dumps(plotted, indent=2) + "\n")
         files = sorted(f for f in plots.iterdir() if f.is_file())
         with zipfile.ZipFile(out / "gerbers.zip", "w", zipfile.ZIP_DEFLATED) as z:
             for f in files:

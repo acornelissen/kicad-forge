@@ -8,6 +8,12 @@ Two things go wrong on a flex board that no rigid check sees:
     stiffener, or one the fab has to guess at. The board names the user
     layer it draws it on, kforge.toml's [boards.<name>] stiffener_layer, and
     every shape there must be a filled rectangle, polygon or circle.
+  * The drawing says where the stiffener goes, not what it is. The order
+    also needs its side, material and thickness (PI 0.2 mm under a
+    connector's fingers), which no file carried. The board declares them
+    as stiffener_side ("F" or "B"), stiffener_material and
+    stiffener_thickness_mm, and the material and thickness must be ones
+    the house lists; `kforge board fab` writes them into the job file.
   * KiCad cannot save a one-copper-layer board: SetCopperLayerCount(1)
     reloads as 2 (KiCad 10.0.3). A single-layer flex is therefore a two-layer
     board with B.Cu left empty, declared with [boards.<name>] layers = 1.
@@ -26,6 +32,7 @@ kforge did not know.
 from __future__ import annotations
 
 from kforge import ForgeError
+from kforge.config import board_table
 from kforge.facts import load_fab_profile
 from kforge.gates.base import Context, Finding, finish, na
 
@@ -69,6 +76,73 @@ def _on_b_cu(design) -> list[str]:
     if drawings:
         out.append(_plural(drawings, "drawing"))
     return out
+
+
+def _spec_text(cfg: dict) -> str:
+    keys = ("stiffener_side", "stiffener_material", "stiffener_thickness_mm")
+    said = [cfg.get(k) for k in keys]
+    if None in said:
+        return ""
+    side, material, mm = said
+    return f", {material} {mm:g} mm on {side}"
+
+
+def _stiffener_spec(cfg: dict, profile, table: str) -> list[Finding]:
+    """What the board says its stiffener is, against what the house lists."""
+    findings = []
+    side = cfg.get("stiffener_side")
+    if side not in ("F", "B"):
+        findings.append(
+            Finding(
+                key="stiffener_side",
+                detail=(
+                    f'{table} stiffener_side must be "F" or "B", the side the '
+                    f"stiffener is bonded to, not {side!r}"
+                    if side is not None
+                    else f'no stiffener_side in {table}: "F" or "B", the side '
+                    "the stiffener is bonded to"
+                ),
+            )
+        )
+    listed = {st.material: st for st in profile.stiffeners}
+    choices = "; ".join(f"{m} {st.listed()}" for m, st in listed.items())
+    material = cfg.get("stiffener_material")
+    stiffener = listed.get(material)
+    if stiffener is None:
+        said = f"{material!r} is not one" if material is not None else "none given"
+        findings.append(
+            Finding(
+                key="stiffener_material",
+                detail=(
+                    f"stiffener_material in {table}: {said} of the stiffeners "
+                    f"{profile.name} lists ({choices or 'none recorded'})"
+                ),
+            )
+        )
+    mm = cfg.get("stiffener_thickness_mm")
+    if isinstance(mm, bool) or not isinstance(mm, (int, float)):
+        findings.append(
+            Finding(
+                key="stiffener_thickness_mm",
+                detail=f"no stiffener_thickness_mm in {table}, a number in mm",
+            )
+        )
+    elif stiffener is not None:
+        offered = stiffener.offers(float(mm))
+        if offered is not True:
+            why = (
+                f"{profile.name} publishes no {material} stiffener thickness; "
+                "ask the house and accept this with its answer"
+                if offered is None
+                else f"{profile.name} lists {material} at {stiffener.listed()}"
+            )
+            findings.append(
+                Finding(
+                    key="stiffener_thickness_mm",
+                    detail=f"stiffener_thickness_mm = {mm:g} in {table}: {why}",
+                )
+            )
+    return findings
 
 
 class FabFlex:
@@ -118,7 +192,7 @@ class FabFlex:
                 Finding(
                     key="stiffener_layer",
                     detail=(
-                        f"no stiffener_layer in [boards.{ctx.board}]; "
+                        f"no stiffener_layer in {board_table(ctx.repo, ctx.board_names)}; "
                         f"{profile.name} reads a flex board's stiffener from a "
                         "gerber layer of its own, drawn filled"
                     ),
@@ -149,6 +223,9 @@ class FabFlex:
                     )
                 )
 
+        findings += _stiffener_spec(
+            cfg, profile, board_table(ctx.repo, ctx.board_names)
+        )
         return finish(
             self,
             ctx,
@@ -156,5 +233,5 @@ class FabFlex:
             f"{profile.name} {profile.process}: "
             f"{_plural(layers, 'layer') if layers else 'layer count undeclared'}, "
             f"stiffener on {stiffener or 'no layer'} "
-            f"({_plural(len(shapes), 'shape')})",
+            f"({_plural(len(shapes), 'shape')})" + _spec_text(cfg),
         )

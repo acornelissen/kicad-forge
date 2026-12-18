@@ -56,8 +56,24 @@ ordered."""
 copper_weights = "single-sided: 18um (0.5oz) or 35um (1oz); double-sided and 4-layer: 12, 18 or 35um"
 finish = "ENIG only, 1u\" or 2u\""
 coverlay = "12.5um PI + 15um adhesive on 0.5oz copper, 25um PI + 25um adhesive on 1oz; yellow, black, white or transparent"
-stiffeners = "PI 0.1/0.15/0.20/0.225/0.25mm; FR4 0.1 to 1.6mm; stainless steel 0.1/0.2/0.3mm; adhesive films 3M9077, 3M468, tesa8854"
+stiffener_adhesives = "3M9077, 3M468, tesa8854"
 stiffener_drawing = "a dedicated gerber layer with filled polygons; EDA tools other than EasyEDA use an annotation layer"
 bend_radius = "single-layer >= 6x total thickness; multi-layer >= 10x"
 outline_tolerance = "+/-0.1mm, +/-0.05mm on request"
 hole_tolerance = "+/-0.08mm"
+
+# The stiffeners the house lists: "PI 0.1/0.15/0.20/0.225/0.25mm; FR4 0.1
+# to 1.6mm; stainless steel 0.1/0.2/0.3mm". FAB-FLEX checks a board's
+# stiffener_material and stiffener_thickness_mm against them.
+[[stiffener]]
+material = "PI"
+thickness_mm = [0.1, 0.15, 0.2, 0.225, 0.25]
+
+[[stiffener]]
+material = "FR4"
+min_thickness_mm = 0.1
+max_thickness_mm = 1.6
+
+[[stiffener]]
+material = "steel"
+thickness_mm = [0.1, 0.2, 0.3]

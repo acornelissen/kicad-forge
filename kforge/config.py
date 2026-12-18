@@ -144,6 +144,14 @@ def board_config(repo: Path, board: str | tuple[str, ...]) -> dict:
     return {**cfg.get("board", {}), **own}
 
 
+def board_table(repo: Path, board: tuple[str, ...]) -> str:
+    """The kforge.toml table that holds this board's own settings, as a
+    finding should name it: the one the repo has, else the board's own."""
+    tables = load_repo_toml(repo, CONFIG).get("boards", {})
+    name = next((n for n in board if n and n in tables), board[0] if board else "")
+    return f"[boards.{name}]"
+
+
 @dataclass(frozen=True)
 class NetSpec:
     """What kforge.toml declares for one net (net_specs)."""
