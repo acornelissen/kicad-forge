@@ -12,6 +12,16 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **FAB-STACKUP holds the board to the house's layup.** Name the build in
+  kforge.toml (`[board.stackup] layup = "JLC04161H-7628"`) and each
+  dielectric gap must be what the house lays: core or prepreg, its
+  thickness within 0.01 mm, and its Er within 0.05, weighted across
+  sublayers. The JLCPCB profile holds JLC04161H-7628, JLC04081H-3313 and
+  JLC06081H-2116 with their Er by glass style. A board that names no layup
+  is checked as before. On the case-study boards every gap's type and
+  thickness matched and every Er failed: KiCad's default 4.5 is none of
+  JLCPCB's.
+
 - **PCB-BODY: every part's 3D body stays inside its courtyard.** New
   layout and fab gate. It exports the board's STEP, as `kforge board step`
   does, and fails each part whose body stands more than 0.01 mm past its

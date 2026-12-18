@@ -468,6 +468,12 @@ def _cmd_facts_show(args: argparse.Namespace) -> int:
                 print(f"  <={c.max_oz:g}oz{upto}: {limits}")
             for st in p.stiffeners:
                 print(f"  stiffener {st.material}: {st.listed()}")
+            for lay in p.layups:
+                gaps = " | ".join(
+                    " + ".join(f"{ply.style} {ply.mm:g}" for ply in gap)
+                    for gap in lay.gaps
+                )
+                print(f"  layup {lay.name}: {gaps} mm")
             for key, text in sorted(p.process_notes.items()):
                 print(f"  note {key}: {text}")
             for key in p.open_questions:

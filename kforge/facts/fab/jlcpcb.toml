@@ -89,3 +89,52 @@ impedance_tolerance = "+/-10%; +/-5% available upon special request"
 small_via_cost = "0.15mm hole with any via diameter, and 0.2/0.25mm hole with via diameter under 0.45mm, cost more. On a 4-layer board any hole under 0.3mm (0.25/0.45 vias, and 0.25 thermal-via pads too) makes JLCPCB require the 4-wire Kelvin test: GBP 8.56 -> 33.44 a board, quote 2026-10-17 (MRBP v3). Keep every drill >= 0.3mm (their 0.3/0.45 standard via)"
 blind_buried_vias = "not supported - through holes only (their FAQ, 2026-08-20)"
 process_tiers = "JLCPCB publishes ONE capability tier with cost premiums, not a standard/advanced split - checked 2026-08-20"
+
+# The layups JLCPCB builds for an impedance-controlled order, which
+# FAB-STACKUP holds a board to when its kforge.toml names one
+# ([board.stackup] layup = "..."). Each gap is the dielectric between two
+# copper layers, top down, as its plies: a prepreg ply is named by its glass
+# style, whose Er is below. Only the layups a board kforge was proven on
+# uses are here; add one from the same page when a board names it.
+[layup_er]
+source = "https://jlcpcb.com/impedance, 'Controlled Impedance PCB Parameters and Stackup' tables 1 and 3"
+verified_on = "2026-12-18"
+core = 4.6
+"7628" = 4.4
+"3313" = 4.1
+"1080" = 3.91
+"2116" = 4.16
+
+[[layup]]
+name = "JLC04161H-7628"
+source = "https://jlcpcb.com/impedance, 4-layer, 1.6 mm, 1 oz outer, 0.5 oz inner"
+verified_on = "2026-12-18"
+gaps = [
+  [{ ply = "7628", mm = 0.2104 }],
+  [{ ply = "core", mm = 1.065 }],
+  [{ ply = "7628", mm = 0.2104 }],
+]
+
+[[layup]]
+name = "JLC04081H-3313"
+source = "https://jlcpcb.com/impedance, 4-layer, 0.8 mm, 1 oz outer, 0.5 oz inner"
+verified_on = "2026-12-18"
+gaps = [
+  [{ ply = "3313", mm = 0.0994 }],
+  [{ ply = "core", mm = 0.5 }],
+  [{ ply = "3313", mm = 0.0994 }],
+]
+
+# The impedance page lists no 0.8 mm 6-layer build; JLCPCB's order form
+# offers this one (ICARUS's display board, ordered 2026-10).
+[[layup]]
+name = "JLC06081H-2116"
+source = "JLCPCB order form, 6-layer 0.8 mm impedance stackup selector, 1 oz outer, 0.5 oz inner, as transcribed for ICARUS's display board (2026-10)"
+verified_on = "2026-10-04"
+gaps = [
+  [{ ply = "2116", mm = 0.1164 }],
+  [{ ply = "core", mm = 0.13 }],
+  [{ ply = "7628", mm = 0.2104 }],
+  [{ ply = "core", mm = 0.13 }],
+  [{ ply = "2116", mm = 0.1164 }],
+]

@@ -836,3 +836,127 @@ def test_rot_takes_a_fact_whose_footprint_names_no_library(tmp_path):
     _fact_on(tmp_path, "C55555", f"someones_project:{bare}")
     r = FabRot().run(Context(repo=tmp_path, pcb=_pcb(tmp_path)))
     assert "Q9" not in [f.key for f in r.findings]
+
+
+# --- FAB-STACKUP against the house's layup
+
+
+def _layup_pcb(
+    tmp_path, dielectrics, toml='fab = "jlcpcb"\nlayers = 4\n', layup="JLC04161H-7628"
+):
+    """A 4-layer board whose stackup holds the given dielectric layers, one
+    between each pair of copper layers, each as KiCad writes it."""
+    copper = ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"]
+    body = ""
+    for i, name in enumerate(copper):
+        body += f'(layer "{name}" (type "copper") (thickness 0.035))'
+        if i < 3:
+            body += dielectrics[i]
+    p = tmp_path / "b.kicad_pcb"
+    p.write_text(
+        "(kicad_pcb (version 20241229) (general (thickness 1.6))\n"
+        '  (layers (0 "F.Cu" signal) (4 "In1.Cu" signal) (6 "In2.Cu" signal) (2 "B.Cu" signal))\n'
+        f'  (setup (stackup (layer "F.Mask" (type "Top Solder Mask") (thickness 0.01)) {body}'
+        ' (copper_finish "ENIG"))))\n'
+    )
+    (tmp_path / "kforge.toml").write_text(
+        f"[board]\n{toml}\n[board.stackup]\n"
+        + (f'layup = "{layup}"\n' if layup else "")
+    )
+    return p
+
+
+def _d(n, kind, mm, er=None, extra=""):
+    er_text = f" (epsilon_r {er})" if er is not None else ""
+    return f'(layer "dielectric {n}" (type "{kind}") (thickness {mm}){er_text}{extra})'
+
+
+JLC7628 = [
+    _d(1, "prepreg", 0.2104, 4.4),
+    _d(2, "core", 1.065, 4.6),
+    _d(3, "prepreg", 0.2104, 4.4),
+]
+
+
+def _stackup(tmp_path, *args, **kw):
+    return FabStackup().run(
+        Context(repo=tmp_path, pcb=_layup_pcb(tmp_path, *args, **kw))
+    )
+
+
+def test_layup_passes_a_board_built_as_the_house_builds_it(tmp_path):
+    r = _stackup(tmp_path, JLC7628)
+    assert r.status == "pass", r.findings
+    assert "JLC04161H-7628" in r.evidence
+
+
+def test_layup_fails_kicads_default_er_and_a_core_of_the_wrong_thickness(tmp_path):
+    """KiCad's 4.5 everywhere, as MRBP has it, and a 1.0 mm core. MRBP's
+    own 1.0588 mm core is within 0.01 mm of 1.065, and passes."""
+    r = _stackup(
+        tmp_path,
+        [
+            _d(1, "prepreg", 0.2104, 4.5),
+            _d(2, "core", 1.0, 4.5),
+            _d(3, "prepreg", 0.2104, 4.5),
+        ],
+    )
+    keys = {f.key: f.detail for f in r.findings}
+    assert set(keys) == {"layup:gap1", "layup:gap2", "layup:gap3"}
+    assert "Er is 4.50, JLC04161H-7628 has 4.40" in keys["layup:gap1"]
+    assert "1.0000 mm thick, JLC04161H-7628 has 1.0650" in keys["layup:gap2"]
+
+
+def test_layup_fails_a_core_where_the_house_lays_prepreg(tmp_path):
+    r = _stackup(tmp_path, [_d(1, "core", 0.2104, 4.4), *JLC7628[1:]])
+    assert [f.key for f in r.findings] == ["layup:gap1"]
+    assert "it is core, JLC04161H-7628 has prepreg" in r.findings[0].detail
+
+
+def test_layup_weighs_sublayers_by_thickness(tmp_path):
+    """Two plies in one dielectric, KiCad's addsublayer: their thicknesses
+    add and their Er is weighted. 0.1 at 4.2 and 0.1104 at 4.58 is 4.40."""
+    split = _d(
+        1, "prepreg", 0.1, 4.2, " addsublayer (thickness 0.1104) (epsilon_r 4.58)"
+    )
+    assert _stackup(tmp_path, [split, *JLC7628[1:]]).status == "pass"
+
+
+def test_layup_fails_a_gap_with_no_er(tmp_path):
+    r = _stackup(tmp_path, [_d(1, "prepreg", 0.2104), *JLC7628[1:]])
+    assert "gives no Er" in r.findings[0].detail
+
+
+def test_layup_fails_a_build_kforge_holds_no_fact_for(tmp_path):
+    r = _stackup(tmp_path, JLC7628, layup="JLC04161H-9999")
+    (f,) = r.findings
+    assert f.key == "layup" and "JLC04161H-7628" in f.detail
+
+
+def test_layup_fails_a_layup_with_no_fab_house(tmp_path):
+    r = _stackup(tmp_path, JLC7628, toml="layers = 4\n")
+    assert [f.key for f in r.findings] == ["layup"]
+
+
+def test_layup_fails_a_board_with_another_count_of_gaps(tmp_path):
+    r = _stackup(tmp_path, JLC7628, layup="JLC06081H-2116")
+    assert "5 dielectric gap(s)" in r.findings[0].detail
+
+
+def test_no_layup_key_checks_no_layup(tmp_path):
+    r = _stackup(tmp_path, [_d(1, "prepreg", 0.3, 4.5), *JLC7628[1:]], layup=None)
+    assert r.status == "pass"
+
+
+def test_every_layup_fact_adds_up_to_its_named_thickness():
+    """JLC04161H is 1.6 mm, JLC04081H and JLC06081H 0.8 mm: the plies plus
+    JLCPCB's copper (35 um outer, 15.2 um inner) come within 0.05 mm."""
+    from kforge.facts import load_fab_profile
+
+    for lay in load_fab_profile("jlcpcb").layups:
+        layers = int(lay.name[3:5])
+        named = int(lay.name[5:8]) / 100
+        copper = 2 * 0.035 + (layers - 2) * 0.0152
+        total = sum(p.mm for gap in lay.gaps for p in gap) + copper
+        assert len(lay.gaps) == layers - 1, lay.name
+        assert abs(total - named) < 0.05, (lay.name, total)

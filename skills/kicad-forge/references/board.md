@@ -85,6 +85,13 @@ for a controlled-impedance pair, and a standard 4-layer is prepreg
 against each outer foil with a core between. Each value is read back
 through kicad-cli, and the file is put back if KiCad reads anything else.
 
+When the board is ordered as one of the house's impedance builds, name it
+in kforge.toml: `[board.stackup] layup = "JLC04161H-7628"`. FAB-STACKUP
+then holds each dielectric gap, top down, to the build: core or prepreg,
+total thickness within 0.01 mm, and Er within 0.05 (weighted by thickness
+across sublayers). The builds kforge holds are in the house's fab profile
+(`kforge facts show fab`); add another from the house's stackup page.
+
 `kforge board rules --pcb board.kicad_pcb [--fab HOUSE] [--dry-run]` raises
 every design rule in the board's `.kicad_pro` that is under the fab
 house's floor up to it, for the board's own layer count and copper
