@@ -12,6 +12,8 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.4.1 (2026-12-18)
+
 - **PCB-MATING sees a keep-out flush in front of a narrower opening.** It
   measured only from the courtyard's corners to the rule area's edges, so
   an area narrower than the courtyard, starting 0.02 mm in front of it,

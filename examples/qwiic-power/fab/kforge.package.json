@@ -1,10 +1,10 @@
 {
-  "kforge": "0.4.0",
+  "kforge": "0.4.1",
   "board": "../qwiic-power.kicad_pcb",
   "board_sha256": "3b0c4073b931d79e51afa82e2e3e332a4d5787361ad36221544649efadab70ce",
   "files": {
     "bom.csv": "817f34e55892e86002d7577164be9f1615ac84b890c3a1166105ead2be317897",
     "cpl.csv": "f6192367906dfc73407e615c60037eeec4c986b1a49624c2124dc654c29606d1",
-    "gerbers.zip": "e62437b335150ac76d4693abe94a2f2211b0fb7ea8b1b21d4d608681dd5c0eb3"
+    "gerbers.zip": "ef586686ba5ba46b7da1e4f9fefb74c261b0b1268145e71c24eac412f06900a8"
   }
 }
