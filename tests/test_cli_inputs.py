@@ -158,6 +158,12 @@ def test_every_gate_can_say_what_it_checks():
         assert what and not what.endswith("."), (gate.id, what)
         assert gate.id not in what, (gate.id, what)
         assert len(what) <= 110, (gate.id, what)
+        # Cut to fit the limit, FAB-FLEX's read "... one copper layer kept to".
+        last = what.rsplit(" ", 1)[-1]
+        assert last not in {"a", "an", "and", "of", "or", "the", "to", "with"}, (
+            gate.id,
+            what,
+        )
 
 
 # --- one spelling for where output goes

@@ -147,7 +147,7 @@ def _stiffener_spec(cfg: dict, profile, table: str) -> list[Finding]:
 
 class FabFlex:
     id = "FAB-FLEX"
-    what = "a flex board carries what only a flex order needs: a drawn stiffener, one copper layer kept to"
+    what = "a flex board draws and declares its stiffener and keeps to the one copper layer it orders"
     stages = frozenset({"layout", "fab"})
     origin = (
         "A hinge flex drew its stiffener as an outline "
