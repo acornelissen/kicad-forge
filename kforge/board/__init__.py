@@ -337,6 +337,9 @@ def sync(
             )
     pcb = Path(pcb)
     nl = load_netlist_file(Path(netlist))
+    unknown = sorted(set(no_model or []) - set(nl.components))
+    if unknown:
+        raise ForgeError(f"--no-model names parts the netlist does not have: {unknown}")
     libs = footprint_libraries(pcb)
     components = []
     for ref, c in sorted(nl.components.items()):
@@ -372,9 +375,6 @@ def sync(
     unknown = sorted(set(placements or {}) - refs)
     if unknown:
         raise ForgeError(f"placements name parts the netlist does not have: {unknown}")
-    unknown = sorted(set(no_model or []) - refs)
-    if unknown:
-        raise ForgeError(f"--no-model names parts the netlist does not have: {unknown}")
     for c in components:
         c["no_model"] = c["ref"] in set(no_model or [])
     pads: dict[str, dict[str, str]] = {}
