@@ -12,6 +12,8 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.4.0 (2026-12-18)
+
 - **PCB-ESCAPE reads the board's `.kicad_dru` clearance rules.** A rule
   that widens the clearance round a net could wall in a pad the gate
   passed at the net class's clearance; a rule that narrows it could free
