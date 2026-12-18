@@ -82,16 +82,20 @@ jobs:
           EOF
 
       # KiCad's image has no 3D model library, and PCB-BODY refuses a board
-      # whose models are missing. Fetch the worked example's five from
-      # KiCad's own library, at the commit of the image's KiCad (10.0.8).
-      - name: Fetch the worked example's 3D models
+      # whose models are missing. Fetch the ones the tests' boards name (the
+      # worked example's, the scaffold's and board step's) from KiCad's own
+      # library, at the commit of the image's KiCad (10.0.8).
+      - name: Fetch the 3D models the tests' boards name
         run: |
           set -eu
           base="https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/8975715167d1a76f9b44be155ac02326f704cdbb"
           for f in \
             Capacitor_SMD.3dshapes/C_0603_1608Metric.step \
+            Connector_PinHeader_2.54mm.3dshapes/PinHeader_1x02_P2.54mm_Vertical.step \
+            Connector_PinHeader_2.54mm.3dshapes/PinHeader_1x04_P2.54mm_Vertical.step \
             Connector_JST.3dshapes/JST_SH_SM04B-SRSS-TB_1x04-1MP_P1.00mm_Horizontal.step \
             LED_SMD.3dshapes/LED_0603_1608Metric.step \
+            Package_DIP.3dshapes/DIP-8_W7.62mm.step \
             Package_TO_SOT_SMD.3dshapes/SOT-23-5.step \
             Resistor_SMD.3dshapes/R_0603_1608Metric.step
           do
