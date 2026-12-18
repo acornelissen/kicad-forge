@@ -18,7 +18,7 @@ source, which is the whole of its authority.
     why = "C_OUT is 1 uF minimum: section 6.3 p5"
 
 A rule names pins of the part, by number or by the name its symbol gives
-them (a name several pins share covers each), and one of eight checks:
+them (a name several pins share covers each), and one of nine checks:
 
   cap = { min_uf = N, to = "PIN" }   a capacitor of at least N uF from each
                                      pin to the net of the part's own PIN.
@@ -49,6 +49,16 @@ them (a name several pins share covers each), and one of eight checks:
   inductor = { to = "PIN" }          an inductor from each pin to the net of
                                      PIN, with min_uh, max_uh or both for
                                      its value in microhenries
+  held = { to = "PIN" }              each pin is never left floating:
+                                     another part drives its net (an
+                                     output, bidirectional, tri-state or
+                                     power pin), or a resistor runs from
+                                     it to the net of PIN, to a supply or
+                                     to a driven net. For a pin whose own
+                                     pull lets go: TPS7A02's EN pulldown
+                                     disconnects once EN has been high, so
+                                     a switch from VIN to EN left the rail
+                                     on when it opened
   connected = true                   each pin is wired to something
   unconnected = true                 each pin is wired to nothing
   tied = "PIN"                       each pin is on the same net as PIN
@@ -98,7 +108,7 @@ from kforge.model import lcsc_number
 
 KINDS = (
     "cap", "pull", "pullup", "series", "inductor", "connected", "unconnected",
-    "tied",
+    "tied", "held",
 )  # fmt: skip
 
 
@@ -107,7 +117,7 @@ class Rule:
     pins: tuple[str, ...]
     kind: str  # one of KINDS
     why: str  # the datasheet requirement, with its page
-    to: str = ""  # cap, pull, tied: the part's own pin whose net is meant
+    to: str = ""  # cap, pull, tied, held: the part's own pin whose net is meant
     min_uf: float = 0.0  # cap only
     # cap only: other pins of the part the capacitor may stand by instead.
     # A minimum stated for a supply, not for one pin, is met by a capacitor
@@ -262,6 +272,10 @@ def _rule(raw: dict, where: str) -> Rule:
         raise ForgeError(f'{where}: {kind} needs to = "PIN", a pin of this part')
     if kind == "pull":
         return Rule(**common, to=value["to"], **_ohms(value, {"to"}, where, "pull"))
+    if kind == "held":
+        if set(value) != {"to"}:
+            raise ForgeError(f'{where}: write held = {{ to = "PIN" }}')
+        return Rule(**common, to=value["to"])
     if kind == "inductor":
         limits = _limits(value, {"to"}, where, "inductor", "uh", "an inductance in uH")
         return Rule(**common, to=value["to"], **limits)

@@ -12,6 +12,14 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **Part facts can say a pin must never float: `held = { to = "PIN" }`.**
+  TPS7A02's EN pulldown disconnects once EN has been high, so a switch from
+  VIN to EN with no pulldown left a built board's rail on after the switch
+  opened. SCH-DATASHEET passes a held pin when another part drives its net
+  (a pin typed output, bidirectional, tri-state or power) or a resistor
+  runs from it to PIN's net, a supply or a driven net, and fails one only a
+  switch or connector reaches. The shipped TPS7A02 fact (C2860046) now asks
+  this of EN in place of `connected = true`.
 - **FAB-FLEX checks what a flex board's stiffener is, and the job file
   records it.** The drawing said where the stiffener goes; its side,
   material and thickness were in no file kforge read. A flex board now

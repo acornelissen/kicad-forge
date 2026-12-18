@@ -48,6 +48,8 @@ before sourcing a part, trusting a footprint or deriving a rotation.
   (2026-11-07). The headline "floating EN = off" only holds from power-up.
   Fix: an external pulldown (1M, ~4 uA while on at 4.2 V). Read the pin
   table, not the feature list, for any EN that a switch leaves floating.
+  A part fact says so with `held = { to = "GND" }`, and SCH-DATASHEET
+  then fails an EN only a switch or connector reaches.
 
 ## Sourcing
 

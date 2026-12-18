@@ -140,6 +140,10 @@ def _prefix(ref: str) -> str:
     return m.group(0).upper() if m else ""
 
 
+# Pin types, as a symbol gives them, that hold a net at a level.
+_DRIVERS = ("output", "bidirectional", "tri_state")
+
+
 class _Circuit:
     """The netlist, indexed the ways the rules ask about it."""
 
@@ -171,6 +175,7 @@ class _Circuit:
             for net in nets.values()
             if any(kind.startswith("power_") for _, _, kind in net.types)
         }
+        self.types = {net.name: net.types for net in nets.values()}
         for ref, pins in self.pins.items():
             if len(pins) != 2:
                 continue
@@ -200,6 +205,36 @@ class _Circuit:
     def floating(self, ref: str, pin: str) -> bool:
         net = self.net_of.get((ref, pin))
         return net is None or net.startswith("unconnected-(") or self.size[net] < 2
+
+    def drives(self, net: str, but: tuple[str, str] | None = None) -> bool:
+        """Does a pin other than `but` hold `net` at a level: an output,
+        bidirectional, tri-state or power pin? A passive, an input, an
+        open collector or a connector's pin does not."""
+        return any(
+            kind in _DRIVERS or kind.startswith("power_")
+            for ref, pin, kind in self.types.get(net, ())
+            if (ref, pin) != but
+        )
+
+    def held(self, ref: str, pin: str, to: str) -> str:
+        """What leaves the pin floating, as the rest of a sentence, or ""
+        when something holds it: a driver on its net, or a resistor from it
+        to `to`, to a supply or to a driven net."""
+        net = self.net_of[(ref, pin)]
+        if self.floating(ref, pin) or self.drives(net, but=(ref, pin)):
+            return "is connected to nothing" if self.floating(ref, pin) else ""
+        for _, _, other in self.resistors_from(net):
+            if other == to or other in self.supplies or self.drives(other):
+                return ""
+        others = [f"{r}.{p}" for r, p in self.nodes[net] if (r, p) != (ref, pin)]
+        shown = ", ".join(others[:4]) + (
+            f" and {len(others) - 4} more" if len(others) > 4 else ""
+        )
+        return (
+            f"is left floating whenever {shown} "
+            f"{'lets' if len(others) == 1 else 'let'} go: no part drives the "
+            f"net and no resistor holds it to {to} or a supply"
+        )
 
     def resistors_from(self, net: str) -> list[tuple[str, float | None, str]]:
         """(resistor, ohms, the net at its other end) for each on `net`."""
@@ -649,6 +684,15 @@ class SchDatasheet:
                                 f"{name} is on {net}, not on {other} with pin "
                                 f"{rule.to}: {cite}"
                             ),
+                        )
+                    )
+            elif rule.kind == "held":
+                problem = circuit.held(ref, pin, other)
+                if problem:
+                    out.append(
+                        Finding(
+                            key=f"{ref}:{pin}:held",
+                            detail=f"{name} ({net}) {problem}: {cite}",
                         )
                     )
             elif rule.kind == "pull":
