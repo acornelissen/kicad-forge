@@ -22,7 +22,8 @@ def _ctx(tmp_path: Path, *, fab="jlcpcb-flex", table="", **design) -> Context:
     return ctx
 
 
-ONE_LAYER = 'layers = 1\nstiffener_layer = "User.3"\n'
+SPEC = 'stiffener_side = "B"\nstiffener_material = "PI"\nstiffener_thickness_mm = 0.2\n'
+ONE_LAYER = 'layers = 1\nstiffener_layer = "User.3"\n' + SPEC
 
 
 def _part(ref="P1", side="F", lands=(FINGER,)):
@@ -53,7 +54,7 @@ def test_a_single_layer_flex_with_a_filled_stiffener_passes(tmp_path):
 def test_a_flex_board_must_say_where_its_stiffener_is(tmp_path):
     """JLCPCB reads a flex board's stiffener from a layer of its own; KiCad
     has no such layer, so the board names the user layer it drew it on."""
-    r = FabFlex().run(_ctx(tmp_path, table="layers = 1\n", parts=_part()))
+    r = FabFlex().run(_ctx(tmp_path, table="layers = 1\n" + SPEC, parts=_part()))
     assert [f.key for f in r.findings] == ["stiffener_layer"]
 
 
@@ -101,7 +102,7 @@ def test_copper_on_b_cu_fails_a_single_layer_board(tmp_path):
 
 
 def test_two_layer_flex_may_use_b_cu(tmp_path):
-    table = 'layers = 2\nstiffener_layer = "User.3"\n'
+    table = 'layers = 2\nstiffener_layer = "User.3"\n' + SPEC
     r = FabFlex().run(
         _ctx(
             tmp_path,
@@ -121,3 +122,67 @@ def test_nextpcb_flex_is_a_flex_process(tmp_path):
                parts=_part(), graphics=(STIFFENER,))  # fmt: skip
     r = FabFlex().run(ctx)
     assert r.status == "pass", r.evidence
+
+
+def _spec_keys(tmp_path, spec, fab="jlcpcb-flex"):
+    table = 'layers = 1\nstiffener_layer = "User.3"\n' + spec
+    r = FabFlex().run(
+        _ctx(tmp_path, fab=fab, table=table, parts=_part(), graphics=(STIFFENER,))
+    )
+    return [f.key for f in r.findings], r
+
+
+def test_a_flex_board_must_say_what_its_stiffener_is(tmp_path):
+    """The drawing says where the stiffener goes; the order also needs its
+    side, material and thickness, and no file carried them."""
+    keys, r = _spec_keys(tmp_path, "")
+    assert keys == ["stiffener_side", "stiffener_material", "stiffener_thickness_mm"]
+    assert "PI 0.1/0.15/0.2/0.225/0.25 mm" in r.findings[1].detail
+
+
+def test_a_stiffener_side_is_f_or_b(tmp_path):
+    spec = SPEC.replace('"B"', '"bottom"')
+    keys, r = _spec_keys(tmp_path, spec)
+    assert keys == ["stiffener_side"] and "'bottom'" in r.findings[0].detail
+
+
+def test_a_material_the_house_does_not_list_fails(tmp_path):
+    keys, _ = _spec_keys(tmp_path, SPEC.replace('"PI"', '"kapton"'))
+    assert keys == ["stiffener_material"]
+
+
+def test_a_thickness_the_house_does_not_list_fails(tmp_path):
+    keys, r = _spec_keys(tmp_path, SPEC.replace("0.2", "0.3"))
+    assert keys == ["stiffener_thickness_mm"]
+    assert "0.1/0.15/0.2/0.225/0.25 mm" in r.findings[0].detail
+
+
+def test_a_thickness_inside_a_listed_range_passes(tmp_path):
+    spec = SPEC.replace('"PI"', '"FR4"').replace("0.2", "0.8")
+    keys, _ = _spec_keys(tmp_path, spec)
+    assert keys == []
+
+
+def test_a_thickness_the_house_does_not_publish_must_be_asked(tmp_path):
+    """NextPCB's form lists FR4 stiffeners with no thickness."""
+    spec = SPEC.replace('"PI"', '"FR4"')
+    keys, r = _spec_keys(tmp_path, spec, fab="nextpcb-flex")
+    assert keys == ["stiffener_thickness_mm"]
+    assert "publishes no FR4" in r.findings[0].detail
+
+
+def test_a_finding_names_the_table_the_repo_has(tmp_path):
+    """dyad.ink keeps its flex settings in [boards.hinge-flex], the folder's
+    bare name, for a board at hardware/hinge-flex: the finding names that
+    table, not the path the board is also known by."""
+    board = tmp_path / "hardware" / "hinge-flex"
+    board.mkdir(parents=True)
+    (board / "hinge-flex.kicad_pcb").write_text(MINI_PCB)
+    (tmp_path / "kforge.toml").write_text(
+        '[boards.hinge-flex]\nfab = "jlcpcb-flex"\nlayers = 1\n'
+    )
+    d = Design(source=board / "hinge-flex.kicad_pcb", kind="pcb", parts=_part())
+    ctx = Context(repo=tmp_path, pcb=d.source)
+    ctx._pcb_design = d
+    details = [f.detail for f in FabFlex().run(ctx).findings]
+    assert details and all("[boards.hinge-flex]" in t for t in details)

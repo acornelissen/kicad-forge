@@ -466,6 +466,8 @@ def _cmd_facts_show(args: argparse.Namespace) -> int:
                 upto = f", up to {c.max_layers} layers" if c.max_layers else ""
                 limits = ", ".join(f"{k}={v}" for k, v in sorted(c.limits.items()))
                 print(f"  <={c.max_oz:g}oz{upto}: {limits}")
+            for st in p.stiffeners:
+                print(f"  stiffener {st.material}: {st.listed()}")
             for key, text in sorted(p.process_notes.items()):
                 print(f"  note {key}: {text}")
             for key in p.open_questions:

@@ -196,6 +196,13 @@ case.
   `fab = "jlcpcb-flex"` and the `stiffener_layer` it is drawn on: `kforge
   board fab` then plots only the front and the stiffener, and FAB-FLEX fails
   copper on B.Cu or a stiffener that is missing or not filled.
+- **Say what the stiffener is, not only where.** The drawing gives its
+  shape; the order also needs its side, material and thickness. Declare
+  `stiffener_side = "B"`, `stiffener_material = "PI"` and
+  `stiffener_thickness_mm = 0.2` beside `stiffener_layer`. FAB-FLEX fails
+  a flex board without them, or with a material or thickness the house does
+  not list (`kforge facts show fab` lists them), and `kforge board fab`
+  writes them into the job file's stiffener entry.
 - **Draw the stiffener in the contact-end footprint**, filled, on a user
   layer. It belongs with the connector's spec (FH34: 2.5 mm from the tip),
   and JLCPCB reads it as filled polygons on a gerber layer of its own.

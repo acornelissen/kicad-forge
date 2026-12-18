@@ -351,6 +351,31 @@ def test_the_job_file_matches_what_was_plotted():
     ]
 
 
+def test_the_job_file_says_what_the_stiffener_is():
+    """The drawing says where a flex board's stiffener goes, not its side,
+    material or thickness, and the order needs all three."""
+    from kforge.board.fab import job_as_plotted, stiffener_spec
+
+    job = {
+        "GeneralSpecs": {"LayerNumber": 2},
+        "FilesAttributes": [
+            {"Path": "b-F_Cu.gtl", "FileFunction": "Copper,L1,Top"},
+            {"Path": "b-User_3.gbr", "FileFunction": "Other,User"},
+        ],
+    }
+    cfg = {"stiffener_side": "B", "stiffener_material": "PI",
+           "stiffener_thickness_mm": 0.2}  # fmt: skip
+    got = job_as_plotted(
+        job, {"b-User_3.gbr": "b-Stiffener.gbr"}, 1, True, stiffener_spec(cfg)
+    )
+    copper, stiffener = got["FilesAttributes"]
+    assert stiffener["FileFunction"] == "Other,Stiffener"
+    assert stiffener["Stiffener"] == {"Side": "Bot", "Material": "PI", "Thickness": 0.2}
+    assert "Stiffener" not in copper
+    assert stiffener_spec({**cfg, "stiffener_side": "bottom"}) is None
+    assert stiffener_spec({"stiffener_side": "F"}) is None
+
+
 def _rigid_stack(*copper):
     """MaterialStackup as kicad-cli writes it: copper with FR4 between."""
     stack = [{"Type": "SolderMask", "Thickness": 0.01, "Name": "Top Solder Mask"}]

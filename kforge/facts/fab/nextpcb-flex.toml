@@ -48,6 +48,22 @@ pi_thickness = "12.5, 25, 50, 75 or 100 um (quote form 'PI Thickness')"
 copper_weights = "1/3, 0.5, 1 or 2 oz finished (quote form)"
 finish = "ENIG, OSP or electroplated gold; ENIG gold 1, 2 or 3 u\""
 covering = "coverlay or flexible solder mask, one or both sides; coverlay yellow, white, black or clear"
-stiffeners = "PI 0.05/0.1/0.15/0.175/0.2/0.225/0.25 mm (quote form 'PI Stiffener Thickness'); also FR4, aluminium, stainless steel, and a separate 'Gold Finger Stiffener' option"
+gold_finger_stiffener = "a separate 'Gold Finger Stiffener' option on the quote form"
 coverlay_thickness = "not published; ask"
 forming = "laser or mold"
+
+# The stiffeners the quote form lists: "PI 0.05/0.1/0.15/0.175/0.2/0.225/
+# 0.25 mm ('PI Stiffener Thickness'); also FR4, aluminium, stainless steel",
+# the last three with no thickness on the form.
+[[stiffener]]
+material = "PI"
+thickness_mm = [0.05, 0.1, 0.15, 0.175, 0.2, 0.225, 0.25]
+
+[[stiffener]]
+material = "FR4"
+
+[[stiffener]]
+material = "aluminium"
+
+[[stiffener]]
+material = "steel"

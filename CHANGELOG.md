@@ -12,6 +12,15 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **FAB-FLEX checks what a flex board's stiffener is, and the job file
+  records it.** The drawing said where the stiffener goes; its side,
+  material and thickness were in no file kforge read. A flex board now
+  declares `stiffener_side`, `stiffener_material` and
+  `stiffener_thickness_mm` beside `stiffener_layer` in `[boards.<name>]`,
+  and FAB-FLEX fails one that leaves them out or names a material or
+  thickness its house does not list. The flex house facts list their
+  stiffeners by material. **Upgrading:** a flex board that passed before
+  fails until it declares the three keys.
 - **`kforge source basic-alt` lists Extended passives a Basic part could
   replace.** JLCPCB charges a loading fee for each unique Extended part, and
   a board went to quote with a 27 ohm and a 1.8 kohm resistor as Extended
