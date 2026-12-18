@@ -25,6 +25,7 @@ as a keep-out for tracks too.
 
 from __future__ import annotations
 
+import itertools
 import math
 
 from kforge.facts import fact_conflicts
@@ -44,22 +45,23 @@ def _on_side(layers: tuple[str, ...], side: str | None) -> bool:
     return any(x in (copper, "*.Cu", "F&B.Cu") for x in layers)
 
 
-def _outline(part) -> list[tuple[float, float]]:
-    """The part's courtyard in board coordinates, or its pads' corners when
-    it draws none."""
-    pts = [absolute_point(part, x, y) for line in part.courtyard for x, y in line]
-    if pts:
-        return pts
+def _outline(part) -> list[list[tuple[float, float]]]:
+    """The part's courtyard as polylines in board coordinates, or its pads'
+    rectangles, closed, when it draws none."""
+    lines = [[absolute_point(part, x, y) for x, y in line] for line in part.courtyard]
+    if any(lines):
+        return [line for line in lines if line]
     out = []
     for land in part.lands:
         cx, cy = absolute_pad_center(part, land)
         hx, hy = land.size_x_mm / 2, land.size_y_mm / 2
-        out += [
+        corners = [
             (cx - hx, cy - hy),
             (cx + hx, cy - hy),
             (cx + hx, cy + hy),
             (cx - hx, cy + hy),
         ]
+        out.append(corners + corners[:1])
     return out
 
 
@@ -74,14 +76,20 @@ def _segment_distance(p, a, b) -> float:
     return math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy))
 
 
-def _touches(outline: list[tuple[float, float]], ring) -> bool:
+def _touches(outline: list[list[tuple[float, float]]], ring) -> bool:
     """Whether a rule area's outline comes within _TOUCH_MM of a part's
-    outline points, or holds one of them."""
-    if any(_point_in_ring(x, y, ring) for x, y in outline):
+    outline, edge to edge, or holds one of its points. Both ways round: an
+    area narrower than the courtyard, flush in front of it, has no courtyard
+    corner near it, only an edge (dyad.ink's FH34SRJ cable paths)."""
+    points = [p for line in outline for p in line]
+    if any(_point_in_ring(x, y, ring) for x, y in points):
         return True
-    edges = list(zip(ring, ring[1:] + ring[:1]))
+    area_edges = list(zip(ring, ring[1:] + ring[:1]))
+    part_edges = [e for line in outline for e in itertools.pairwise(line)]
     return any(
-        _segment_distance(p, a, b) <= _TOUCH_MM for p in outline for a, b in edges
+        _segment_distance(p, a, b) <= _TOUCH_MM for p in points for a, b in area_edges
+    ) or any(
+        _segment_distance(p, a, b) <= _TOUCH_MM for p in ring for a, b in part_edges
     )
 
 

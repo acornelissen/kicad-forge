@@ -12,6 +12,13 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **PCB-MATING sees a keep-out flush in front of a narrower opening.** It
+  measured only from the courtyard's corners to the rule area's edges, so
+  an area narrower than the courtyard, starting 0.02 mm in front of it,
+  was more than 0.5 mm from every corner and did not count. It now
+  measures edge to edge, both ways round. dyad.ink's FFC connectors
+  failed on 0.4.0 with their cable paths drawn.
+
 ## 0.4.0 (2026-12-18)
 
 - **PCB-ESCAPE reads the board's `.kicad_dru` clearance rules.** A rule
