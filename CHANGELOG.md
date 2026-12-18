@@ -12,6 +12,11 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **SCH-DATASHEET reads `C_IN1` as a capacitor.** It took a reference's
+  class to run up to its number, underscores included, so on a board that
+  names parts `C_IN1` and `R_USBDM1` no capacitor or resistor counted and
+  every decoupling, pull and series rule failed. The class now stops at
+  the underscore, as it does at the number.
 - **Part facts can say a pin must never float: `held = { to = "PIN" }`.**
   TPS7A02's EN pulldown disconnects once EN has been high, so a switch from
   VIN to EN with no pulldown left a built board's rail on after the switch
