@@ -1052,3 +1052,89 @@ def test_a_nominal_rule_and_a_derated_rule_share_capacitors_so_both_are_met(tmp_
     nets, values = _circuit(c_out="1uF", extra=[("C9", "4.7uF", "V3V3", "GND")])
     r = _run(tmp_path, nets, values, two)
     assert r.status == "pass", [f.detail for f in r.findings]
+
+
+# --- held: a pin whose own pull lets go must never be left floating
+
+HELD = REGULATOR.replace(
+    'pins = ["EN"]\nconnected = true\nwhy = "EN has no internal pull, p12"',
+    'pins = ["EN"]\nheld = { to = "GND" }\nwhy = "the EN pulldown lets go once EN has been high, p19"',
+)
+
+
+def _held(tmp_path, en_net, extra_nets=(), values=()):
+    """U1 with its EN on `en_net`, a list of (ref, pin, type) nodes; the
+    other pins wired as the datasheet asks. Types as a symbol gives them."""
+
+    def net(name, *typed):
+        nodes = tuple(sorted((r, p) for r, p, _ in typed))
+        types = tuple(sorted((r, p, t) for r, p, t in typed if t))
+        names = {("U1", PINS[n]): n for n in PINS if ("U1", PINS[n]) in nodes}
+        functions = tuple(sorted((r, p, n) for (r, p), n in names.items()))
+        return Net(name=name, nodes=nodes, functions=functions, types=types)
+
+    typed = {
+        "VIN": [("U1", "1", "power_in"), ("C1", "1", "passive"), ("J1", "1", "passive")],
+        "GND": [("U1", "2", "power_in"), ("U1", "5", "input"), ("C1", "2", "passive"),
+                ("C2", "2", "passive"), ("J1", "2", "passive")],
+        "V3V3": [("U1", "4", "power_out"), ("C2", "1", "passive")],
+        "EN": [("U1", "3", "input"), *en_net],
+    }  # fmt: skip
+    for name, more in extra_nets:
+        typed.setdefault(name, []).extend(more)
+    nets = [net(name, *nodes) for name, nodes in typed.items()]
+    parts = {"U1": ("REG33", "C100001"), "C1": ("1uF", "C1525"),
+             "C2": ("1uF", "C1525"), **dict(values)}  # fmt: skip
+    return _run(tmp_path, nets, parts, facts={"C100001": HELD})
+
+
+def test_an_enable_only_a_switch_reaches_is_not_held(tmp_path):
+    """TPS7A02 on a built board: a switch from VIN to EN, no pulldown, and
+    the rail stayed up for seconds after the switch opened."""
+    r = _held(tmp_path, [("SW1", "1", "passive")],
+              [("VIN", [("SW1", "2", "passive")])])  # fmt: skip
+    assert [f.key for f in r.findings] == ["U1:3:held"]
+    assert "SW1.1" in r.findings[0].detail and "p19" in r.findings[0].detail
+
+
+def test_a_pulldown_holds_it(tmp_path):
+    r = _held(tmp_path, [("SW1", "1", "passive"), ("R1", "1", "passive")],
+              [("GND", [("R1", "2", "passive")])], {"R1": ("1M", "C26083")})  # fmt: skip
+    assert r.status == "pass", [f.detail for f in r.findings]
+
+
+def test_a_driving_pin_holds_it(tmp_path):
+    r = _held(tmp_path, [("U2", "7", "bidirectional")])
+    assert r.status == "pass", [f.detail for f in r.findings]
+
+
+def test_a_resistor_to_a_driven_net_holds_it(tmp_path):
+    r = _held(tmp_path, [("R1", "1", "passive")],
+              [("GPIO", [("R1", "2", "passive"), ("U2", "7", "output")])],
+              {"R1": ("1k", "C11702")})  # fmt: skip
+    assert r.status == "pass", [f.detail for f in r.findings]
+
+
+def test_a_resistor_to_a_switch_does_not_hold_it(tmp_path):
+    r = _held(tmp_path, [("R1", "1", "passive")],
+              [("SWN", [("R1", "2", "passive"), ("SW1", "1", "passive")])],
+              {"R1": ("1k", "C11702")})  # fmt: skip
+    assert [f.key for f in r.findings] == ["U1:3:held"]
+
+
+def test_an_enable_tied_to_a_supply_is_held(tmp_path):
+    """Always on: EN tied to IN, as section 7.3.4 suggests."""
+    r = _held(tmp_path, [("U3", "1", "power_in")])
+    assert r.status == "pass", [f.detail for f in r.findings]
+
+
+def test_an_enable_wired_to_nothing_is_not_held(tmp_path):
+    r = _held(tmp_path, [])
+    assert [f.key for f in r.findings] == ["U1:3:held"]
+    assert "connected to nothing" in r.findings[0].detail
+
+
+def test_a_held_rule_names_only_its_pin(tmp_path):
+    bad = HELD.replace('held = { to = "GND" }', 'held = { to = "GND", max_ohm = 1 }')
+    with pytest.raises(ForgeError, match="held"):
+        read_part_fact(_fact_file(tmp_path, bad))

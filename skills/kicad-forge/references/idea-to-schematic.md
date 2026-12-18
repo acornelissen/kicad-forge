@@ -97,13 +97,13 @@ its reason.
 
   [[require]]
   pins = ["EN"]
-  connected = true
-  why = "a floating EN disables the device: Table 5-1 p3"
+  held = { to = "GND" }
+  why = "the EN pulldown lets go once EN has been high: Table 5-1 p3, 7.3.4 p19"
   ```
 
   A rule names pins of the part, by number or by the name its symbol
   gives them (a name several pins share covers each of them), and one of
-  eight checks:
+  nine checks:
 
   - `cap = { min_uf = N, to = "PIN" }`: a capacitor of at least N uF from
     each pin to the net of the part's own PIN. Every such request needs a
@@ -129,6 +129,12 @@ its reason.
     it goes through one resistor of that value, with nothing else on the
     pin (USB data lines that need series termination). A pin left
     unconnected passes; add `connected = true` if it may not float.
+  - `held = { to = "GND" }`: each pin is never left floating, for a pin
+    whose own pull lets go (a "smart enable" pulldown that disconnects once
+    EN has been high). It passes when another part drives the net (a pin
+    typed output, bidirectional, tri-state or power), or when a resistor
+    runs from it to the net of PIN, to a supply or to a driven net. A
+    switch or connector alone does not hold it.
   - `connected = true`: each pin is wired to something.
   - `unconnected = true`: each pin is wired to nothing, for a pin the
     datasheet says not to connect. A pin the symbol leaves out passes.

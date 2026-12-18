@@ -20,8 +20,8 @@ why = "GND must be connected to ground on the board: Table 5-1 p3"
 
 [[require]]
 pins = ["3"]
-connected = true
-why = "a floating EN disables the device through its internal pulldown: Table 5-1 p3"
+held = { to = "2" }
+why = "the internal EN pulldown is disconnected once EN has been driven high and the device has started, so a floating EN no longer turns it off: Table 5-1 p3, section 7.3.4 p19"
 
 [[require]]
 pins = ["5"]
