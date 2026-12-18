@@ -1,0 +1,272 @@
+"""The clearance rules of a board's .kicad_dru, as far as kforge reads them.
+
+KiCad's custom rules are a small language: each rule has a condition over
+two items, A and B, and constraints. kforge reads the rules with a
+`clearance` constraint, and of the condition language only what the boards
+it was proven on use:
+
+  * A.NetName, A.NetClass, A.Type and A.Reference (and B's), compared with
+    == or != to a quoted string. Reference is read as the reference of the
+    footprint the item belongs to, so it never matches a track or via. As in KiCad, the comparison ignores case and the string
+    may hold * and ? wildcards.
+  * A.memberOfFootprint('U3'), a reference with * and ? wildcards.
+  * && || ! and parentheses.
+  * A (layer ...) clause of outer, inner or one copper layer's name.
+
+Anything else is refused, naming the rule: a check that read some of the
+rules and not others could pass a pad a rule it skipped walls in.
+
+KiCad tries each rule both ways round, A as the first item and as the
+second, and the last rule in the file that matches wins; that rule's
+clearance then stands in place of the net classes'.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from kforge import ForgeError
+from kforge.sexpr import Node, parse
+
+_PROPS = {
+    "netname": "net",
+    "netclass": "netclass",
+    "type": "type",
+    "reference": "footprint",
+}
+
+
+@dataclass(frozen=True)
+class Item:
+    """One side of a clearance: a track, via, pad or zone, its net, that
+    net's class, and the reference of the footprint it belongs to."""
+
+    type: str
+    net: str | None = None
+    netclass: str | None = None
+    footprint: str | None = None
+
+
+@dataclass(frozen=True)
+class ClearanceRule:
+    name: str
+    clearance_mm: float
+    test: object  # the parsed condition, or None for a rule with none
+    layers: str | None = None  # "outer", "inner" or a layer name
+
+    def applies_on(self, layer: str) -> bool:
+        if self.layers is None:
+            return True
+        if self.layers == "outer":
+            return layer in ("F.Cu", "B.Cu")
+        if self.layers == "inner":
+            return layer.startswith("In")
+        return self.layers.lower() == layer.lower()
+
+    def matches(self, a: Item, b: Item) -> bool:
+        if self.test is None:
+            return True
+        return _eval(self.test, a, b) or _eval(self.test, b, a)
+
+
+class Rules:
+    """A board's clearance rules, in file order."""
+
+    def __init__(self, rules: list[ClearanceRule]):
+        self.rules = rules
+
+    def clearance(self, a: Item, b: Item, layer: str) -> float | None:
+        """The clearance the last matching rule sets between a and b on
+        layer, or None when no rule matches and the net classes decide."""
+        for rule in reversed(self.rules):
+            if rule.applies_on(layer) and rule.matches(a, b):
+                return rule.clearance_mm
+        return None
+
+    def __bool__(self) -> bool:
+        return bool(self.rules)
+
+
+def load_rules(path: Path) -> Rules:
+    """The clearance rules of the .kicad_dru at `path`; none if there is no
+    such file. Raises ForgeError naming a rule kforge cannot read."""
+    if not path.is_file():
+        return Rules([])
+    return read_rules(path.read_text())
+
+
+def read_rules(text: str) -> Rules:
+    # A .kicad_dru is a run of top-level forms, not one: wrap it.
+    try:
+        root = parse(f"(dru {text})")
+    except ForgeError as e:
+        raise ForgeError(f"the .kicad_dru could not be read: {e}") from None
+    out = []
+    for rule in root.all("rule"):
+        name = rule.atom() if rule.atoms() else "(unnamed)"
+        clearance = [
+            c for c in rule.all("constraint") if c.atoms() and c.atom() == "clearance"
+        ]
+        if not clearance:
+            continue
+        mm = _min_mm(clearance[-1], name)
+        cond = rule.first("condition")
+        test = None
+        if cond is not None and cond.atoms():
+            try:
+                test = _Parser(cond.atom()).parse()
+            except _Unsupported as e:
+                raise ForgeError(
+                    f".kicad_dru rule {name!r}: kforge cannot read {e} in its "
+                    f"condition {cond.atom()!r}, so it cannot say what the rule "
+                    "keeps clear"
+                ) from None
+        out.append(ClearanceRule(name, mm, test, _layer(rule, name)))
+    return Rules(out)
+
+
+def _min_mm(constraint: Node, name: str) -> float:
+    m = constraint.first("min")
+    if m is None or not m.atoms():
+        raise ForgeError(f".kicad_dru rule {name!r}: its clearance has no (min ...)")
+    value = m.atom().strip()
+    match = re.fullmatch(r"([0-9.]+)\s*(mm|mil|in)?", value)
+    if not match:
+        raise ForgeError(f".kicad_dru rule {name!r}: kforge cannot read {value!r}")
+    n = float(match.group(1))
+    return {"mil": n * 0.0254, "in": n * 25.4}.get(match.group(2) or "mm", n)
+
+
+def _layer(rule: Node, name: str) -> str | None:
+    layer = rule.first("layer")
+    if layer is None:
+        return None
+    if len(layer.atoms()) != 1:
+        raise ForgeError(f".kicad_dru rule {name!r}: kforge reads one layer clause")
+    value = layer.atom()
+    if value in ("outer", "inner") or value.endswith(".Cu"):
+        return value
+    raise ForgeError(f".kicad_dru rule {name!r}: kforge cannot read layer {value!r}")
+
+
+class _Unsupported(Exception):
+    pass
+
+
+_TOKEN = re.compile(
+    r"\s*(?:(?P<str>'[^']*'|\"[^\"]*\")|(?P<op>&&|\|\||==|!=|!|\(|\)|\.|,)"
+    r"|(?P<word>[A-Za-z_][A-Za-z0-9_]*))"
+)
+
+
+class _Parser:
+    """A recursive-descent parser for the part of the condition language
+    kforge reads. The tree: ("or", l, r), ("and", l, r), ("not", x),
+    ("cmp", side, prop, op, pattern), ("member", side, pattern)."""
+
+    def __init__(self, text: str):
+        self.tokens = []
+        pos = 0
+        text = text.strip()
+        while pos < len(text):
+            m = _TOKEN.match(text, pos)
+            if not m or m.end() == pos:
+                raise _Unsupported(repr(text[pos:].strip()[:20]))
+            kind = m.lastgroup
+            self.tokens.append((kind, m.group(kind)))
+            pos = m.end()
+            while pos < len(text) and text[pos].isspace():
+                pos += 1
+        self.i = 0
+
+    def _peek(self):
+        return self.tokens[self.i] if self.i < len(self.tokens) else (None, None)
+
+    def _take(self, value=None):
+        tok = self._peek()
+        if tok[0] is None or (value is not None and tok[1] != value):
+            raise _Unsupported(f"{value or 'more'} where it has {tok[1]!r}")
+        self.i += 1
+        return tok
+
+    def parse(self):
+        tree = self._or()
+        if self.i != len(self.tokens):
+            raise _Unsupported(repr(self._peek()[1]))
+        return tree
+
+    def _or(self):
+        left = self._and()
+        while self._peek()[1] == "||":
+            self._take()
+            left = ("or", left, self._and())
+        return left
+
+    def _and(self):
+        left = self._not()
+        while self._peek()[1] == "&&":
+            self._take()
+            left = ("and", left, self._not())
+        return left
+
+    def _not(self):
+        if self._peek()[1] == "!":
+            self._take()
+            return ("not", self._not())
+        if self._peek()[1] == "(":
+            self._take()
+            inner = self._or()
+            self._take(")")
+            return inner
+        return self._term()
+
+    def _term(self):
+        kind, side = self._take()
+        if kind != "word" or side not in ("A", "B"):
+            raise _Unsupported(repr(side))
+        self._take(".")
+        kind, prop = self._take()
+        if kind != "word":
+            raise _Unsupported(repr(prop))
+        if prop.lower() == "memberoffootprint":
+            self._take("(")
+            kind, arg = self._take()
+            if kind != "str":
+                raise _Unsupported(f"memberOfFootprint({arg})")
+            pattern = arg[1:-1]
+            if ":" in pattern or "$" in pattern:
+                raise _Unsupported(f"memberOfFootprint({arg})")
+            self._take(")")
+            return ("member", side, pattern)
+        if prop.lower() not in _PROPS:
+            raise _Unsupported(f"{side}.{prop}")
+        kind, op = self._take()
+        if op not in ("==", "!="):
+            raise _Unsupported(f"{side}.{prop} {op}")
+        kind, value = self._take()
+        if kind != "str":
+            raise _Unsupported(f"{side}.{prop} {op} {value}")
+        return ("cmp", side, _PROPS[prop.lower()], op, value[1:-1])
+
+
+def _like(value: str | None, pattern: str) -> bool:
+    return value is not None and fnmatch.fnmatchcase(value.lower(), pattern.lower())
+
+
+def _eval(tree, a: Item, b: Item) -> bool:
+    op = tree[0]
+    if op == "or":
+        return _eval(tree[1], a, b) or _eval(tree[2], a, b)
+    if op == "and":
+        return _eval(tree[1], a, b) and _eval(tree[2], a, b)
+    if op == "not":
+        return not _eval(tree[1], a, b)
+    item = a if tree[1] == "A" else b
+    if op == "member":
+        return _like(item.footprint, tree[2])
+    _, _, prop, cmp, pattern = tree
+    same = _like(getattr(item, prop), pattern)
+    return same if cmp == "==" else not same

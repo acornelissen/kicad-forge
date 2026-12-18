@@ -12,6 +12,15 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **PCB-ESCAPE reads the board's `.kicad_dru` clearance rules.** A rule
+  that widens the clearance round a net could wall in a pad the gate
+  passed at the net class's clearance; a rule that narrows it could free
+  one the gate failed. A matching rule now stands in for the class, the
+  last one in the file winning, as in KiCad. kforge reads NetName,
+  NetClass, Type, Reference and memberOfFootprint conditions, which covers
+  every rule on the boards it was proven on, and refuses a board with a
+  clearance rule it cannot read.
+
 - **FAB-STACKUP holds the board to the house's layup.** Name the build in
   kforge.toml (`[board.stackup] layup = "JLC04161H-7628"`) and each
   dielectric gap must be what the house lays: core or prepreg, its

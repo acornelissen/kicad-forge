@@ -122,3 +122,57 @@ def test_a_rule_area_that_forbids_vias_takes_the_via_sites(tmp_path):
 def test_a_rule_area_that_keeps_only_footprints_out_blocks_nothing(tmp_path):
     parts = _rule_area(10.4, 9.2, 10.8, 10.8, {"footprints"})
     assert _run(tmp_path, _ring(0.6, open_side=True), parts).status == "pass"
+
+
+# --- the board's .kicad_dru clearance rules
+
+
+def _dru(tmp_path, text):
+    (tmp_path / "b.kicad_dru").write_text("(version 1)\n" + text)
+
+
+def test_a_dru_rule_that_widens_the_clearance_walls_the_pad_in(tmp_path):
+    """Inside a ring 0.9 mm out a 0.6 mm via fits at the class's 0.2 mm,
+    and not at a rule's 0.6 mm from GND."""
+    _dru(
+        tmp_path,
+        '(rule "keep GND back" (constraint clearance (min 0.6mm))\n'
+        "  (condition \"A.NetName == 'GND'\"))\n",
+    )
+    r = _run(tmp_path, _ring(0.9))
+    assert r.status == "fail" and [f.key for f in r.findings] == ["U1:1"]
+    assert "1 .kicad_dru clearance rule(s) applied" in r.evidence
+
+
+def test_a_dru_rule_that_narrows_the_clearance_frees_the_pad(tmp_path):
+    """The ring 0.6 mm out seals the pad at 0.2 mm; at 0.1 a via fits."""
+    _dru(
+        tmp_path,
+        '(rule "tight" (constraint clearance (min 0.1mm))\n'
+        "  (condition \"A.NetName == 'SIG' && B.NetName == 'G*'\"))\n",
+    )
+    assert _run(tmp_path, _ring(0.6)).status == "pass"
+
+
+def test_a_dru_rule_for_other_items_changes_nothing(tmp_path):
+    """Pad to pad inside U3, and SIG to zones: neither is the escaping
+    track or via against a GND track."""
+    _dru(
+        tmp_path,
+        '(rule "U3 land" (constraint clearance (min 0.05mm))\n'
+        "  (condition \"A.Type == 'Pad' && B.Type == 'Pad' && A.memberOfFootprint('U3')\"))\n"
+        '(rule "SIG off zones" (constraint clearance (min 0.05mm))\n'
+        "  (condition \"A.NetName == 'SIG' && B.Type == 'Zone'\"))\n",
+    )
+    assert _run(tmp_path, _ring(0.6)).status == "fail"
+
+
+def test_a_dru_rule_it_cannot_read_stops_the_gate(tmp_path):
+    _dru(
+        tmp_path,
+        '(rule "odd" (constraint clearance (min 0.3mm))\n'
+        "  (condition \"A.insideArea('X')\"))\n",
+    )
+    r = _run(tmp_path, _ring(0.6, open_side=True))
+    assert r.status == "fail" and r.findings[0].key == "unchecked"
+    assert "'odd'" in r.findings[0].detail

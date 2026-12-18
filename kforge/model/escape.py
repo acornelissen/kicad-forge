@@ -12,8 +12,10 @@ The region is traced on a grid of _PX mm, in a window _WINDOW_MM round the
 pad: a region that reaches the window's edge is open. Pads are drawn as
 their full rectangle (a rounded corner as square), a curved track as 16
 straight pieces. A rule area that forbids tracks is an obstacle on its
-layers, and one that forbids vias takes its spots out of the via sites. A
-.kicad_dru's custom rules are not read.
+layers, and one that forbids vias takes its spots out of the via sites.
+The clearance rules of the board's .kicad_dru (kforge.model.dru) stand in
+for the net classes' clearance wherever one matches the escaping track or
+via and the copper it passes.
 """
 
 from __future__ import annotations
@@ -21,13 +23,14 @@ from __future__ import annotations
 import itertools
 import math
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from PIL import Image, ImageDraw
 
 from kforge.model import Design, Land, Part
 from kforge.model.ampacity import _rect, _track_points
 from kforge.model.courtyard import _flatten_arc
+from kforge.model.dru import Item, Rules
 from kforge.model.vias import absolute_pad_center, absolute_point
 from kforge.model.zones import _point_in_ring
 
@@ -43,6 +46,7 @@ class NetClass:
     track_mm: float
     clearance_mm: float
     via_mm: float
+    name: str = "Default"
 
 
 @dataclass(frozen=True)
@@ -64,6 +68,10 @@ class _Shape:
     kind: str
     geom: tuple
     box: tuple[float, float, float, float]
+    # What it is, as a .kicad_dru condition names it, and the reference of
+    # the footprint it belongs to.
+    item: str = ""
+    owner: str | None = None
 
 
 def _box(points, r: float) -> tuple[float, float, float, float]:
@@ -124,6 +132,7 @@ def _shapes(design: Design) -> list[_Shape]:
                     "capsule",
                     (x0, y0, x1, y1, r),
                     _box([(x0, y0), (x1, y1)], r),
+                    "Track",
                 )
             )
     for v in design.vias:
@@ -139,14 +148,24 @@ def _shapes(design: Design) -> list[_Shape]:
         r = (v.size_mm or v.drill_mm) / 2
         out.append(
             _Shape(
-                v.net, span, "disc", (v.x_mm, v.y_mm, r), _box([(v.x_mm, v.y_mm)], r)
+                v.net,
+                span,
+                "disc",
+                (v.x_mm, v.y_mm, r),
+                _box([(v.x_mm, v.y_mm)], r),
+                "Via",
             )
         )
     for z in design.zones:
         if z.net:
             out.append(
                 _Shape(
-                    z.net, frozenset({z.layer}), "poly", z.points, _box(z.points, 0.0)
+                    z.net,
+                    frozenset({z.layer}),
+                    "poly",
+                    z.points,
+                    _box(z.points, 0.0),
+                    "Zone",
                 )
             )
     for part in design.parts.values():
@@ -155,7 +174,8 @@ def _shapes(design: Design) -> list[_Shape]:
             if land.pad_type == "np_thru_hole":
                 layers = frozenset(copper)
             if layers:
-                out.append(_land_shape(part, land, layers))
+                shape = _land_shape(part, land, layers)
+                out.append(replace(shape, item="Pad", owner=part.ref))
     for area in design.rule_areas:
         layers = _copper_of(area.layers, copper)
         for what, marker in (("tracks", _NO_TRACKS), ("vias", _NO_VIAS)):
@@ -281,12 +301,16 @@ def _overlaps(box, window) -> bool:
 
 
 def walled_pads(
-    design: Design, classes: dict[str, NetClass], edge_clearance_mm: float
+    design: Design,
+    classes: dict[str, NetClass],
+    edge_clearance_mm: float,
+    rules: Rules | None = None,
 ) -> tuple[int, list[Walled]]:
     """How many SMD pads on nets of two or more pads were checked, and those
     whose free copper reaches no via site and none of their net's copper.
     `classes` gives each net's track, clearance and via; a net it does not
-    name is not checked."""
+    name is not checked. `rules` are the board's .kicad_dru clearance
+    rules."""
     shapes = _Index(_shapes(design))
     copper = design.stackup.copper_layers or ("F.Cu", "B.Cu")
     pads_on: dict[str, int] = {}
@@ -322,6 +346,7 @@ def walled_pads(
                 edge_clearance_mm,
                 shapes,
                 copper,
+                _Gap(classes, rules or Rules([])),
             )
             if found is not None:
                 out.append(Walled(part.ref, land.number, net, layer, found))
@@ -352,7 +377,33 @@ def _touched(me: _Shape, net: str, layer: str, near: list[_Shape]) -> bool:
     return False
 
 
-def _walled(part, land, layer, nc: NetClass, clearance, edge_mm, shapes, copper):
+class _Gap:
+    """The clearance between the escaping track or via of a net and one
+    obstacle: a .kicad_dru rule's where one matches, else the larger of the
+    two nets' classes."""
+
+    def __init__(self, classes: dict[str, NetClass], rules: Rules):
+        self.classes, self.rules = classes, rules
+
+    def _netclass(self, net: str | None) -> str | None:
+        c = self.classes.get(net) if net else None
+        return c.name if c else ("Default" if net else None)
+
+    def __call__(self, kind: str, net: str, s: _Shape, layer: str) -> float:
+        mine = self.classes[net].clearance_mm
+        theirs = self.classes.get(s.net)
+        fallback = max(mine, theirs.clearance_mm if theirs else 0.0)
+        if not self.rules:
+            return fallback
+        a = Item(kind, net, self._netclass(net))
+        b = Item(s.item, s.net, self._netclass(s.net), s.owner)
+        rule = self.rules.clearance(a, b, layer)
+        return fallback if rule is None else rule
+
+
+def _walled(
+    part, land, layer, nc: NetClass, clearance, edge_mm, shapes, copper, gap_of=None
+):
     """The area of the pad's free copper when it is walled in, else None."""
     me = _land_shape(part, land, frozenset({layer}))
     if _touched(me, land.net, layer, shapes.near(me.box)):
@@ -382,15 +433,21 @@ def _walled(part, land, layer, nc: NetClass, clearance, edge_mm, shapes, copper)
             if layer in s.layers and s.geom != me.geom:
                 own.shape(s, 0.0)
             continue
-        gap = (
-            edge_mm
-            if s.net == _EDGE
-            else max(nc.clearance_mm, clearance.get(s.net, 0.0))
-        )
+        if s.net == _EDGE:
+            track_gap = via_gap = edge_mm
+        elif gap_of is None:
+            track_gap = via_gap = max(nc.clearance_mm, clearance.get(s.net, 0.0))
+        else:
+            track_gap = gap_of("Track", land.net, s, layer)
+            # A via spans every layer: the largest gap any of them asks.
+            via_gap = max(
+                (gap_of("Via", land.net, s, other) for other in sorted(s.layers)),
+                default=0.0,
+            )
         if layer in s.layers:
-            route.shape(s, gap + nc.track_mm / 2)
+            route.shape(s, track_gap + nc.track_mm / 2)
         if s.layers & set(copper):
-            via.shape(s, gap + nc.via_mm / 2)
+            via.shape(s, via_gap + nc.via_mm / 2)
     blocked, no_via, mine, start = route.bits(), via.bits(), own.bits(), seed.bits()
     seen = bytearray(size * size)
     queue: deque[int] = deque()
