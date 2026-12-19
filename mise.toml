@@ -23,7 +23,7 @@ description = "The test suite, with a line-coverage table at the end"
 
 [tasks.types]
 run = "uv run ty check kforge"
-description = "Type-check kforge; a report for now, not a gate"
+description = "Type-check kforge with ty; any diagnostic fails"
 
 [tasks.lint]
 run = ["uv run ruff check .", "uv run ruff format --check ."]
@@ -35,7 +35,7 @@ run = ["uv run ruff check --fix .", "uv run ruff format ."]
 description = "Apply ruff's fixes and formatting"
 
 [tasks.check]
-depends = ["lint", "test:fast"]
+depends = ["lint", "types", "test:fast"]
 description = "What to run before a commit: lint, then the fast tests"
 
 [tasks.build]
