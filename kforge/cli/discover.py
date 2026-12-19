@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from kforge import ForgeError
-from kforge.config import CONFIG, COPIES, load_repo_toml
+from kforge.config import CONFIG, COPIES, load_repo_toml, named_pair
 
 # .history/: editor/backup snapshots. fab_*/: fab-export output directories
 # (gerbers etc, not source files). *-bak, .autosave: manual/editor backups.
@@ -34,6 +34,10 @@ def discover(repo: Path) -> tuple[Path | None, Path | None]:
     return _glob_one(repo, "*.kicad_sch"), _glob_one(repo, "*.kicad_pcb")
 
 
+def _same(a: Path, b: Path) -> bool:
+    return Path(a).resolve() == Path(b).resolve()
+
+
 def _schematic_beside(pcb: Path) -> Path | None:
     own = pcb.with_suffix(".kicad_sch")
     if own.exists():
@@ -52,11 +56,20 @@ def resolve(
     """The (sch, pcb) pair a command should use.
 
     Anything given is used as given; only what is missing is looked for. When
-    one of the pair is given, the other is the file of the same stem beside
+    one of the pair is given and kforge.toml's [board] names it with its
+    partner, the other is that partner, wherever it is and whether it exists
+    yet. Otherwise the other is the file of the same stem beside
     it, never a repo-wide search: a repo with one KiCad
     project per directory has one board per schematic, and a search would
     either refuse the repo as ambiguous or pick a different board.
     """
+    pair = named_pair(repo)
+    if pair is not None and (sch is None) != (pcb is None):
+        named_sch, named_pcb = repo / pair[0], repo / pair[1]
+        if sch is not None and _same(sch, named_sch):
+            return Path(sch), named_pcb
+        if pcb is not None and _same(pcb, named_pcb):
+            return named_sch, Path(pcb)
     if sch is not None and pcb is None:
         sibling = Path(sch).with_suffix(".kicad_pcb")
         return Path(sch), sibling if sibling.exists() else None

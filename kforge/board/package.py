@@ -149,3 +149,24 @@ def packages(repo: Path, pcb: Path) -> list[Package]:
         else:
             found.append(Package(folder=folder, state="current", kforge=wrote))
     return found
+
+
+def other_board(out: Path, pcb: Path) -> str | None:
+    """Why `out` must not take this board's package, or None when it may.
+
+    A folder holding the package of another board, as its manifest says, is
+    that board's: writing this one there replaces its files. A manifest that
+    cannot be read does not say whose the package is, so it may be another
+    board's too. A folder with no manifest names no board, and is written
+    as it always was."""
+    out, pcb = Path(out), Path(pcb).resolve()
+    if not (out / MANIFEST).exists():
+        return None
+    try:
+        manifest = _read(out)
+    except ForgeError as e:
+        return f"{e}, so nothing says whose package it holds"
+    theirs = (out / manifest["board"]).resolve()
+    if theirs == pcb:
+        return None
+    return f"{out} holds the package of another board, {theirs}"

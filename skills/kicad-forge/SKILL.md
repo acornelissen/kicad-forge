@@ -31,8 +31,8 @@ whether it is right: the gate it names decides that.
 The ladder is brief, golden, circuit, schematic, board, placement,
 routing, fab. The first stage not done is the next one and nothing after
 it is shown. A Brief in `decisions.md` that is still the starter's, or a
-golden netlist `kforge.toml` names that is not there, holds a board at
-that stage however far its files have got. A board with no
+golden netlist or schematic `kforge.toml` names that is not there, holds
+a board at that stage however far its files have got. A board with no
 `decisions.md` or no golden netlist at all is not sent back: the stage
 reads done and says the file is absent.
 

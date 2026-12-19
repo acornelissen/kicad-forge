@@ -502,3 +502,126 @@ def test_a_copy_of_the_repo_inside_it_is_not_another_board(tmp_path, folder):
     ]
     assert find_symbol_libraries(tmp_path) == [tmp_path / "lib.kicad_sym"]
     assert [s.name for s in survey(tmp_path)] == ["b"]
+
+
+# --- boards that share a folder, and pairs the config names
+
+
+def _shared_folder(repo):
+    """Two routed boards in one folder, each with its own schematic."""
+    (repo / "hw").mkdir()
+    for name in ("a", "b"):
+        (repo / "hw" / f"{name}.kicad_sch").write_text(_sch(["R1", "R2"]))
+        (repo / "hw" / f"{name}.kicad_pcb").write_text(_pcb(*ROUTED))
+    return repo
+
+
+def test_two_boards_in_one_folder_get_their_own_fab_folders(tmp_path):
+    """Both boards were told `--out hw/fab`, so the second package written
+    went over the first, and the first board's order went out with the
+    second board's files."""
+    states = {s.name: s.next for s in survey(_shared_folder(tmp_path))}
+    assert states["a"].run[0] == "kforge board fab --pcb hw/a.kicad_pcb --out hw/fab/a"
+    assert states["b"].run[0] == "kforge board fab --pcb hw/b.kicad_pcb --out hw/fab/b"
+
+
+def test_a_package_with_no_record_in_a_shared_folder_is_not_written_by_both(
+    tmp_path,
+):
+    """A package with no manifest names no board, so it is taken as each
+    board's in its folder. Writing it again where it is would send both
+    boards to the one folder."""
+    repo = _shared_folder(tmp_path)
+    (repo / "hw" / "fab").mkdir()
+    (repo / "hw" / "fab" / "gerbers.zip").write_text("gerbers")
+    states = {s.name: s.next for s in survey(repo)}
+    assert "it has no kforge.package.json" in states["a"].evidence
+    assert states["a"].run[0] == "kforge board fab --pcb hw/a.kicad_pcb --out hw/fab/a"
+    assert states["b"].run[0] == "kforge board fab --pcb hw/b.kicad_pcb --out hw/fab/b"
+
+
+def test_a_lone_board_in_its_folder_keeps_fab(tmp_path):
+    """One board per folder is the usual repo: its package stays in fab."""
+    for name in ("a", "b"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / f"{name}.kicad_sch").write_text(_sch(["R1", "R2"]))
+        (tmp_path / name / f"{name}.kicad_pcb").write_text(_pcb(*ROUTED))
+    states = {s.name: s.next for s in survey(tmp_path)}
+    assert states["a"].run[0] == "kforge board fab --pcb a/a.kicad_pcb --out a/fab"
+
+
+def test_a_configured_schematic_that_is_missing_holds_the_board(tmp_path):
+    """kforge.toml names the schematic and it is not there. next read that
+    as a board with no schematic at all, and walked it on to fab."""
+    (tmp_path / "hw").mkdir()
+    (tmp_path / "hw" / "b.kicad_pcb").write_text(_pcb(*ROUTED))
+    (tmp_path / "kforge.toml").write_text(
+        '[board]\nsch = "hw/b.kicad_sch"\npcb = "hw/b.kicad_pcb"\n'
+    )
+    (state,) = survey(tmp_path)
+    status = {s.id: s.status for s in state.stages}
+    assert state.next.id in ("circuit", "schematic")
+    assert "hw/b.kicad_sch is named in kforge.toml and is not there" in (
+        state.next.evidence
+    )
+    assert status["fab"] == "later"
+    # What it says to run draws the schematic under the name the config gives.
+    assert any(r.endswith("--out hw --name b") for r in state.next.run)
+    assert "stands alone" not in " ".join(s.evidence for s in state.stages)
+
+
+def test_a_board_with_no_schematic_named_stands_alone(tmp_path):
+    """No schematic named and none found: a board drawn on its own."""
+    (tmp_path / "b.kicad_pcb").write_text(_pcb(*ROUTED))
+    (state,) = survey(tmp_path)
+    assert state.stages[3].evidence == "no schematic; the board stands alone"
+    assert state.next.id == "fab"
+
+
+def _split_pair(repo):
+    """A board whose schematic and pcb the config names in two folders."""
+    (repo / "schematic").mkdir()
+    (repo / "layout").mkdir()
+    (repo / "schematic" / "main.kicad_sch").write_text(_sch(["R1", "R2"]))
+    (repo / "layout" / "main.kicad_pcb").write_text(
+        _pcb(OUTLINE, _part("R1", 5, 5), _part("R2", 9, 5))
+    )
+    (repo / "kforge.toml").write_text(
+        '[board]\nsch = "schematic/main.kicad_sch"\npcb = "layout/main.kicad_pcb"\n'
+    )
+    return repo
+
+
+def test_the_gate_next_prints_checks_the_pair_the_config_names(
+    tmp_path, capsys, monkeypatch
+):
+    """next printed `kforge gate --pcb layout/main.kicad_pcb`. The gate
+    looked for a schematic beside the board, found none, and checked the
+    board as if it had no schematic."""
+    import shlex
+
+    from kforge import gates
+
+    monkeypatch.setattr(gates, "all_gates", list)
+    repo = _split_pair(tmp_path)
+    step = _next(repo)
+    assert step.id == "routing"
+    argv = shlex.split(step.check)[1:]
+    main([*argv, "--repo", str(repo), "--json"])
+    ran = json.loads(capsys.readouterr().out)
+    assert (ran["sch"], ran["pcb"]) == (
+        "schematic/main.kicad_sch",
+        "layout/main.kicad_pcb",
+    )
+
+
+def test_a_kicad_autosave_beside_a_board_is_not_a_second_board(tmp_path):
+    """KiCad writes _autosave-<board>.kicad_pcb beside a board open in it.
+    That is not another board, so the board keeps fab/ for itself."""
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a" / "a.kicad_sch").write_text(_sch(["R1", "R2"]))
+    (tmp_path / "a" / "a.kicad_pcb").write_text(_pcb(*ROUTED))
+    (tmp_path / "a" / "_autosave-a.kicad_pcb").write_text(_pcb(*ROUTED))
+    states = {s.name: s.next for s in survey(tmp_path)}
+    assert "_autosave-a" not in states
+    assert states["a"].run[0] == "kforge board fab --pcb a/a.kicad_pcb --out a/fab"

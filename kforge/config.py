@@ -77,8 +77,33 @@ def load_repo_toml(repo: Path, filename: str) -> dict:
     return read_toml(f)
 
 
+def named_pair(repo: Path) -> tuple[Path, Path] | None:
+    """The (schematic, board) that kforge.toml's [board] names together, as
+    written there (relative to the repo), or None unless it names both.
+
+    Naming both is how a repo pairs a schematic with a board that does not
+    sit beside it. Whatever finds one of the pair finds the other here,
+    never by file name or folder."""
+    board = load_repo_toml(repo, CONFIG).get("board", {})
+    sch, pcb = board.get("sch"), board.get("pcb")
+    if sch is None or pcb is None:
+        return None
+    if not (isinstance(sch, str) and isinstance(pcb, str) and sch and pcb):
+        raise ForgeError(f"{CONFIG}: [board] sch and pcb must each be a file path")
+    return Path(sch), Path(pcb)
+
+
 # Folders a search for boards never enters: tool state and installed code.
 _NOT_SOURCE = {".git", ".venv", ".history", "node_modules"}
+
+
+def is_kicad_backup(path: Path) -> bool:
+    """Whether a file is one KiCad keeps for itself, not a board: anything
+    in a <project>-backups folder, or the _autosave-<board> file it writes
+    beside a board open in it."""
+    return path.name.startswith("_autosave-") or any(
+        part.endswith("-backups") for part in path.parts
+    )
 
 
 def _board_folders(repo: Path) -> set[Path]:
@@ -89,7 +114,7 @@ def _board_folders(repo: Path) -> set[Path]:
             rel = path.relative_to(repo)
             if _NOT_SOURCE & set(rel.parts) or any(c in rel.as_posix() for c in COPIES):
                 continue
-            if any(part.endswith("-backups") for part in rel.parts):
+            if is_kicad_backup(rel):
                 continue
             folders.add(path.parent)
     return folders

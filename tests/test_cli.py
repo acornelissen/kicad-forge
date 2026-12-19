@@ -855,6 +855,56 @@ def test_a_given_schematic_with_no_pcb_beside_it_has_no_pcb(tmp_path):
     assert resolve(tmp_path, sch, None) == (sch, None)
 
 
+def _split_pair(repo, draw_sch=True):
+    """A board whose schematic and pcb kforge.toml names in two folders."""
+    (repo / "schematic").mkdir()
+    (repo / "layout").mkdir()
+    if draw_sch:
+        (repo / "schematic" / "main.kicad_sch").write_text("(kicad_sch)")
+    (repo / "layout" / "main.kicad_pcb").write_text("(kicad_pcb)")
+    (repo / "kforge.toml").write_text(
+        '[board]\nsch = "schematic/main.kicad_sch"\npcb = "layout/main.kicad_pcb"\n'
+    )
+    return repo / "schematic" / "main.kicad_sch", repo / "layout" / "main.kicad_pcb"
+
+
+def test_a_given_pcb_takes_the_schematic_the_config_pairs_it_with(tmp_path):
+    """The schematic was looked for beside the board alone, so a pair that
+    kforge.toml names in two folders lost its schematic."""
+    from kforge.cli.discover import resolve
+
+    sch, pcb = _split_pair(tmp_path)
+    assert resolve(tmp_path, None, pcb) == (sch, pcb)
+    assert resolve(tmp_path, sch, None) == (sch, pcb)
+
+
+def test_a_pair_given_relative_to_the_repo_is_the_configured_one(tmp_path, monkeypatch):
+    from kforge.cli.discover import resolve
+
+    sch, _ = _split_pair(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    given = Path("layout/main.kicad_pcb")
+    assert resolve(tmp_path, None, given) == (sch, given)
+
+
+def test_a_gate_on_a_pcb_whose_named_schematic_is_missing_refuses(
+    tmp_path, monkeypatch, capsys
+):
+    """kforge.toml names the schematic and it is not there. A gate given the
+    pcb alone ran with no schematic, so the fab stage could pass a board
+    that was never checked against one."""
+    from kforge import gates
+
+    monkeypatch.setattr(gates, "all_gates", list)
+    _split_pair(tmp_path, draw_sch=False)
+    rc = main(
+        ["gate", "--stage", "fab", "--repo", str(tmp_path),
+         "--pcb", "layout/main.kicad_pcb"]
+    )  # fmt: skip
+    assert rc == 2
+    assert "schematic not found" in capsys.readouterr().err
+
+
 def test_accept_records_every_override_given(tmp_path, monkeypatch):
     """argparse kept only the last --accept: 14 given, 1 recorded, and each
     of the other 13 cost a full gate run to record one at a time."""

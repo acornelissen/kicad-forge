@@ -1711,6 +1711,11 @@ def _add_board_subcommand(subparsers) -> None:
     bfab.add_argument("--pcb", required=True)
     bfab.add_argument("--out", required=True, help="directory to write into")
     bfab.add_argument(
+        "--force",
+        action="store_true",
+        help="write even where the folder holds another board's package",
+    )
+    bfab.add_argument(
         "--repo", default=".", help="board repo, for its kforge.toml and kforge.facts/"
     )
     bfab.add_argument(
@@ -2126,7 +2131,17 @@ def _cmd_board_widen(args: argparse.Namespace) -> int:
 
 def _cmd_board_fab(args: argparse.Namespace) -> int:
     from kforge.board.fab import export_fab
+    from kforge.board.package import other_board
 
+    # Two boards sent to one folder: the second package went over the first
+    # without a word, and the first board's order went out with its files.
+    taken = other_board(Path(args.out), Path(args.pcb))
+    if taken and not args.force:
+        shown = "".join(c if c.isprintable() else repr(c)[1:-1] for c in taken)
+        raise ForgeError(
+            f"{shown}. Write this board's package to a folder of its own, or "
+            "pass --force to replace what is there"
+        )
     report = export_fab(Path(args.pcb), Path(args.out), Path(args.repo), args.fab)
     sheets = " and as .xlsx" if report.vendor == "NextPCB" else ""
     assembly = (
