@@ -36,6 +36,11 @@ class Finding:
     at: tuple[tuple[float, float], ...] = ()
 
 
+class Warning_(str):
+    """A note that stands on its own: it says something about the run, not
+    about a finding, so it is printed whether the gate passes or fails."""
+
+
 @dataclass
 class CheckResult:
     gate_id: str

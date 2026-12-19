@@ -26,7 +26,7 @@ import shlex
 
 from kforge import __version__
 from kforge.board.package import packages
-from kforge.gates.base import Context, Finding, finish, na
+from kforge.gates.base import Context, Finding, Warning_, finish, na
 
 
 class FabPackage:
@@ -79,10 +79,12 @@ class FabPackage:
             if p.state == "current":
                 if p.kforge and p.kforge != __version__:
                     notes.append(
-                        f"the package in {folder} was written by kforge "
-                        f"{p.kforge}; this is {__version__}. Write it again "
-                        "before ordering if the release notes between them "
-                        "touch the fab output"
+                        Warning_(
+                            f"the package in {folder} was written by kforge "
+                            f"{p.kforge}; this is {__version__}. Write it again "
+                            "before ordering if the release notes between them "
+                            "touch the fab output"
+                        )
                     )
                 continue
             key = {"stale": "stale", "changed": "changed", "unknown": "no-record"}[
