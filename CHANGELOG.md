@@ -12,6 +12,8 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.5.0 (2026-12-19)
+
 Upgrading from 0.4: run `kforge board fab` again for each package (a
 0.4.2 record fails FAB-PACKAGE as `legacy:`), run `kforge board rules`
 again (the silk text floor moves into the board's `.kicad_dru`), and

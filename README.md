@@ -164,10 +164,10 @@ stage on every pull request in a board repo:
 on: [pull_request]
 jobs:
   fab:
-    uses: acornelissen/kicad-forge/.github/workflows/gate.yml@v0.4.2
+    uses: acornelissen/kicad-forge/.github/workflows/gate.yml@v0.5.0
     with:
       stage: fab
-      kforge-ref: v0.4.2
+      kforge-ref: v0.5.0
 ```
 
 Pin both to the same release tag, so the gates a pull request runs are
