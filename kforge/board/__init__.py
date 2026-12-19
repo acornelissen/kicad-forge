@@ -495,7 +495,9 @@ _REFILLED = {"pour", "ses", "stitch", "fanout", "fixvias", "widen", "unroute", "
 def _run(plan: dict, mode: str = "sync") -> dict:
     pcb = Path(plan["pcb"])
     saved = pcb.stat().st_mtime_ns if pcb.exists() else None
-    report = _run_swig(plan, mode)
+    from kforge.board.backend import select
+
+    report = select().run(plan, mode)
     changed = pcb.exists() and pcb.stat().st_mtime_ns != saved
     if mode in _REFILLED and changed and "(zone" in pcb.read_text():
         refill_zones(pcb)

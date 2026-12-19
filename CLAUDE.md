@@ -53,8 +53,9 @@ it. See `tests/conftest.py` and CONTRIBUTING.md.
 - `kforge/sch/`: reads and writes `.kicad_sch`, and draws a schematic
   from a netlist (`render.py`).
 - `kforge/board/`: everything that changes a board or writes from one.
-  `__init__.py` turns a request into a plan; `_swig39.py` carries it out
-  inside KiCad's own Python and is the only module that imports
+  `__init__.py` turns a request into a plan; `backend.py` picks what
+  carries it out for the installed KiCad; `_swig39.py` carries it out
+  inside KiCad 10's own Python and is the only module that imports
   `pcbnew`. `fab.py`, `rules.py`, `stackup.py`, `place.py` and `dxf.py`
   need no pcbnew.
 - `kforge/facts/`: the facts store. The loaders are the Python files;
