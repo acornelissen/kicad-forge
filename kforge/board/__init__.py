@@ -32,7 +32,7 @@ from kforge import ForgeError
 from kforge.board.dxf import read_dxf
 from kforge.board.project import keep_frame, kept_frame
 from kforge.config import env
-from kforge.kicad import stock_library_dir
+from kforge.kicad import refill_zones, stock_library_dir
 from kforge.sch.netlist import load_netlist_file
 
 BUNDLED_PYTHON = "/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/3.9/bin/python3"
@@ -487,7 +487,22 @@ def _what_pcbnew_said(output: str) -> str:
     return _WX_NOISE.sub("", output).strip()
 
 
+# The steps whose board is saved with its pours to be filled: kicad-cli
+# fills them once pcbnew has saved (kforge.kicad.refill_zones).
+_REFILLED = {"pour", "ses", "stitch", "fanout", "fixvias", "widen", "unroute", "remove"}
+
+
 def _run(plan: dict, mode: str = "sync") -> dict:
+    pcb = Path(plan["pcb"])
+    saved = pcb.stat().st_mtime_ns if pcb.exists() else None
+    report = _run_swig(plan, mode)
+    changed = pcb.exists() and pcb.stat().st_mtime_ns != saved
+    if mode in _REFILLED and changed and "(zone" in pcb.read_text():
+        refill_zones(pcb)
+    return report
+
+
+def _run_swig(plan: dict, mode: str) -> dict:
     # Every step reads the board in the frame recorded for it.
     plan = {**plan, "kept_frame": kept_frame(Path(plan["pcb"]))}
     with tempfile.TemporaryDirectory() as td:

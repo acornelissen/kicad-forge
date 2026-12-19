@@ -27,3 +27,14 @@ def test_pcbnew_confined_to_forge_board():
 
 def test_board_quarantine_exists():
     assert (FORGE / "board" / "__init__.py").exists()
+
+
+def test_swig_steps_leave_the_last_zone_fill_to_kicad_cli():
+    """The fill a step saves comes from kicad-cli (kforge.kicad.refill_zones),
+    which KiCad 11 still has, not from pcbnew's ZONE_FILLER, which it does
+    not. On fourteen real boards the two gave byte-identical files."""
+    swig = (FORGE / "board" / "_swig39.py").read_text()
+    assert not re.search(r"_refill\(board\)\s*\n\s*pcbnew\.SaveBoard", swig)
+    assert not re.search(
+        r"ZONE_FILLER\(board\)\.Fill\(board\.Zones\(\)\)\s*\n\s*pcbnew\.SaveBoard", swig
+    )

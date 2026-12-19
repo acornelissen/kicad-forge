@@ -2969,3 +2969,31 @@ def test_no_model_leaves_that_parts_3d_model_out_and_keeps_the_rest(tmp_path):
 def test_no_model_refuses_a_part_the_netlist_does_not_have(tmp_path):
     with pytest.raises(ForgeError, match=r"--no-model names .*R99"):
         sync(SMALL, tmp_path / "small.kicad_pcb", no_model=["R99"])
+
+
+@pytest.mark.kicad
+def test_refill_zones_fills_the_board_on_disk_and_keeps_its_project(tmp_path):
+    """kicad-cli fills the pours and saves the board, and leaves the
+    .kicad_pro as it found it: pcbnew's save rewrote it."""
+    from kforge.board import kicad_python
+    from kforge.kicad import refill_zones
+
+    pcb = tmp_path / "small.kicad_pcb"
+    sync(
+        SMALL, pcb, outline=OUTLINE, layer_map={"OUTLINE": "Edge.Cuts"},
+        copper_layers=4, zones={"GND": "In1.Cu"}, power_layers=["In1.Cu"],
+    )  # fmt: skip
+    script = tmp_path / "unfill.py"
+    script.write_text(
+        "import os, pcbnew\n"
+        f"b = pcbnew.LoadBoard({str(pcb)!r})\n"
+        "for z in b.Zones():\n    z.UnFill()\n"
+        f"pcbnew.SaveBoard({str(pcb)!r}, b)\nos._exit(0)\n"
+    )
+    subprocess.run([kicad_python(), str(script)], check=True, capture_output=True)
+    assert not any(z.is_filled for z in load_pcb(pcb).zone_outlines)
+    pro = pcb.with_suffix(".kicad_pro")
+    before = pro.read_bytes()
+    refill_zones(pcb)
+    assert all(z.is_filled for z in load_pcb(pcb).zone_outlines if z.net == "GND")
+    assert pro.read_bytes() == before
