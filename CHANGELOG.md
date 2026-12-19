@@ -12,6 +12,13 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **A package from another kforge is warned of in the text output too.**
+  `kforge gate` printed a note only beside findings it explained, so the
+  FAB-PACKAGE note that a package was written by another kforge version
+  showed in `--json` and vanished from the text when the gate passed. It is
+  printed whether the gate passes or fails. Notes on accepted findings
+  stay hidden.
+
 ## 0.4.2 (2026-12-18)
 
 - **PCB-BODY no longer measures a rounded body as larger than it is.**

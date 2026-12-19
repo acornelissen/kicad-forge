@@ -209,3 +209,33 @@ def test_boards_sharing_a_folder_say_once_what_none_can_claim(tmp_path):
     )
     (f,) = _run(tmp_path, pcb).findings
     assert "1 package(s)" in f.detail and "production/b" in f.detail
+
+
+def _other_kforge(tmp_path):
+    pcb, folder = _repo(tmp_path)
+    manifest = json.loads((folder / MANIFEST).read_text())
+    manifest["kforge"] = "0.1.0"
+    (folder / MANIFEST).write_text(json.dumps(manifest))
+    return pcb
+
+
+def test_the_version_note_is_printed_when_the_gate_passes(tmp_path, capsys):
+    """The note was kept in --json but dropped from text: a note was printed
+    only beside findings it explained, and this one explains none."""
+    from kforge.cli import main
+
+    pcb = _other_kforge(tmp_path)
+    main(["gate", "--stage", "fab", "--repo", str(tmp_path), "--pcb", str(pcb)])
+    out = capsys.readouterr().out
+    assert "FAIL  FAB-PACKAGE" not in out and "PASS  FAB-PACKAGE" in out
+    assert "written by kforge 0.1.0" in out
+
+
+def test_a_note_that_explains_no_finding_is_still_not_printed(tmp_path, capsys):
+    """A rules note on a gate with nothing left to explain stays quiet."""
+    from kforge.cli import main
+
+    pcb = _other_kforge(tmp_path)
+    main(["gate", "--stage", "fab", "--repo", str(tmp_path), "--pcb", str(pcb)])
+    out = capsys.readouterr().out
+    assert "kforge board rules" not in out
