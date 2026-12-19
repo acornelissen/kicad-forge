@@ -62,10 +62,30 @@ given either file all use the other one named here, not a file found
 beside it. A schematic named here and not there holds the board in
 `kforge next`, and a gate on its board refuses, until it is drawn.
 
+In a repo of several boards, pair each one in its own table. The table's
+name becomes the board's name, ahead of its folder's, so two boards in
+one folder take their own settings:
+
+```toml
+[boards.main]
+sch = "schematic/main.kicad_sch"
+pcb = "layout/main.kicad_pcb"
+
+[boards.flex]
+sch = "schematic/flex.kicad_sch"
+pcb = "layout/flex.kicad_pcb"
+fab = "nextpcb-flex"
+```
+
+A table names both files or neither, and no file belongs to two tables;
+kforge refuses either.
+
 ## How boards are named
 
 Each board is named by its project folder's path inside the repo, such
-as `hinge-flex` or `rev-a/main`, or `.` for a board at the root. Use that
+as `hinge-flex` or `rev-a/main`, or `.` for a board at the root. A
+board whose files a `[boards.<name>]` table names goes by that name
+first. Use that
 name in `[boards.<name>]`. kforge also records it with each accepted
 finding.
 

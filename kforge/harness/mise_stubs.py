@@ -27,7 +27,7 @@ import tomllib
 from pathlib import Path
 
 from kforge import ForgeError, __version__
-from kforge.config import is_kicad_backup, named_pair, read_toml
+from kforge.config import is_kicad_backup, named_pairs, read_toml
 from kforge.harness.splice import repo_file, splice
 from kforge.toml_write import toml_escape
 
@@ -74,18 +74,19 @@ def _pins_forge(repo: Path) -> bool:
 def boards(repo: Path) -> list[tuple[str, str | None, str]]:
     """(name, schematic, board) for every .kicad_pcb in the repo, paths
     relative to it. A board's schematic is the one kforge.toml's [board]
-    names with it, drawn yet or not; else the .kicad_sch of its own name,
+    or [boards.<name>] names with it, drawn yet or not (and a
+    [boards.<name>] board goes by that name); else the .kicad_sch of its own name,
     else its folder's one root sheet (a .kicad_sch named for a .kicad_pro);
     none when neither settles it."""
-    pair = named_pair(repo)
-    named_pcb = (repo / pair[1]).resolve() if pair else None
+    pairs = {(repo / p.pcb).resolve(): p for p in named_pairs(repo)}
     out = []
     for pcb in sorted(repo.rglob("*.kicad_pcb")):
         rel = pcb.relative_to(repo)
         if _NOT_BOARDS & set(rel.parts[:-1]) or is_kicad_backup(rel):
             continue
-        if pair and pcb.resolve() == named_pcb:
-            out.append((pcb.stem, pair[0].as_posix(), rel.as_posix()))
+        if (pair := pairs.get(pcb.resolve())) is not None:
+            name = pair.name or pcb.stem
+            out.append((name, pair.sch.as_posix(), rel.as_posix()))
             continue
         own = pcb.with_suffix(".kicad_sch")
         roots = [

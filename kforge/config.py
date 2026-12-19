@@ -77,20 +77,74 @@ def load_repo_toml(repo: Path, filename: str) -> dict:
     return read_toml(f)
 
 
-def named_pair(repo: Path) -> tuple[Path, Path] | None:
-    """The (schematic, board) that kforge.toml's [board] names together, as
-    written there (relative to the repo), or None unless it names both.
+@dataclass(frozen=True)
+class NamedPair:
+    """A schematic and board that kforge.toml names together, as written
+    there (relative to the repo). `name` is the [boards.<name>] table that
+    names them, or None for [board]."""
 
-    Naming both is how a repo pairs a schematic with a board that does not
-    sit beside it. Whatever finds one of the pair finds the other here,
-    never by file name or folder."""
-    board = load_repo_toml(repo, CONFIG).get("board", {})
-    sch, pcb = board.get("sch"), board.get("pcb")
-    if sch is None or pcb is None:
+    name: str | None
+    sch: Path
+    pcb: Path
+
+
+def _pair(table: dict, where: str) -> tuple[Path, Path] | None:
+    sch, pcb = table.get("sch"), table.get("pcb")
+    if sch is None and pcb is None:
         return None
     if not (isinstance(sch, str) and isinstance(pcb, str) and sch and pcb):
-        raise ForgeError(f"{CONFIG}: [board] sch and pcb must each be a file path")
+        raise ForgeError(
+            f"{CONFIG}: {where} sch and pcb must each be a file path, and a "
+            "board's table names both"
+        )
     return Path(sch), Path(pcb)
+
+
+def named_pairs(repo: Path) -> list[NamedPair]:
+    """Every schematic and board kforge.toml pairs: [board]'s, when it names
+    both, and each [boards.<name>] that names its files.
+
+    Naming both is how a repo pairs a schematic with a board that does not
+    sit beside it, or tells apart two boards that share a folder. Whatever
+    finds one of a pair finds the other here, never by file name or folder.
+    """
+    cfg = load_repo_toml(repo, CONFIG)
+    board = cfg.get("board", {})
+    out = []
+    if board.get("sch") is not None and board.get("pcb") is not None:
+        pair = _pair(board, "[board]")
+        if pair:
+            out.append(NamedPair(None, *pair))
+    for name, table in cfg.get("boards", {}).items():
+        if isinstance(table, dict) and (pair := _pair(table, f"[boards.{name}]")):
+            out.append(NamedPair(name, *pair))
+    seen: dict[Path, str] = {}
+    for p in out:
+        where = f"[boards.{p.name}]" if p.name else "[board]"
+        for f in (p.sch, p.pcb):
+            key = (Path(repo) / f).resolve()
+            if key in seen and seen[key] != where:
+                raise ForgeError(
+                    f"{CONFIG}: {seen[key]} and {where} both name {f.as_posix()}"
+                )
+            seen[key] = where
+    return out
+
+
+def pair_for(repo: Path, path: Path) -> NamedPair | None:
+    """The pair kforge.toml names `path` in, if any. A relative path is
+    taken as given (from the current folder) or under the repo."""
+    path = Path(path)
+    candidates = {path.resolve()}
+    if not path.is_absolute():
+        candidates.add((Path(repo) / path).resolve())
+    for p in named_pairs(repo):
+        if {
+            (Path(repo) / p.sch).resolve(),
+            (Path(repo) / p.pcb).resolve(),
+        } & candidates:
+            return p
+    return None
 
 
 # Folders a search for boards never enters: tool state and installed code.
@@ -137,18 +191,22 @@ def board_names(repo: Path, project_file: Path) -> tuple[str, ...]:
     was the only name once. It collides ("Product A/v1" and "Product B/v1"
     shared their overrides and settings), and at the root it is whatever the
     checkout happens to be called. It still answers, for what is already
-    written down, while no other board in the repo has it.
+    written down, while no other board in the repo has it. A board that a
+    [boards.<name>] table names by its files answers to that name first:
+    it is how two boards in one folder tell their settings apart.
     """
+    pair = pair_for(repo, project_file)
+    named = (pair.name,) if pair and pair.name else ()
     repo = Path(repo).resolve()
     folder = Path(project_file).resolve().parent
     bare = folder.name
     try:
         own = folder.relative_to(repo).as_posix()
     except ValueError:  # a board outside the repo has only its folder's name
-        return (bare,)
+        return tuple(dict.fromkeys((*named, bare)))
     if bare == own or bare in shared_board_names(repo):
-        return (own,)
-    return (own, bare)
+        return tuple(dict.fromkeys((*named, own)))
+    return tuple(dict.fromkeys((*named, own, bare)))
 
 
 def board_config(repo: Path, board: str | tuple[str, ...]) -> dict:
