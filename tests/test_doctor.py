@@ -352,3 +352,50 @@ def test_doctor_json_says_fail_and_exits_non_zero(tmp_path, capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["ok"] is False
     assert {c["name"]: c["status"] for c in out["checks"]}["board files"] == "fail"
+
+
+# The board backend: which KiCad edits boards for kforge, and what to do
+# about KiCad 11, which has no pcbnew Python bindings.
+
+
+def _kicad(tmp_path, monkeypatch, version, pcbnew=True):
+    from kforge.cli import doctor
+
+    repo = _ready_repo(tmp_path, monkeypatch)
+    cli = _script(tmp_path / "kicad-cli", f"echo {version}")
+    monkeypatch.setattr(doctor, "kicad_cli", lambda: str(cli))
+    body = "echo 10.0.9" if pcbnew else "echo 'No module named pcbnew' >&2\nexit 1"
+    monkeypatch.setenv("KFORGE_KICAD_PYTHON", str(_script(tmp_path / "py", body)))
+    return _names(run_doctor(repo))["board backend"]
+
+
+def test_kicad_10_edits_boards_through_pcbnew(tmp_path, monkeypatch):
+    check = _kicad(tmp_path, monkeypatch, "10.0.9")
+    assert check.ok and check.needed_for == "board commands"
+    assert "KiCad 10.0.9" in check.detail and "pcbnew" in check.detail
+    assert "KiCad 11" in check.detail
+
+
+def test_kicad_11_says_board_commands_need_kicad_10_for_now(tmp_path, monkeypatch):
+    """KiCad 11 has kicad-cli api-server and no pcbnew. kforge's board
+    commands need pcbnew until its IPC backend lands, so doctor says so
+    rather than reporting a Python that cannot import a module."""
+    check = _kicad(tmp_path, monkeypatch, "11.0.0", pcbnew=False)
+    assert not check.ok and check.needed_for == "board commands"
+    assert "KiCad 11.0.0" in check.detail and "KiCad 10" in check.detail
+    assert "gates" in check.detail
+
+
+def test_kicad_10_without_pcbnew_says_what_to_set(tmp_path, monkeypatch):
+    check = _kicad(tmp_path, monkeypatch, "10.0.9", pcbnew=False)
+    assert not check.ok and "KFORGE_KICAD_PYTHON" in check.detail
+
+
+def test_a_kicad_before_10_is_not_supported(tmp_path, monkeypatch):
+    check = _kicad(tmp_path, monkeypatch, "9.0.4")
+    assert not check.ok and "KiCad 10" in check.detail
+
+
+def test_a_kicad_cli_that_names_no_version_is_reported(tmp_path, monkeypatch):
+    check = _kicad(tmp_path, monkeypatch, "garbage")
+    assert not check.ok and "version" in check.detail

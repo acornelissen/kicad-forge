@@ -12,6 +12,10 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge doctor` reports the board backend.** It names the KiCad
+  version and whether board commands can run: on KiCad 10 through
+  pcbnew, and on KiCad 11, which has no pcbnew, it says to keep KiCad 10
+  for board commands for now. A KiCad before 10 is refused.
 - **Pours are filled by kicad-cli, not pcbnew.** The last fill before a
   board step saves (`board sync`'s pours, `board route`'s session import,
   stitch, fanout, fixvias, widen, unroute, clean) now runs `kicad-cli pcb

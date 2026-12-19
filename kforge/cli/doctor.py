@@ -16,6 +16,7 @@ schematic kforge.toml names that is not drawn yet.
 from __future__ import annotations
 
 import importlib.metadata
+import re
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -143,6 +144,70 @@ def _pcbnew() -> DoctorCheck:
     return DoctorCheck("pcbnew", True, f"{exe} (pcbnew {r.stdout.strip()})", need)
 
 
+_BACKEND = "board backend"
+_BACKEND_NEED = "board commands"
+
+
+def _kicad_version() -> tuple[str, int] | str:
+    """(version, major) as kicad-cli reports them, or why there are none."""
+    try:
+        exe = kicad_cli()
+        r = subprocess.run(
+            [exe, "version"], capture_output=True, text=True, check=False, timeout=60
+        )
+    except (ForgeError, OSError, subprocess.SubprocessError) as e:
+        return f"no kicad-cli to ask its version: {e}"
+    said = (r.stdout or "").strip()
+    m = re.match(r"(\d+)\.\d+", said)
+    if r.returncode != 0 or not m:
+        return f"kicad-cli version said {said[:60]!r}, not a version"
+    return said.split()[0], int(m.group(1))
+
+
+def _board_backend() -> DoctorCheck:
+    """Which KiCad edits boards for kforge, and whether it can.
+
+    kforge's board commands run in KiCad's pcbnew Python bindings, which
+    KiCad deprecated in 9 and removes in 11. KiCad 11 edits boards headless
+    over its IPC API instead (kicad-cli api-server), which kforge does not
+    drive yet. Gates and fab exports use kicad-cli on either."""
+    found = _kicad_version()
+    if isinstance(found, str):
+        return DoctorCheck(_BACKEND, False, found, _BACKEND_NEED)
+    version, major = found
+    if major < 10:
+        return DoctorCheck(
+            _BACKEND,
+            False,
+            f"KiCad {version}: kforge needs KiCad 10 (board files are read and "
+            "written in its format)",
+            _BACKEND_NEED,
+        )
+    if major >= 11:
+        return DoctorCheck(
+            _BACKEND,
+            False,
+            f"KiCad {version} has no pcbnew Python bindings, and kforge's board "
+            "commands need them until it drives KiCad's IPC API (kicad-cli "
+            "api-server). Install KiCad 10 beside it for board commands and set "
+            "KFORGE_KICAD_CLI and KFORGE_KICAD_PYTHON to it; gates and fab "
+            "exports also run on KiCad 10",
+            _BACKEND_NEED,
+        )
+    pcbnew = _pcbnew()
+    if not pcbnew.ok:
+        return DoctorCheck(
+            _BACKEND, False, f"KiCad {version}: {pcbnew.detail}", _BACKEND_NEED
+        )
+    return DoctorCheck(
+        _BACKEND,
+        True,
+        f"KiCad {version}, pcbnew (SWIG). KiCad 11 drops pcbnew; stay on KiCad "
+        "10 for board commands until kforge supports 11",
+        _BACKEND_NEED,
+    )
+
+
 def _java() -> DoctorCheck:
     from kforge.board import java_major, require_java
 
@@ -217,6 +282,7 @@ def run_doctor(repo: Path) -> tuple[DoctorCheck, ...]:
         _library("footprints", "KICAD10_FOOTPRINT_DIR", "board commands"),
         _library("3dmodels", "KICAD10_3DMODEL_DIR", "kforge board step"),
         _pcbnew(),
+        _board_backend(),
         _java(),
         _freerouting(),
     )
