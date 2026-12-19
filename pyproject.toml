@@ -75,6 +75,7 @@ addopts = "--strict-markers"
 markers = [
     "corpus: needs the IDEN45 regression corpus checkout",
     "kicad: needs kicad-cli installed",
+    "pcbnew: needs KiCad's pcbnew Python module (also marked kicad); KiCad 11 has none",
     "icarus_corpus: needs the ICARUS repo checkout",
 ]
 

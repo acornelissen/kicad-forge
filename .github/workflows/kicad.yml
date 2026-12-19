@@ -4,6 +4,9 @@ name: KiCad
 # job does not have, so they skip there. This job runs them in KiCad's own
 # image, and reports which Python the image's pcbnew binds to: the system
 # Python 3.13 in KiCad 10.0.6, not the 3.9 of the macOS app bundle.
+#
+# KiCad 11 has no pcbnew Python module, so its job runs only the tests not
+# marked `pcbnew`. It is a compatibility report, not a gate.
 on:
   push:
     branches: [main]
@@ -147,3 +150,80 @@ jobs:
           uv run pytest tests/test_example_qwiic.py -q -rs \
             -k rebuilds_from_its_circuit | tee rebuild.txt
           grep -q "1 passed" rebuild.txt
+
+  # A compatibility report until kforge supports KiCad 11, so a failure here
+  # does not fail the workflow. KiCad 11 removed the SWIG pcbnew module, so
+  # the tests marked `pcbnew` (everything that runs a board step) cannot run;
+  # the rest drive kicad-cli, and their failures are what KiCad 11 changed
+  # for kforge's gates, readers and fab output.
+  kicad11:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    container:
+      # Release candidate 1, pinned by digest like the KiCad 10 image above.
+      image: ghcr.io/kicad/kicad:11.0.0-rc1@sha256:3e26f4675e61c00046f23d0341ed923486b1795a8959d1410d1567b6c63b1444
+      options: --user root
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+
+      - name: KiCad 11 has no pcbnew
+        run: |
+          set -x
+          kicad-cli version
+          python3 --version
+          python3 -c "import pcbnew" || echo "no pcbnew, as expected"
+
+      - run: uv sync --locked --extra skidl
+
+      - run: apt-get update && apt-get install -y --no-install-recommends curl ca-certificates
+
+      # Same models and library tables as the KiCad 10 job; KiCad reads its
+      # tables from the 11.0 folder.
+      - name: Fetch the 3D models the tests' boards name
+        run: |
+          set -eu
+          base="https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/8975715167d1a76f9b44be155ac02326f704cdbb"
+          for f in \
+            Capacitor_SMD.3dshapes/C_0603_1608Metric.step \
+            Connector_PinHeader_2.54mm.3dshapes/PinHeader_1x02_P2.54mm_Vertical.step \
+            Connector_PinHeader_2.54mm.3dshapes/PinHeader_1x04_P2.54mm_Vertical.step \
+            Connector_JST.3dshapes/JST_SH_SM04B-SRSS-TB_1x04-1MP_P1.00mm_Horizontal.step \
+            LED_SMD.3dshapes/LED_0603_1608Metric.step \
+            Package_DIP.3dshapes/DIP-8_W7.62mm.step \
+            Package_TO_SOT_SMD.3dshapes/SOT-23-5.step \
+            Resistor_SMD.3dshapes/R_0603_1608Metric.step
+          do
+            mkdir -p "/usr/share/kicad/3dmodels/$(dirname "$f")"
+            curl -fsSL --retry 3 -o "/usr/share/kicad/3dmodels/$f" "$base/$f"
+          done
+
+      - name: Write KiCad's global library tables
+        run: |
+          set -eu
+          cfg="${HOME}/.config/kicad/11.0"
+          mkdir -p "$cfg"
+          {
+            echo "(sym_lib_table (version 7)"
+            for f in /usr/share/kicad/symbols/*.kicad_sym; do
+              n=$(basename "$f" .kicad_sym)
+              echo "  (lib (name \"$n\")(type \"KiCad\")(uri \"$f\")(options \"\")(descr \"\"))"
+            done
+            echo ")"
+          } > "$cfg/sym-lib-table"
+          {
+            echo "(fp_lib_table (version 7)"
+            for d in /usr/share/kicad/footprints/*.pretty; do
+              n=$(basename "$d" .pretty)
+              echo "  (lib (name \"$n\")(type \"KiCad\")(uri \"$d\")(options \"\")(descr \"\"))"
+            done
+            echo ")"
+          } > "$cfg/fp-lib-table"
+
+      - name: kicad-marked tests that need no pcbnew
+        env:
+          KICAD10_FOOTPRINT_DIR: /usr/share/kicad/footprints
+          KICAD10_SYMBOL_DIR: /usr/share/kicad/symbols
+          KICAD10_3DMODEL_DIR: /usr/share/kicad/3dmodels
+        run: uv run pytest -m "kicad and not pcbnew" -q -rs

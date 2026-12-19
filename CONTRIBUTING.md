@@ -23,7 +23,11 @@ mise run lint
 mise run types       # the type checker; any diagnostic fails
 ```
 
-Tests marked `kicad` need `kicad-cli` and KiCad's bundled Python. Tests
+Tests marked `kicad` need `kicad-cli`. Tests that also run a board step
+or a script of their own through KiCad's Python are marked `pcbnew` too
+(always together with `kicad`): they skip where no Python can import
+`pcbnew`, as on KiCad 11, which dropped that module. CI runs
+`-m "kicad and not pcbnew"` against KiCad 11 as a compatibility report. Tests
 marked `corpus` or `icarus_corpus` run against the reference boards and
 skip unless `KFORGE_CORPUS` (an IDEN45 checkout) and
 `KFORGE_ICARUS_CORPUS` (an ICARUS checkout) say where those are. Put them

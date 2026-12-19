@@ -274,6 +274,7 @@ def test_a_part_with_one_pin_to_serve_goes_before_a_rail_s_bulk_caps():
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 @pytest.mark.parametrize("side", ["F", "B"])
 @pytest.mark.parametrize("turn", [0, 90, 180, 270])
 def test_layout_predicts_where_sync_puts_each_pad(tmp_path, side, turn):
@@ -320,6 +321,7 @@ def test_packing_keep_outs_come_from_a_drawing_and_keep_their_shape(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_a_packed_part_s_box_covers_pads_its_courtyard_misses(tmp_path):
     """Imported footprints drew the courtyard round the body only; packed
     by courtyard, a part's pads landed on its neighbour's. A part's packing
@@ -490,6 +492,7 @@ def _tutorial_board(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_packing_a_routed_board_again_moves_nothing(tmp_path, monkeypatch):
     """The tutorial board is routed. Its passives packed again must land
     where its committed pack.toml has them, or `mise run board` on a
@@ -504,6 +507,7 @@ def test_packing_a_routed_board_again_moves_nothing(tmp_path, monkeypatch):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_a_part_added_to_a_routed_board_lands_clear_of_its_tracks(tmp_path):
     """The case that shipped a short: every part an anchor but one new 0603,
     which the packer put with a pad on a routed track."""
