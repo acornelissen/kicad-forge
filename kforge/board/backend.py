@@ -5,11 +5,11 @@ naming the step. A backend carries the plan out against the board on disk
 and returns the step's report. Board operations call select(), never a
 backend directly, so a second backend can take steps over one at a time.
 
-There is one backend today: SwigBackend, which runs _swig39.py in KiCad
-10's own Python, the only place pcbnew's SWIG bindings exist. KiCad 11
-removes them and edits boards over its IPC API instead (kicad-cli
-api-server); until kforge has a backend for that, a board step on KiCad 11
-is refused with what to do, before any search for pcbnew.
+SwigBackend runs _swig39.py in KiCad 10's own Python, the only place
+pcbnew's SWIG bindings exist. KiCad 11 removes them and edits boards over
+its IPC API instead (kicad-cli api-server): IpcBackend (kforge.board.ipc)
+carries out the steps that have moved to primitive edits, and refuses the
+rest with what to do.
 """
 
 from __future__ import annotations
@@ -68,14 +68,12 @@ def kicad_major() -> tuple[str, int] | None:
 
 
 def select() -> BoardBackend:
-    """The backend for this KiCad. A KiCad whose version kicad-cli does not
+    """The backend for this KiCad: IPC on KiCad 11 and later, which has no
+    pcbnew, and pcbnew on KiCad 10. A KiCad whose version kicad-cli does not
     give is left to pcbnew, which says what is missing if it is."""
     found = kicad_major()
     if found is not None and found[1] >= 11:
-        raise ForgeError(
-            f"KiCad {found[0]} has no pcbnew Python bindings, and kforge's "
-            "board commands need them until it drives KiCad's IPC API. Run "
-            "board commands with KiCad 10 (KFORGE_KICAD_CLI and "
-            "KFORGE_KICAD_PYTHON); kforge doctor says what it found"
-        )
+        from kforge.board.ipc import IpcBackend
+
+        return IpcBackend()
     return SwigBackend()

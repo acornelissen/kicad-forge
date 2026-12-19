@@ -65,8 +65,9 @@ packages = ["kforge"]
 
 [tool.ty.analysis]
 # pcbnew is KiCad's own SWIG module: it exists only inside KiCad's Python, has
-# no stubs, and only kforge/board/_swig39.py imports it.
-replace-imports-with-any = ["pcbnew"]
+# no stubs, and only kforge/board/_swig39.py imports it. kipy (kicad-python)
+# is optional: kforge/board/ipc.py imports it on KiCad 11 only.
+replace-imports-with-any = ["pcbnew", "kipy", "kipy.**"]
 
 [tool.pytest.ini_options]
 # A marker nobody declared is a typo: without this, a test marked "kicda"
@@ -76,6 +77,7 @@ markers = [
     "corpus: needs the IDEN45 regression corpus checkout",
     "kicad: needs kicad-cli installed",
     "pcbnew: needs KiCad's pcbnew Python module (also marked kicad); KiCad 11 has none",
+    "ipc: needs KiCad 11's IPC API and kicad-python (also marked kicad)",
     "icarus_corpus: needs the ICARUS repo checkout",
 ]
 

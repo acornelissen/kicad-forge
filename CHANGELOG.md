@@ -12,6 +12,13 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **KiCad 11 support begins: `kforge board unroute` runs on it.** KiCad
+  11 has no pcbnew; kforge now edits boards there through KiCad's IPC API
+  and a headless `kicad-cli api-server`, with kicad-python 0.10 (not on
+  PyPI yet: install the commit in `.github/kicad-python.txt`). KiCad 10
+  still runs every step through pcbnew. Other board steps refuse on
+  KiCad 11, with what to do, until they move over; gates and fab exports
+  use kicad-cli on both.
 - **`kforge doctor` reports the board backend.** It names the KiCad
   version and whether board commands can run: on KiCad 10 through
   pcbnew, and on KiCad 11, which has no pcbnew, it says to keep KiCad 10

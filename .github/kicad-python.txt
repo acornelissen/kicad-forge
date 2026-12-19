@@ -1,0 +1,1 @@
+kicad-python @ git+https://gitlab.com/kicad/code/kicad-python@9d7f3c080fea7ad1b7318e1e60bc48eb556b2289

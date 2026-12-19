@@ -177,7 +177,12 @@ jobs:
 
       - run: uv sync --locked --extra skidl
 
-      - run: apt-get update && apt-get install -y --no-install-recommends curl ca-certificates
+      - run: apt-get update && apt-get install -y --no-install-recommends curl ca-certificates git
+
+      # kforge's KiCad 11 backend talks to kicad-cli api-server through
+      # kicad-python 0.10, which is not on PyPI yet: the commit it is tested
+      # against, from the one file that names it.
+      - run: uv pip install -r .github/kicad-python.txt
 
       # Same models and library tables as the KiCad 10 job; KiCad reads its
       # tables from the 11.0 folder.

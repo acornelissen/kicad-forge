@@ -52,6 +52,21 @@ def _have_pcbnew() -> bool:
     return r.returncode == 0
 
 
+def _have_ipc() -> bool:
+    """Whether board steps here go over KiCad 11's IPC API: a kicad-cli of
+    KiCad 11 or later, and kicad-python to talk to it."""
+    import importlib.util
+
+    from kforge.board.backend import kicad_major
+
+    found = kicad_major()
+    return (
+        found is not None
+        and found[1] >= 11
+        and importlib.util.find_spec("kipy") is not None
+    )
+
+
 def pytest_collection_modifyitems(config, items):
     skip_corpus = pytest.mark.skip(reason="set KFORGE_CORPUS to an IDEN45 checkout")
     skip_kicad = pytest.mark.skip(reason="kicad-cli not present")
@@ -59,7 +74,9 @@ def pytest_collection_modifyitems(config, items):
     skip_icarus = pytest.mark.skip(
         reason="set KFORGE_ICARUS_CORPUS to an ICARUS checkout"
     )
+    skip_ipc = pytest.mark.skip(reason="needs KiCad 11 and kicad-python")
     have_pcbnew = _have_pcbnew() if any("pcbnew" in i.keywords for i in items) else True
+    have_ipc = _have_ipc() if any("ipc" in i.keywords for i in items) else True
     for item in items:
         if "corpus" in item.keywords and not CORPUS.exists():
             item.add_marker(skip_corpus)
@@ -67,6 +84,8 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(skip_kicad)
         if "pcbnew" in item.keywords and not have_pcbnew:
             item.add_marker(skip_pcbnew)
+        if "ipc" in item.keywords and not have_ipc:
+            item.add_marker(skip_ipc)
         if "icarus_corpus" in item.keywords and not ICARUS.exists():
             item.add_marker(skip_icarus)
 

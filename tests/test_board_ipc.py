@@ -1,0 +1,78 @@
+"""The KiCad 11 backend (kforge.board.ipc)."""
+
+import shutil
+from pathlib import Path
+
+import pytest
+
+from kforge import ForgeError
+from kforge.board import ipc
+
+EXAMPLE = Path(__file__).resolve().parent.parent / "examples" / "qwiic-power"
+
+
+class _Id:
+    def __init__(self, value):
+        self.value = value
+
+
+class _Item:
+    def __init__(self, uuid):
+        self.id = _Id(uuid)
+
+
+class _Board:
+    def __init__(self, tracks, vias):
+        self.tracks, self.vias = [_Item(u) for u in tracks], [_Item(u) for u in vias]
+        self.removed, self.saved = [], False
+
+    def get_tracks(self):
+        return self.tracks
+
+    def get_vias(self):
+        return self.vias
+
+    def remove_items(self, items):
+        self.removed += [i.id.value for i in items]
+
+    def save(self):
+        self.saved = True
+
+
+def test_apply_removes_the_named_items_and_saves():
+    board = _Board(["t1", "t2"], ["v1"])
+    report = ipc.apply(board, [{"op": "remove", "uuids": ["t2", "v1"]}])
+    assert board.removed == ["t2", "v1"] and board.saved
+    assert report == {"applied": 2}
+
+
+def test_apply_changes_nothing_when_an_item_is_not_there():
+    board = _Board(["t1"], [])
+    with pytest.raises(ForgeError, match="no track or via gone"):
+        ipc.apply(board, [{"op": "remove", "uuids": ["t1", "gone"]}])
+    assert board.removed == [] and not board.saved
+
+
+def test_a_step_not_moved_yet_is_refused():
+    with pytest.raises(ForgeError, match="board sync does not run on KiCad 11"):
+        ipc.IpcBackend().run({"pcb": "x.kicad_pcb"}, "sync")
+
+
+@pytest.mark.kicad
+@pytest.mark.ipc
+def test_unroute_on_kicad_11(tmp_path):
+    """The whole path on a real KiCad 11: kforge decides, the headless
+    api-server removes, kicad-cli refills, and kforge reads the result."""
+    from kforge.board import unroute
+    from kforge.board.edits import routed_items
+
+    for f in EXAMPLE.glob("qwiic-power.kicad_*"):
+        shutil.copy(f, tmp_path / f.name)
+    pcb = tmp_path / "qwiic-power.kicad_pcb"
+    before = routed_items(pcb)
+    nets = sorted({i.net for i in before if i.net})
+    report = unroute(pcb, nets=[nets[0]])
+    after = routed_items(pcb)
+    assert {i.uuid for i in after} == {i.uuid for i in before if i.net != nets[0]}
+    assert report.removed_tracks + report.removed_vias == len(before) - len(after) > 0
+    assert '(generator_version "11.' in pcb.read_text()

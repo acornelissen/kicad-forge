@@ -20,22 +20,25 @@ def test_kicad_10_carries_out_board_steps_in_pcbnew(tmp_path, monkeypatch):
     assert isinstance(backend.select(), backend.SwigBackend)
 
 
-def test_kicad_11_is_refused_before_pcbnew_is_looked_for(tmp_path, monkeypatch):
-    """KiCad 11 has no pcbnew module. A board step on it failed looking for
-    a Python that has one, which said to set a variable that cannot help."""
+def test_kicad_11_carries_out_board_steps_over_ipc(tmp_path, monkeypatch):
+    """KiCad 11 has no pcbnew module: its board steps go over the IPC API.
+    (Was a refusal before the IPC backend existed.)"""
+    from kforge.board.ipc import IpcBackend
+
     _cli(tmp_path, monkeypatch, "11.0.0")
-    with pytest.raises(ForgeError, match=r"KiCad 11\.0\.0.*KiCad 10"):
-        backend.select()
+    assert isinstance(backend.select(), IpcBackend)
 
 
-def test_a_board_step_on_kicad_11_is_refused(tmp_path, monkeypatch):
+def test_a_step_still_in_pcbnew_is_refused_on_kicad_11(tmp_path, monkeypatch):
+    """A step that has not moved to primitive edits is refused with what to
+    do, not by a search for a Python that cannot import pcbnew."""
     from kforge.board import _run
 
     _cli(tmp_path, monkeypatch, "11.0.0")
     monkeypatch.setenv("KFORGE_KICAD_PYTHON", str(tmp_path / "never-run"))
     pcb = tmp_path / "b.kicad_pcb"
     pcb.write_text("(kicad_pcb)")
-    with pytest.raises(ForgeError, match="no pcbnew"):
+    with pytest.raises(ForgeError, match="board labels does not run on KiCad 11"):
         _run({"pcb": str(pcb)}, "labels")
 
 
