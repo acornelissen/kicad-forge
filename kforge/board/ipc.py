@@ -16,6 +16,8 @@ which KiCad 10 cannot open.
 
 from __future__ import annotations
 
+import hashlib
+import uuid
 from pathlib import Path
 
 from kforge import ForgeError
@@ -63,7 +65,8 @@ class IpcBackend:
             timeout_ms=_TIMEOUT_MS,
         ) as kicad:
             if mode == "import_ses":
-                return import_ses(kicad, kicad.get_board(), plan["ses"])
+                seed = _seed(plan.get("seed_pcb") or pcb, plan.get("seed_step", mode))
+                return import_ses(kicad, kicad.get_board(), plan["ses"], seed)
             return apply(kicad.get_board(), plan["edits"])
 
 
@@ -95,13 +98,30 @@ def apply(board, edits: list[dict]) -> dict:
     return {"applied": len(locked) + len(doomed)}
 
 
-def import_ses(kicad, board, ses: str) -> dict:
+def _seed(pcb, step: str) -> str:
+    """What the ids of a step's new items follow from: the board it starts
+    from and the step, as KiCad 10's seeded run (_swig39._seed)."""
+    digest = hashlib.sha256(step.encode())
+    digest.update(Path(pcb).read_bytes())
+    return digest.hexdigest()
+
+
+def import_ses(kicad, board, ses: str, seed: str) -> dict:
     """Apply a Specctra session to the open board and save it: KiCad
     deletes the unlocked tracks and vias and adds the session's, and keeps
     locked ones as they are. kicad-python 0.10 has the command but no
-    method for it, so it is sent as its client sends any other."""
+    method for it, so it is sent as its client sends any other.
+
+    KiCad gives what it imports random ids and writes items in id order,
+    so two identical routes wrote two different boards. The imported items
+    are put back with ids that follow from `seed` and their own content,
+    which KiCad keeps when kforge names them."""
     from kipy.proto.board import board_commands_pb2
 
+    def routed():
+        return [*board.get_tracks(), *board.get_vias()]
+
+    held = {item.id.value for item in routed()}
     cmd = board_commands_pb2.ImportSpecctraSession()
     cmd.board.CopyFrom(board.document)
     cmd.session_path = str(Path(ses).resolve())
@@ -111,5 +131,35 @@ def import_ses(kicad, board, ses: str) -> dict:
             f"KiCad could not place {said.skipped_count} of the router's items: "
             f"{said.report.strip()[-400:]}"
         )
+    new = [item for item in routed() if item.id.value not in held]
+    if new:
+        board.remove_items(new)
+        board.create_items(named(new, seed))
     board.save()
     return {}
+
+
+def named(items: list, seed: str) -> list:
+    """Copies of `items` with ids that follow from `seed` and what each
+    item is (its content without its id); two items exactly alike are
+    told apart by a count."""
+    keyed = []
+    for item in items:
+        copy = item.clone()
+        # Not what the item is: its own id, and the open board's, which
+        # each api-server session draws afresh.
+        key = copy.proto.__class__()
+        key.CopyFrom(copy.proto)
+        key.ClearField("id")
+        if key.HasField("parent"):
+            key.ClearField("parent")
+        keyed.append((key.SerializeToString(deterministic=True), copy))
+    keyed.sort(key=lambda k: k[0])
+    seen: dict[bytes, int] = {}
+    out = []
+    for content, copy in keyed:
+        n = seen[content] = seen.get(content, -1) + 1
+        name = hashlib.sha256(seed.encode() + content + str(n).encode()).digest()
+        copy.id.value = str(uuid.UUID(bytes=name[:16], version=4))
+        out.append(copy)
+    return out

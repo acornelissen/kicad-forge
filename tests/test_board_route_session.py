@@ -74,3 +74,17 @@ def test_route_applies_the_routers_session_on_kicad_10(tmp_path, monkeypatch, fo
 def test_route_applies_the_routers_session_on_kicad_11(tmp_path, monkeypatch, form):
     pcb = _route(tmp_path, monkeypatch, form)
     assert '(generator_version "11.' in pcb.read_text()
+
+
+@pytest.mark.kicad
+@pytest.mark.ipc
+def test_the_same_route_on_kicad_11_gives_the_same_board(tmp_path, monkeypatch):
+    """KiCad gives the items it imports from a session random ids, and
+    writes items in id order, so two identical routes on KiCad 11 wrote two
+    different boards. kforge gives them ids that follow from the board and
+    the routed copper, as KiCad 10's seeded run does."""
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    a = _route(tmp_path / "a", monkeypatch, "fresh")
+    b = _route(tmp_path / "b", monkeypatch, "fresh")
+    assert a.read_bytes() == b.read_bytes()
