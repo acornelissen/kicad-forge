@@ -162,7 +162,7 @@ def best_fit_rotation(
         mirror_scores = _score_angles(mirrored, ev, common)
         mirror_best = min(mirror_scores.values())
         if kicad_half is not None:
-            mirror_angle = min(mirror_scores, key=mirror_scores.get)
+            mirror_angle = min(mirror_scores, key=lambda a: mirror_scores[a])
             mirror_fits = (
                 _worst_pad_fraction(mirrored, ev, common, mirror_angle, kicad_half)
                 <= 1.0

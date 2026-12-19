@@ -37,6 +37,8 @@ class BomGroup:
 
 def _natural_key(ref: str):
     m = re.match(r"^([A-Za-z_]*)(\d+)?(.*)$", ref)
+    if m is None:  # a reference with a line break in it
+        return (ref, -1, "")
     prefix, num, rest = m.groups()
     return (prefix, int(num) if num else -1, rest)
 

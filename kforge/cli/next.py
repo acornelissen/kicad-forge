@@ -120,7 +120,10 @@ def _found_boards(repo: Path) -> list[tuple[str, Path | None, Path | None]]:
     if "sch" in named or "pcb" in named:
         sch = Path(named["sch"]) if "sch" in named else None
         pcb = Path(named["pcb"]) if "pcb" in named else None
-        return [((pcb or sch).stem, sch, pcb)]
+        either = pcb or sch
+        if either is None:
+            raise ForgeError(f"{CONFIG}: [board] names no sch or pcb")
+        return [(either.stem, sch, pcb)]
     found = boards(repo)
     if found:
         return [(n, Path(s) if s else None, Path(p)) for n, s, p in found]

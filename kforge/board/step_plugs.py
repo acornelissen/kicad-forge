@@ -251,7 +251,7 @@ def _assembly(step: _Step):
     for n in step.by_type.get("SHAPE_DEFINITION_REPRESENTATION", []):
         sdr = step.get(n).get("SHAPE_DEFINITION_REPRESENTATION")
         pds = step.get(sdr[0]).get("PRODUCT_DEFINITION_SHAPE") if sdr else None
-        if pds is not None and int(pds[2]) == top:
+        if sdr and pds is not None and int(pds[2]) == top:
             rep = int(sdr[1])
     if rep is None:
         raise ForgeError("the STEP's top assembly has no shape to add plugs to")

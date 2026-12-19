@@ -22,7 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -74,7 +74,7 @@ def _said(output: str) -> str:
 
 
 @contextmanager
-def built_netlist(circuit: Path, keep: Path | None = None) -> Iterator[Path]:
+def built_netlist(circuit: Path, keep: Path | None = None) -> Generator[Path]:
     """Run `circuit` and yield its netlist's path, valid inside the block.
 
     Whatever the circuit prints is passed on. With `keep`, the netlist and

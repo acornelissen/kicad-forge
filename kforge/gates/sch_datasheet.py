@@ -440,7 +440,7 @@ def capacitor_requests(ctx: Context):
     (least uF, part, pin, rule, fact), exactly as this gate gathers them.
     PCB-PLACE asks where each one sits. Raises ForgeError when the netlist
     cannot be exported."""
-    parts = to_design(load_hierarchy(ctx.sch)).parts
+    parts = to_design(load_hierarchy(ctx.sch_path())).parts
     circuit = _Circuit(ctx.netlist().nets, parts)
     facts = load_part_facts(ctx.repo)
     wanted: dict[frozenset, list[tuple[float, str, str, Rule, PartFact]]] = {}
@@ -531,7 +531,7 @@ class SchDatasheet:
         for ref, fact in with_fact:
             for rule in fact.rules:
                 applies = circuit.applies(ref, rule)
-                if applies is None:
+                if applies is None and rule.when is not None:
                     _, token, want = rule.when
                     findings.append(
                         Finding(

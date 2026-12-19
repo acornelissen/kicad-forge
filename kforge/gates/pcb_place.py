@@ -70,6 +70,10 @@ class _NoNetlist(Exception):
     """The netlist could not be exported, so no capacitor could be checked."""
 
 
+def _rounded(point: tuple[float, float]) -> tuple[float, float]:
+    return (round(point[0], 3), round(point[1], 3))
+
+
 def _lands(design, ref: str, pin: str):
     """(part, land) for every pad of `ref` with that number: a pin can have
     several, such as a regulator's tab and its centre lead."""
@@ -235,7 +239,8 @@ def _share_out(reach: list[list[int]], caps: int) -> list[int | None]:
             if j in seen:
                 continue
             seen.add(j)
-            if holder[j] is None or place(holder[j], seen):
+            current = holder[j]
+            if current is None or place(current, seen):
                 holder[j] = i
                 return True
         return False
@@ -294,7 +299,7 @@ class PcbPlace:
                         "(PCB-VIAPAD then asks that they are declared plugged "
                         "or capped)"
                     ),
-                    at=(tuple(round(v, 3) for v in absolute_pad_center(part, land)),),
+                    at=(_rounded(absolute_pad_center(part, land)),),
                 )
             )
 
@@ -458,7 +463,7 @@ class PcbPlace:
                 f"the nearest beyond it, {cap} ({uf:g} uF), is {gap:.2f} mm away, "
                 f"pad edge to pad edge: {cite}"
             ),
-            at=(tuple(round(v, 3) for v in absolute_pad_center(part, land)),),
+            at=(_rounded(absolute_pad_center(part, land)),),
         )
 
     def _unserved(
@@ -516,5 +521,5 @@ class PcbPlace:
             # up: accepting 4 mm does not cover the same pin at 15.
             key=f"{ref}:{pin}:cap@{math.ceil(worst - _EPS_MM)}mm",
             detail=f"{want}; {there}: {cite}",
-            at=(tuple(round(v, 3) for v in absolute_pad_center(part, land)),),
+            at=(_rounded(absolute_pad_center(part, land)),),
         )

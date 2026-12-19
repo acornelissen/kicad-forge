@@ -132,7 +132,7 @@ def label_box(kind: str, s: str, x: float, y: float, angle: int, size: float) ->
 
 
 def _symbol_items(sym: Node, libs: dict[str, Node]) -> list[Item]:
-    at = sym.first("at")
+    at = sym.need("at")
     x, y, angle = _f(at, 0), _f(at, 1), int(float(at.atom(2))) % 360
     mirror_node = sym.first("mirror")
     mirror = mirror_node.atom() if mirror_node is not None else None
@@ -141,7 +141,7 @@ def _symbol_items(sym: Node, libs: dict[str, Node]) -> list[Item]:
     unit_node = sym.first("unit")
     unit = int(unit_node.atom()) if unit_node is not None else 1
     items = []
-    lib = libs.get(sym.first("lib_id").atom())
+    lib = libs.get(sym.need("lib_id").atom())
     if lib is not None:
         pins, shapes, _ = _read(lib)
         boxes = shapes.get(0, []) + shapes.get(unit, [])
@@ -166,7 +166,7 @@ def _symbol_items(sym: Node, libs: dict[str, Node]) -> list[Item]:
         value = p.atom(1)
         if _hidden(p) or not value:
             continue
-        pat = p.first("at")
+        pat = p.need("at")
         # KiCad turns a field's text with its symbol only a quarter at a
         # time: a symbol at 90 or 270 swaps horizontal and vertical text.
         fa = int(float(pat.atom(2))) % 180
@@ -178,7 +178,7 @@ def _symbol_items(sym: Node, libs: dict[str, Node]) -> list[Item]:
 
 
 def _sheet_items(sheet: Node) -> list[Item]:
-    at, size = sheet.first("at"), sheet.first("size")
+    at, size = sheet.need("at"), sheet.need("size")
     x, y = _f(at, 0), _f(at, 1)
     props = sheet.properties()
     name = props.get("Sheetname", "?")
@@ -192,13 +192,13 @@ def _sheet_items(sheet: Node) -> list[Item]:
         s = p.atom(1)
         if p.atom(0) == "Sheetfile":
             s = "File: " + s
-        pat = p.first("at")
+        pat = p.need("at")
         box = text_box(
             s, _f(pat, 0), _f(pat, 1), int(float(pat.atom(2))), _font(p), _justify(p)
         )
         items.append(Item(f"{p.atom(0)} of {owner}", box, owner))
     for pin in sheet.all("pin"):
-        pat = pin.first("at")
+        pat = pin.need("at")
         px, py, pa = _f(pat, 0), _f(pat, 1), int(float(pat.atom(2)))
         # Sheet pin text sits inside the box, beside the pin's flag.
         size = _font(pin)
@@ -222,7 +222,7 @@ def sheet_items(path: Path) -> list[Item]:
         items += _sheet_items(sheet)
     for kind in ("label", "global_label", "hierarchical_label"):
         for lab in root.all(kind):
-            at = lab.first("at")
+            at = lab.need("at")
             box = label_box(
                 kind,
                 lab.atom(),
@@ -233,7 +233,7 @@ def sheet_items(path: Path) -> list[Item]:
             )
             items.append(Item(f"{kind} {lab.atom()!r}", box, ""))
     for t in root.all("text"):
-        at = t.first("at")
+        at = t.need("at")
         lines = t.atom().split("\\n")
         size = _font(t)
         longest = max(lines, key=len)
@@ -270,7 +270,7 @@ def overlaps(path: Path) -> list[str]:
 def frame(path: Path) -> tuple[Box, Box]:
     """The drawing area inside the border, and the title block within it."""
     root = parse_file(path)
-    paper = root.first("paper").atom()
+    paper = root.need("paper").atom()
     if paper not in PAPER:
         raise ValueError(f"{path.name}: paper {paper!r} is not one of {list(PAPER)}")
     w, h = PAPER[paper]
@@ -285,10 +285,10 @@ def outside_frame(path: Path) -> list[str]:
     root = parse_file(path)
     boxes = [(i.what, i.box) for i in sheet_items(path)]
     for w in root.all("wire"):
-        pts = [(_f(p, 0), _f(p, 1)) for p in w.first("pts").all("xy")]
+        pts = [(_f(p, 0), _f(p, 1)) for p in w.need("pts").all("xy")]
         boxes.append((f"wire at {pts[0]}", Box.around(pts)))
     for nc in root.all("no_connect"):
-        at = nc.first("at")
+        at = nc.need("at")
         boxes.append(
             (f"no-connect at {at.atoms()}", Box.around([(_f(at, 0), _f(at, 1))]))
         )

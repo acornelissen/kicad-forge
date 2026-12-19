@@ -285,7 +285,9 @@ def _as_toml(value) -> str:
 def _block_body(text: str) -> str | None:
     """The text between the markers, or None when there is no marker pair."""
     begin = BEGIN_RE.search(text)
-    end = END_RE.search(text, begin.end()) if begin else None
+    if begin is None:
+        return None
+    end = END_RE.search(text, begin.end())
     if end is None:
         return None
     return text[begin.end() : end.start()]

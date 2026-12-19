@@ -78,19 +78,24 @@ class PcbAmpacity:
         for net, spec in sorted(specs.items()):
             need = spec.fault_amps if spec.fault_amps is not None else spec.amps
             which = "fault_amps" if spec.fault_amps is not None else "amps"
+            source = spec.source
+            if need is None or source is None:
+                # net_specs refuses an amps without a source, and specs holds
+                # only nets with amps
+                raise ForgeError(f"{net}: declares no current or no source")
             try:
-                cx, cy, r_min = source_cluster(design, spec.source, net)
+                cx, cy, r_min = source_cluster(design, source, net)
             except ForgeError:
                 where = (
                     "is not on this board"
-                    if spec.source not in design.parts
+                    if source not in design.parts
                     else f"has no pad on {net}"
                 )
                 findings.append(
                     Finding(
                         key=f"{net}:source",
                         detail=(
-                            f"{net}: its source, {spec.source}, {where}: name the "
+                            f"{net}: its source, {source}, {where}: name the "
                             f'part the current comes from as [nets."{net}"] source'
                         ),
                     )
@@ -98,8 +103,8 @@ class PcbAmpacity:
                 continue
             if spec.load is not None:
                 far = reach(design, net, spec.load, cx, cy)
-                if far is None or spec.load == spec.source:
-                    if spec.load == spec.source:
+                if far is None or spec.load == source:
+                    if spec.load == source:
                         why = f"{spec.load} is its source"
                     elif spec.load not in design.parts:
                         why = f"its load, {spec.load}, is not on this board"
@@ -116,13 +121,13 @@ class PcbAmpacity:
                     )
                     continue
             else:
-                far = far_end(design, net, spec.source, cx, cy)
+                far = far_end(design, net, source, cx, cy)
             if far is None:
                 findings.append(
                     Finding(
                         key=f"{net}:no-load",
                         detail=(
-                            f"{net}: no part but {spec.source} has a pad on it, "
+                            f"{net}: no part but {source} has a pad on it, "
                             "so the current has nowhere to go"
                         ),
                     )
@@ -140,7 +145,7 @@ class PcbAmpacity:
                         detail=(
                             f"{net}: its narrowest copper"
                             + (f" to {spec.load}" if spec.load else "")
-                            + f", {r_at:.1f} mm from {spec.source}'s pads, carries {amps:.2f} A at "
+                            + f", {r_at:.1f} mm from {source}'s pads, carries {amps:.2f} A at "
                             f"{spec.rise_k:g} K rise; it must carry {need:g} A "
                             f"({which}). Widen the track or pour there"
                         ),

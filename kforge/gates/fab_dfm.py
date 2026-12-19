@@ -77,7 +77,7 @@ import math
 
 from kforge import ForgeError
 from kforge.board.rules import OZ_MM, ROUNDING_MM, RULE_LIMITS
-from kforge.facts import load_fab_profile
+from kforge.facts import FabProfile, load_fab_profile
 from kforge.gates.base import Context, Finding, finish, na
 from kforge.gates.pcb_armed import RULES_FIX
 
@@ -197,7 +197,7 @@ class FabDfm:
 
         # key, value, floor, subject phrase (which names the thing in full, so a
         # finding never prints its own key twice), and the profile cited
-        checks: list[tuple[str, float, float, str, object]] = []
+        checks: list[tuple[str, float | None, float | None, str, FabProfile]] = []
 
         # Track and space move with copper weight, so they need the board's
         # copper weight before they can be looked up at all.

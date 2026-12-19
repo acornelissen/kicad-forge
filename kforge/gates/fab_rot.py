@@ -136,7 +136,7 @@ class FabRot:
             fact = rotations.on(part.lcsc, part.footprint)
             placed = resolve_placement(part.footprint, fact, nonpolar, fact_pads(part))
             why = _REFUSALS.get(placed.status)
-            if why is None:
+            if why is None or fact is None:  # a part with no fact is in `missing`
                 continue
             findings.append(
                 Finding(

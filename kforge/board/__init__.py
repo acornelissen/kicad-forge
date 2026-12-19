@@ -24,6 +24,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -629,7 +630,7 @@ def _no_vias_in_pads(dsn: str) -> str:
     return dsn.replace("(structure", "(structure\n    (control (via_at_smd off))", 1)
 
 
-def _keep_clear(dsn: str, pads: list[dict], pours: list[dict] = ()) -> str:
+def _keep_clear(dsn: str, pads: list[dict], pours: Sequence[dict] = ()) -> str:
     """Give the router a keepout over each pad that has no net and a
     clearance of its own, which KiCad's export leaves out (see
     _swig39._keep_clear_pads). Each is the pad grown by its clearance, so
@@ -741,7 +742,7 @@ def route(
     passes: int = 20,
     timeout_s: int = 1800,
     fresh: bool = False,
-    nets: list[str] = (),
+    nets: Sequence[str] = (),
 ) -> RouteReport:
     """Autoroute pcb with Freerouting and write the result back into it.
 
@@ -830,8 +831,8 @@ def stitch(
     via_pad_mm: float | None = None,
     track_mm: float = 0.25,
     search_mm: float = 3.0,
-    pads: list[str] = (),
-    in_pads: list[str] = (),
+    pads: Sequence[str] = (),
+    in_pads: Sequence[str] = (),
     have_mm: float = 1.0,
 ) -> StitchReport:
     """Join a plane net's stranded copper to its plane with vias.
@@ -869,7 +870,13 @@ def stitch(
             if not m or m.group(2) not in nets or m.group(1) == "Zone":
                 continue
             if m.group(1) == "Pad":
-                key = ("pad", m.group(3), _PAD.match(item["description"]).group(1))
+                numbered = _PAD.match(item["description"])
+                if numbered is None:
+                    raise ForgeError(
+                        f"stitch: cannot name the pad in {item['description']!r}; "
+                        "number it, or stitch it with --pad"
+                    )
+                key = ("pad", m.group(3), numbered.group(1))
                 target = {
                     "kind": "pad",
                     "ref": key[1],
@@ -1308,8 +1315,13 @@ def _class_vias(pcb: Path, refs: list[str]) -> dict[str, tuple[float, float]]:
 
     parts = load_pcb(pcb).parts
     nets = sorted(
-        {land.net for ref in refs if ref in parts for land in parts[ref].lands}
-        - {None, ""}
+        {
+            land.net
+            for ref in refs
+            if ref in parts
+            for land in parts[ref].lands
+            if land.net
+        }
     )
     classes = _net_classes(pcb, nets)
     if classes is None:

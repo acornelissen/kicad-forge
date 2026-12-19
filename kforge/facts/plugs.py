@@ -40,6 +40,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from kforge import ForgeError
 from kforge.config import read_toml
@@ -118,7 +119,7 @@ def _read(path: Path) -> PlugFact:
     height = _size(data, "height_mm", where)
     if height <= base:
         raise ForgeError(f"{where}: height_mm must be above base_mm")
-    common = {
+    common: dict[str, Any] = {
         "lcsc": lcsc,
         "mpn": str(data["mpn"]).strip(),
         "footprint": str(data["footprint"]).strip(),

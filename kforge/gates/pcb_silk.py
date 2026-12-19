@@ -36,7 +36,7 @@ def _owner(desc: str) -> str | None:
 
 def _same_footprint(v) -> bool:
     owners = [_owner(i.get("description", "")) for i in v.get("items", [])]
-    return len(owners) == 2 and owners[0] and owners[0] == owners[1]
+    return len(owners) == 2 and bool(owners[0]) and owners[0] == owners[1]
 
 
 def _detail(v) -> str:

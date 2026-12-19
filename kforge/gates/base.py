@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
+from kforge import ForgeError
 from kforge.config import NetSpec, board_config, board_names, net_config, net_specs
 from kforge.gates.overrides import Override
 from kforge.kicad import drc_json, erc_json
@@ -81,6 +82,16 @@ class Context:
         default=None, init=False, repr=False, compare=False
     )
 
+    def pcb_path(self) -> Path:
+        if self.pcb is None:
+            raise ForgeError("this check reads a board file, and the run has none")
+        return self.pcb
+
+    def sch_path(self) -> Path:
+        if self.sch is None:
+            raise ForgeError("this check reads a schematic, and the run has none")
+        return self.sch
+
     def extra(self, key: str, default: Any = None) -> Any:
         return self.extras.get(key, default)
 
@@ -117,13 +128,13 @@ class Context:
         """Parsed self.pcb, memoized: a stage run shares one Context across
         every gate, and several gates each read the same board file."""
         if self._pcb_design is None:
-            self._pcb_design = load_pcb(self.pcb)
+            self._pcb_design = load_pcb(self.pcb_path())
         return self._pcb_design
 
     def load_sch(self) -> SchDocument:
         """Parsed self.sch, memoized the same way as load_pcb()."""
         if self._sch_doc is None:
-            self._sch_doc = load_sch(self.sch)
+            self._sch_doc = load_sch(self.sch_path())
         return self._sch_doc
 
     def netlist(self) -> Design:
@@ -134,13 +145,13 @@ class Context:
         schematic. A stage shares one Context, so it should pay for one.
         """
         if self._netlist is None:
-            self._netlist = netlist_from_sch(self.sch)
+            self._netlist = netlist_from_sch(self.sch_path())
         return self._netlist
 
     def erc_report(self) -> dict:
         """KiCad's ERC for self.sch, memoized: SCH-ERC and FAB-ERC both read it."""
         if self._erc is None:
-            self._erc = erc_json(self.sch)
+            self._erc = erc_json(self.sch_path())
         return self._erc
 
     def drc_report(self) -> dict:
@@ -157,7 +168,7 @@ class Context:
         exception would make one early failure permanent for the run.
         """
         if self._drc is None:
-            self._drc = drc_json(self.pcb)
+            self._drc = drc_json(self.pcb_path())
         return self._drc
 
 

@@ -110,7 +110,10 @@ def _chain(top: str, path: str) -> list[str]:
     out = []
     while path != top:
         out.append(path)
-        path = _parent(path)
+        parent = _parent(path)
+        if parent is None:
+            raise ForgeError(f"sheet {path} is not under {top}")
+        path = parent
     return list(reversed(out))
 
 
@@ -452,19 +455,20 @@ def _groups(refs: list[str], comps, syms, tags) -> list[tuple[str | None, list[s
     if not anchors:
         groups[None] = []
     while rest:
-        best = None
-        for r in rest:
-            for g, members in groups.items():
-                score = sum(aff.get((r, m), 0.0) for m in members)
-                if best is None or score > best[0]:
-                    best = (score, r, g)
-        score, r, g = best
+        score, r, g = max(
+            (
+                (sum(aff.get((r, m), 0.0) for m in members), r, g)
+                for r in rest
+                for g, members in groups.items()
+            ),
+            key=lambda t: t[0],
+        )
         if score == 0.0 and None not in groups:
             groups[None] = []
         target = g if score > 0.0 else None
         groups[target].append(r)
         rest.remove(r)
-    ordered = [(g, groups[g]) for g in anchors]
+    ordered: list[tuple[str | None, list[str]]] = [(g, groups[g]) for g in anchors]
     if groups.get(None):
         ordered.append((None, groups[None]))
     return ordered

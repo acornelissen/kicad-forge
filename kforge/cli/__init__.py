@@ -36,7 +36,8 @@ def _cmd_gate(args: argparse.Namespace) -> int:
             return repo / path
         return path
 
-    if args.sch and not given(args.sch).exists():
+    sch_given = given(args.sch)
+    if sch_given is not None and not sch_given.exists():
         raise ForgeError(
             f"schematic not found: {args.sch} (looked in the current folder "
             f"and under {repo})"
@@ -73,7 +74,10 @@ def _cmd_gate(args: argparse.Namespace) -> int:
         )
     # A board is its KiCad project's folder, known by that folder's path in
     # the repo: one repo can hold several, and two may share a folder name.
-    names = board_names(repo, pcb or sch)
+    either = pcb or sch
+    if either is None:
+        raise ForgeError(f"no board or schematic found in {repo}")
+    names = board_names(repo, either)
     board = names[0]
     accepts = [a.partition("=") for a in args.accept]
     bad = [g for g, _, key in accepts if not key]
@@ -652,7 +656,7 @@ def _cmd_facts_verify_rotation(args: argparse.Namespace) -> int:
             f"  {result.lcsc} also sits on {others}; "
             f"this residual is for {result.footprint or '(no footprint)'}"
         )
-    if m.correction_deg is None:
+    if m.correction_deg is None or m.residual_mm is None:
         print(f"  INCONCLUSIVE: {m.note}")
         if result.marks_deg is not None and existing == result.marks_deg:
             print(
