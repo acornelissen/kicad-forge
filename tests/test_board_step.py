@@ -66,6 +66,7 @@ _MODELS = Path(
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 @pytest.mark.skipif(
     not _MODELS.is_dir(), reason="KiCad's 3D model library not installed"
 )
@@ -90,6 +91,7 @@ def test_export_step_writes_every_modelled_part(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 @pytest.mark.skipif(
     not _MODELS.is_dir(), reason="KiCad's 3D model library not installed"
 )

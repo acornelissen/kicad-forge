@@ -279,6 +279,7 @@ _MODELS = Path(
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 @pytest.mark.skipif(
     not _MODELS.is_dir(), reason="KiCad's 3D model library not installed"
 )

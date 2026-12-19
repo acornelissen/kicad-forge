@@ -1,8 +1,12 @@
 import os
 import shutil
+import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
+
+from kforge import ForgeError
 
 # The reference boards live in their own repos. Point these at checkouts to
 # run the tests marked `corpus` and `icarus_corpus`; unset, those tests skip.
@@ -24,17 +28,45 @@ def _have_kicad() -> bool:
     )
 
 
+def _have_pcbnew() -> bool:
+    """Whether a Python with pcbnew is on this machine. KiCad 11 ships none."""
+    try:
+        from kforge.board import kicad_python
+    except ImportError:
+        return False
+    try:
+        exe = kicad_python()
+    except ForgeError:
+        return False
+    try:
+        with tempfile.TemporaryDirectory(prefix="kforge-python-") as empty:
+            r = subprocess.run(
+                [exe, "-c", "import pcbnew"],
+                capture_output=True,
+                check=False,
+                timeout=60,
+                cwd=empty,
+            )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0
+
+
 def pytest_collection_modifyitems(config, items):
     skip_corpus = pytest.mark.skip(reason="set KFORGE_CORPUS to an IDEN45 checkout")
     skip_kicad = pytest.mark.skip(reason="kicad-cli not present")
+    skip_pcbnew = pytest.mark.skip(reason="no Python with KiCad's pcbnew found")
     skip_icarus = pytest.mark.skip(
         reason="set KFORGE_ICARUS_CORPUS to an ICARUS checkout"
     )
+    have_pcbnew = _have_pcbnew() if any("pcbnew" in i.keywords for i in items) else True
     for item in items:
         if "corpus" in item.keywords and not CORPUS.exists():
             item.add_marker(skip_corpus)
         if "kicad" in item.keywords and not _have_kicad():
             item.add_marker(skip_kicad)
+        if "pcbnew" in item.keywords and not have_pcbnew:
+            item.add_marker(skip_pcbnew)
         if "icarus_corpus" in item.keywords and not ICARUS.exists():
             item.add_marker(skip_icarus)
 

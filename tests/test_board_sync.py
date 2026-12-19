@@ -61,6 +61,7 @@ def _nets_by_pad(design):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_new_board_has_every_part_and_every_pad_on_its_net(tmp_path):
     pcb = tmp_path / "small.kicad_pcb"
     report = sync(SMALL, pcb, copper_layers=4, thickness_mm=0.8)
@@ -83,6 +84,7 @@ def test_new_board_has_every_part_and_every_pad_on_its_net(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_resync_keeps_positions_replaces_changed_footprints_removes_stale(tmp_path):
     pcb = tmp_path / "small.kicad_pcb"
     sync(SMALL, pcb, placements={"R2": (10.0, 5.0, 90.0, "F")})
@@ -111,6 +113,7 @@ def test_resync_keeps_positions_replaces_changed_footprints_removes_stale(tmp_pa
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_resync_removes_a_stale_part_and_still_updates_the_rest(tmp_path):
     """Removing a footprint corrupts SWIG's type registry for the rest of
     the process, so a sync that removed a stale part first and then set the
@@ -130,6 +133,7 @@ def test_resync_removes_a_stale_part_and_still_updates_the_rest(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_resync_replaces_a_changed_footprint_on_the_back_and_keeps_it_there(tmp_path):
     """A part on B.Cu whose footprint changes is replaced on its side, in its
     place. The replacement used to be flipped before it was on the board,
@@ -164,6 +168,7 @@ def test_resync_replaces_a_changed_footprint_on_the_back_and_keeps_it_there(tmp_
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_outline_and_placements_use_the_drawing_frame(tmp_path):
     """The DXF's own frame (mm, y up, its origin at the bottom-left) is the
     frame placements are written in, so a mechanical model and a placement
@@ -210,6 +215,7 @@ def test_refuses_a_placement_for_a_part_not_in_the_netlist(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_cli_syncs_with_a_placement_file(tmp_path, capsys):
     from kforge.cli import main
 
@@ -256,6 +262,7 @@ def test_cli_refuses_a_placement_without_coordinates(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_refresh_reloads_a_changed_library_footprint_and_keeps_its_place(tmp_path):
     """A library fix must reach the board without rebuilding it: a rebuilt
     board loses everything set only in the board file, such as its stackup."""
@@ -298,6 +305,7 @@ def test_refresh_reloads_a_changed_library_footprint_and_keeps_its_place(tmp_pat
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_keeps_library_bom_attributes_and_keeps_dnp_parts_out_of_assembly(tmp_path):
     """A test pad's footprint excludes itself from the BOM and the position
     files; the netlist saying nothing must not undo that. A part marked DNP
@@ -332,6 +340,7 @@ _R3 = (
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_a_part_fitted_again_goes_back_into_the_position_files(tmp_path):
     """Sync only ever switched the exclusions on. Mark R3
     do-not-populate, sync, clear the mark, sync: it stayed out of the
@@ -353,6 +362,7 @@ def test_a_part_fitted_again_goes_back_into_the_position_files(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_a_kept_footprint_keeps_its_librarys_own_exclusions(tmp_path):
     """Clearing the flags on a kept part must not clear what its library
     footprint says of itself: a test pad is never bought or placed."""
@@ -373,6 +383,7 @@ def test_a_kept_footprint_keeps_its_librarys_own_exclusions(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_planes_fill_and_keepouts_block_copper(tmp_path):
     """--zone pours a net over the whole outline on one layer and fills it;
     --keepout turns a DXF layer's extent into a no-copper rule area on every
@@ -414,6 +425,7 @@ def test_planes_fill_and_keepouts_block_copper(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_pours_fill_a_drawn_outline_above_the_planes(tmp_path):
     """pours draws a net's copper over an outline of its own, in the
     outline drawing's frame: the battery path's pour between a connector
@@ -470,6 +482,7 @@ def test_pours_refuse_an_outline_of_under_three_points(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_parts_keepouts_block_footprints_loop_by_loop(tmp_path):
     """--parts-keepout turns each closed loop on a DXF layer into its own
     rule area that refuses footprints and allows copper: the corridor an FPC
@@ -512,6 +525,7 @@ def test_parts_keepouts_block_footprints_loop_by_loop(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_a_parts_keepout_does_not_reach_the_router(tmp_path):
     """KiCad's export writes a rule area that refuses only footprints as a
     copper keep-out, so the router would not run under an FPC corridor
@@ -535,6 +549,7 @@ def test_a_parts_keepout_does_not_reach_the_router(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_the_same_sync_gives_the_same_board(tmp_path):
     """KiCad gives each new item a random id, writes items in id order and
     hands them to the router in that order: two syncs of one netlist routed
@@ -550,6 +565,7 @@ def test_the_same_sync_gives_the_same_board(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_a_second_sync_gives_no_id_twice(tmp_path):
     """The ids follow from the board as it is on disk, so a sync onto a
     board the same sync made does not hand out its ids again."""
@@ -584,6 +600,7 @@ def test_parts_keepout_refuses_a_layer_with_an_open_loop(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_sync_prints_no_netlist_field_on_the_silkscreen(tmp_path):
     """sync copies every netlist field (LCSC, MPN, SKiDL's source line) onto
     its footprint. pcbnew adds a new field visible on the silkscreen at the
@@ -606,6 +623,7 @@ def test_sync_prints_no_netlist_field_on_the_silkscreen(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_labels_clear_the_silkscreen_or_go_to_fab(tmp_path):
     """Packed parts leave their library-default reference labels on each
     other's pads and outlines. labels moves each to a spot clear of pads,
@@ -663,6 +681,7 @@ def _labels_and_pads(pcb):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_a_label_is_never_nearer_a_neighbours_pad_than_its_own(tmp_path):
     """A row of test points 2.54 mm apart under the board's top edge: with
     no room above, each label slid along the row until it was clear, and
@@ -689,6 +708,7 @@ def test_a_label_is_never_nearer_a_neighbours_pad_than_its_own(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_unroute_can_take_out_only_the_named_nets(tmp_path):
     """Moving one connector should not cost a whole board's routing: unroute
     --net takes out that connector's nets, locked or not, and leaves the
@@ -718,6 +738,7 @@ def test_unroute_can_take_out_only_the_named_nets(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_clean_removes_dangling_tracks(tmp_path):
     """Moving a connector leaves the stubs that met its old pads. clean
     takes out every track KiCad's DRC calls dangling, as it does vias."""
@@ -751,6 +772,7 @@ def test_clean_removes_dangling_tracks(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_creating_a_board_keeps_the_project_file(tmp_path):
     """Design rules and net classes live in the .kicad_pro. Creating a new
     board beside one wrote KiCad's defaults over it: dyad.ink's half-b lost
@@ -787,6 +809,7 @@ def _declare_via_in_pad(pcb, tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_stitch_puts_a_via_in_a_pad_only_as_a_last_resort(tmp_path):
     """Albert (dyad.ink, 2026-09-27): via-in-pad where there is no other
     choice, on a board built with plugged and capped vias. With no room
@@ -809,6 +832,7 @@ def test_stitch_puts_a_via_in_a_pad_only_as_a_last_resort(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_fixvias_keeps_an_in_pad_via_it_cannot_move_on_a_declared_board(tmp_path):
     """On a board declared for via-in-pad, a GND via in its own pad with no
     clear spot nearby stays; fixvias used to delete it as a stuck plane
@@ -838,6 +862,7 @@ def test_fixvias_keeps_an_in_pad_via_it_cannot_move_on_a_declared_board(tmp_path
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_fixvias_leaves_a_microvia_alone(tmp_path):
     """A laser microvia in its own pad is the HDI design, not a router's
     mistake: fixvias sized every via to the net class's through via and
@@ -885,6 +910,7 @@ def test_fixvias_leaves_a_microvia_alone(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_copper_drawn_as_shapes_is_an_obstacle(tmp_path):
     """A net tie's copper is a footprint shape, not a pad; kforge's obstacle
     list held only pads and tracks, so on dyad.ink's half-b fixvias kept
@@ -917,6 +943,7 @@ def test_copper_drawn_as_shapes_is_an_obstacle(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_stitch_search_leaves_no_gap_a_via_spot_fits_in(tmp_path):
     """dyad.ink Rev B main, 2026-12-13: stitch --pad C2:2 found no clear
     spot, but a via fitted 0.3 mm off the pad's edge, in a pocket about
@@ -975,6 +1002,7 @@ _FID = (
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_a_part_out_of_the_bom_is_out_of_the_position_files_too(tmp_path):
     """KiCad's fiducial footprint excludes itself from the BOM only. Sync
     left it in the position files, a state PCB-CPL refuses: a part nobody
@@ -991,6 +1019,7 @@ def test_a_part_out_of_the_bom_is_out_of_the_position_files_too(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_the_router_is_told_of_a_pad_with_a_clearance_of_its_own(tmp_path):
     """KiCad's fiducial pad asks for 0.6 mm of bare board around it, and its
     Specctra export says nothing of it: Freerouting ran two tracks 0.4 mm
@@ -1026,6 +1055,7 @@ def test_dsn_keeps_the_router_clear_of_such_pads():
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_dsn_export_reports_each_pour_as_a_polygon_to_keep_clear(tmp_path):
     """A pour is copper the router cannot see as an obstacle: on dyad.ink Rev
     B main, Freerouting ran other nets across the VBAT pour on F.Cu and cut
@@ -1059,6 +1089,7 @@ def test_dsn_export_reports_each_pour_as_a_polygon_to_keep_clear(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_dsn_export_keeps_every_piece_of_an_inset_pour(tmp_path):
     """A pour with a narrow neck comes apart when inset: each piece must
     reach the router, or one is left open to it."""
@@ -1083,6 +1114,7 @@ def test_dsn_export_keeps_every_piece_of_an_inset_pour(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_dsn_export_for_named_nets_still_keeps_clear_of_pours(tmp_path):
     """A route of a few nets drops the outer pours from its copy, and read
     their outlines after: the router got none, and on dyad.ink Rev B main
@@ -1158,6 +1190,7 @@ def test_dsn_refuses_a_pin_it_cannot_place():
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 @pytest.mark.skipif(
     not FREEROUTING.exists() or _java_major() < 25,
     reason="needs Freerouting 2.4 cached and Java 25 (KFORGE_JAVA)",
@@ -1198,6 +1231,7 @@ def test_the_router_keeps_its_distance_from_a_netted_pad_that_asks_for_more(tmp_
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 @pytest.mark.skipif(
     not FREEROUTING.exists() or _java_major() < 25,
     reason="needs Freerouting 2.4 cached and Java 25 (KFORGE_JAVA)",
@@ -1226,6 +1260,7 @@ def test_route_leaves_nothing_unconnected(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_stitch_joins_every_pad_of_a_plane_net_to_its_plane(tmp_path):
     """Nothing routed, GND poured on In1: every GND pad is left unconnected
     until stitch fans each one out to a via on the plane."""
@@ -1286,6 +1321,7 @@ def _small_4layer(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_fanout_gives_each_pad_a_locked_stub_and_via_and_unroute_keeps_them(tmp_path):
     """Fanout is the step a person does before routing a tight part: a short
     thin stub off each pad, ending in a via. The stubs are locked so the
@@ -1308,6 +1344,7 @@ def test_fanout_gives_each_pad_a_locked_stub_and_via_and_unroute_keeps_them(tmp_
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_fanout_names_what_blocks_a_pad_it_cannot_fan_out(tmp_path):
     """dyad.ink Rev B main, 2026-12-12: fanout said 'not placed: J1:A6' at
     every length, and the cause, a resistor's pad in the stubs' way, took a
@@ -1344,6 +1381,7 @@ def _via_sizes(pcb) -> dict[str, set[tuple[float, float]]]:
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_fanout_vias_are_their_net_class_s_size(tmp_path):
     """Fanout's fixed 0.40/0.20 via came out under a board's 0.45 mm
     minimum (MRBP v3, 2026-10-15), as stitch's once did. Each via is its
@@ -1372,6 +1410,7 @@ def test_fanout_vias_are_their_net_class_s_size(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_fanout_takes_a_via_size_when_given_one(tmp_path):
     from kforge.board import fanout
 
@@ -1386,6 +1425,7 @@ def _gnd_land(pcb, ref):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_stitch_pad_target_drops_a_via_beside_a_named_pad(tmp_path):
     """dyad.ink (2026-10-03): a converter's ground pads reached the plane
     through 3 to 19 mm of pour because nothing was stranded, so stitch never
@@ -1420,6 +1460,7 @@ def test_stitch_pad_target_drops_a_via_beside_a_named_pad(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_stitch_keeps_another_nets_copper_out_of_a_pour(tmp_path):
     """dyad.ink Rev B main (2026-12-12): stitch joined C4's ground pad to a
     via by a track straight across the VBAT pour on F.Cu and cut it in two.
@@ -1468,6 +1509,7 @@ def _small_with_pour(tmp_path, layers, outline):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_fanout_to_pour_joins_a_pad_to_its_pour_on_another_layer(tmp_path):
     """dyad.ink Rev B (2026-12-13): the router joined a charger's 0.4 mm
     ball to its B.Cu SYS pour in some runs and not others. fanout --to-pour
@@ -1487,6 +1529,7 @@ def test_fanout_to_pour_joins_a_pad_to_its_pour_on_another_layer(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_fanout_to_pour_on_the_pads_own_layer_needs_no_via(tmp_path):
     from kforge.board import fanout
 
@@ -1498,6 +1541,7 @@ def test_fanout_to_pour_on_the_pads_own_layer_needs_no_via(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_fanout_to_pour_names_a_pad_it_cannot_reach(tmp_path):
     from kforge.board import fanout
 
@@ -1510,6 +1554,7 @@ def test_fanout_to_pour_names_a_pad_it_cannot_reach(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_stitch_pad_target_drops_a_via_beside_every_pad_with_that_number(tmp_path):
     """A U.FL receptacle's two ground pads are both pad 2, either side of
     the centre pin (dyad.ink's antenna relay, 2026-10-06). A coplanar line
@@ -1542,6 +1587,7 @@ def test_stitch_pad_target_drops_a_via_beside_every_pad_with_that_number(tmp_pat
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_stitch_in_pad_puts_a_via_at_the_pad_centre_only_on_a_declared_board(tmp_path):
     """Espressif's WROOM-1U land pattern (datasheet v1.8, fig. 11-2) draws
     thermal vias in the module's EPAD. in_pads drops one at the centre of
@@ -1566,6 +1612,7 @@ def test_stitch_in_pad_puts_a_via_at_the_pad_centre_only_on_a_declared_board(tmp
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_stitch_never_leaves_a_spacing_violation(tmp_path):
     """Every via and track stitch adds is checked by KiCad's own DRC, and any
     one it flags is taken out again and reported, never left in."""
@@ -1578,6 +1625,7 @@ def test_stitch_never_leaves_a_spacing_violation(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_clean_removes_dangling_vias_even_locked_ones(tmp_path):
     """A fanout via the router never used dangles, and KiCad's own cleanup
     skips it because fanout locks it. clean takes it out and keeps the stub."""
@@ -1631,6 +1679,7 @@ def _gnd_vias(pcb):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_clean_keeps_a_via_that_is_a_pads_only_way_to_its_plane(tmp_path):
     """A stitch via was reported as dangling, clean took it out, and the pad
     it tied to the ground plane was left open while every command exited 0.
@@ -1653,6 +1702,7 @@ def test_clean_keeps_a_via_that_is_a_pads_only_way_to_its_plane(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_clean_judges_vias_on_freshly_filled_pours(tmp_path):
     """DRC reads the fills saved in the file. A pour drawn or changed since
     the last fill is not there for it, so a via into that pour looks tied on
@@ -1705,6 +1755,7 @@ def test_dsn_forbids_vias_in_smd_pads():
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_fixvias_moves_a_via_out_of_its_pad_and_keeps_it_connected(tmp_path):
     """A router's via dropped inside an SMD pad is moved to the nearest spot
     whose hole clears every SMD pad, with a track from the pad to it; the
@@ -1756,6 +1807,7 @@ def test_fixvias_moves_a_via_out_of_its_pad_and_keeps_it_connected(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_fixvias_moves_a_via_whose_ring_laps_a_pad(tmp_path):
     """dyad.ink main, 2026-10-04: a via 0.196 mm off C8's pad had its hole
     clear and its ring on the pad, which a tented build cannot cover.
@@ -1800,6 +1852,7 @@ def test_fixvias_moves_a_via_whose_ring_laps_a_pad(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_stitch_never_laps_a_via_ring_onto_a_pad(tmp_path):
     from kforge.board import stitch
     from kforge.model.vias import vias_touching_pads
@@ -1810,6 +1863,7 @@ def test_stitch_never_laps_a_via_ring_onto_a_pad(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_stitch_never_puts_a_via_in_a_pad(tmp_path):
     from kforge.board import stitch
     from kforge.model.vias import vias_in_pads
@@ -1820,6 +1874,7 @@ def test_stitch_never_puts_a_via_in_a_pad(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_stitch_searches_the_whole_stranded_island(tmp_path):
     """DRC names one end of a stranded GND track. On dyad.ink's main board
     that end sat in J6's pad row, boxed in by the next pads, while the far end
@@ -1869,6 +1924,7 @@ def test_stitch_searches_the_whole_stranded_island(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_join_draws_each_pad_pair_straight_out_then_across(tmp_path):
     """join connects pad n of one part to pad n of another (or pad N+1-n
     with mirror) with three tracks: out of each pad towards the other part
@@ -1896,6 +1952,7 @@ def test_join_draws_each_pad_pair_straight_out_then_across(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_join_leads_leave_each_pad_along_its_part_not_towards_the_other(tmp_path):
     """The lead runs straight out along the part's own axis; only the middle
     run crosses over. A lead aimed at the other part's origin sloped with
@@ -1930,6 +1987,7 @@ def test_join_leads_leave_each_pad_along_its_part_not_towards_the_other(tmp_path
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_join_with_pads_draws_only_those_pairs(tmp_path):
     """A coaxial receptacle's centre pin is the one track to draw; its
     ground pads share one number and belong to the pour. pads limits join
@@ -1954,6 +2012,7 @@ def test_join_with_pads_draws_only_those_pairs(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_join_refuses_a_pad_the_part_does_not_have(tmp_path):
     from kforge.board import join
 
@@ -1968,6 +2027,7 @@ def test_join_refuses_a_pad_the_part_does_not_have(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_join_refuses_a_pair_on_two_nets(tmp_path):
     """Pairing the wrong pads would short two nets; join says which."""
     from kforge.board import join
@@ -2075,6 +2135,7 @@ def _widths(pcb, net):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_widen_widens_a_net_s_tracks_and_leaves_other_nets_alone(tmp_path):
     """A router leaves a power net at its class width. widen takes each of
     that net's tracks to the asked width where it clears other copper, and
@@ -2093,6 +2154,7 @@ def test_widen_widens_a_net_s_tracks_and_leaves_other_nets_alone(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_widen_stops_short_of_another_net_s_copper(tmp_path):
     """Asked for more than fits beside another net's pad, a track gets the
     widest step that still clears it, never less than it had, and KiCad's
@@ -2118,6 +2180,7 @@ def test_widen_stops_short_of_another_net_s_copper(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_widen_necks_down_to_the_pad_a_track_enters(tmp_path):
     """A track wider than the pad it enters heats that end of a two-pad part
     faster in reflow and can tombstone it. widen keeps the last stretch into
@@ -2178,6 +2241,7 @@ def _fake_java(tmp_path, on_jar: str) -> Path:
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_a_router_that_fails_leaves_the_boards_routing_alone(tmp_path, monkeypatch):
     """route --fresh deleted the unlocked tracks and saved the board before
     Freerouting ran. A failed router, a missing Java or a timeout then left
@@ -2196,6 +2260,7 @@ def test_a_router_that_fails_leaves_the_boards_routing_alone(tmp_path, monkeypat
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_a_router_that_hangs_is_an_error_not_a_traceback(tmp_path, monkeypatch):
     from kforge.board import route
 
@@ -2297,6 +2362,7 @@ def _placed_and_locked(tmp_path) -> Path:
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_a_placement_that_would_move_a_locked_part_is_refused(tmp_path):
     """Nothing in kforge read a footprint's lock. A lock is someone saying
     'do not move this', and a placement file moved it anyway."""
@@ -2313,6 +2379,7 @@ def test_a_placement_that_would_move_a_locked_part_is_refused(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 @pytest.mark.parametrize(
     "change",
     [(10.0, 20.0, 90.0, "F"), (10.0, 20.0, 0.0, "B")],
@@ -2325,6 +2392,7 @@ def test_turning_or_flipping_a_locked_part_is_moving_it(tmp_path, change):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_a_placement_that_agrees_with_a_locked_part_is_fine(tmp_path):
     """The same placement file is replayed on every sync. Locking a part
     where the file already puts it must not stop the next sync."""
@@ -2359,6 +2427,7 @@ _CROWDED = {
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_a_replaced_footprint_keeps_its_label_where_labels_put_it(tmp_path):
     """Sync replaced U1 and U2 with new copies of their footprints, which
     came back with the library's reference label on silk: seven overlaps
@@ -2393,6 +2462,7 @@ def test_a_replaced_footprint_keeps_its_label_where_labels_put_it(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_a_replaced_footprint_keeps_its_lock(tmp_path):
     pcb = _placed_and_locked(tmp_path)
     report = sync(SMALL, pcb, outline=OUTLINE, placements=_WHERE, refresh=True)
@@ -2402,6 +2472,7 @@ def test_a_replaced_footprint_keeps_its_lock(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_the_layout_report_says_which_parts_are_locked(tmp_path):
     from kforge.board.place import board_layout
 
@@ -2427,6 +2498,7 @@ def _schematic_paths(pcb) -> dict:
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_a_footprint_points_at_its_schematic_symbol(tmp_path):
     """KiCad's Update PCB from Schematic matches a footprint to a symbol by
     this path, and cross-probing follows it. A board synced without it has
@@ -2444,6 +2516,7 @@ def test_a_footprint_points_at_its_schematic_symbol(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_a_board_synced_before_gains_its_paths_and_keeps_its_places(tmp_path):
     from tests.test_sch_netlist import R1, _hier
 
@@ -2467,6 +2540,7 @@ def test_a_board_synced_before_gains_its_paths_and_keeps_its_places(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_a_netlist_from_another_tool_leaves_a_footprints_path_alone(tmp_path):
     """A SKiDL netlist cannot say which symbol a part is. Syncing from one
     must not unlink a board KiCad has linked, even where the footprint is
@@ -2512,6 +2586,7 @@ def _three_tracks(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_unroute_says_what_it_removed_and_what_it_left(tmp_path, capsys):
     """It printed only what was left, so a board that lost its routing by
     mistake gave no sign of how much went."""
@@ -2526,6 +2601,7 @@ def test_unroute_says_what_it_removed_and_what_it_left(tmp_path, capsys):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 @pytest.mark.parametrize(
     "command, says",
     [
@@ -2554,6 +2630,7 @@ def test_a_dry_run_says_what_would_change_and_writes_nothing(
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_a_dry_run_and_a_real_run_report_the_same(tmp_path, capsys):
     from kforge.cli import main
 
@@ -2625,6 +2702,7 @@ def test_a_net_or_part_the_board_lacks_is_refused_before_anything_runs(
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_labels_on_a_board_with_no_outline_says_so(tmp_path):
     """pcbnew crashed looking for an outline that is not there, and the
     error was "killed by signal 11"."""
@@ -2648,6 +2726,7 @@ def test_join_needs_two_parts(tmp_path, capsys):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_join_between_parts_on_one_spot_says_so(tmp_path):
     """Two parts a sync has just added sit on the same spot. join divided
     by the distance between them and ended in a ZeroDivisionError."""
@@ -2665,6 +2744,7 @@ def test_join_between_parts_on_one_spot_says_so(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_a_file_kicad_cannot_open_as_a_board_is_one_line(tmp_path):
     """pcbnew hands back nothing for a board it cannot read, and every
     step then failed on None with a traceback."""
@@ -2711,6 +2791,7 @@ def _where(pcb):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_moving_the_drill_origin_does_not_move_the_next_sync(tmp_path):
     """sync kept its frame in the Drill/Place origin. Someone who moved that
     origin, as fab guides advise, had the next sync redraw the outline and
@@ -2725,6 +2806,7 @@ def test_moving_the_drill_origin_does_not_move_the_next_sync(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_packing_reads_the_board_in_the_same_frame_after_the_origin_moves(tmp_path):
     """`board place` reads where everything is, in the drawing's frame, and
     sync puts its answers back in that frame: the two must agree."""
@@ -2745,6 +2827,7 @@ def _frame_variable(pcb):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_the_frame_is_kept_in_the_project_file_beside_its_rules(tmp_path):
     """A text variable of the project: KiCad keeps those through every
     save and shows them in Board Setup. A property set on the board from
@@ -2778,6 +2861,7 @@ def test_the_frame_is_kept_in_the_project_file_beside_its_rules(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_a_board_with_no_project_file_gets_one_holding_its_frame(tmp_path):
     pcb = tmp_path / "small.kicad_pcb"
     sync(SMALL, pcb, outline=OUTLINE)
@@ -2785,6 +2869,7 @@ def test_a_board_with_no_project_file_gets_one_holding_its_frame(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_a_board_synced_before_the_frame_was_kept_takes_it_from_the_origin(tmp_path):
     """A board from an older kforge has no frame recorded. Its Drill/Place
     origin is the frame, as it was then, and the next sync records it so
@@ -2819,6 +2904,7 @@ def test_route_net_refuses_fresh(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 @pytest.mark.skipif(
     not FREEROUTING.exists() or _java_major() < 25,
     reason="needs Freerouting 2.4 cached and Java 25 (KFORGE_JAVA)",
@@ -2879,6 +2965,7 @@ def test_route_net_routes_that_net_and_moves_nothing_else(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_route_net_leaves_the_outer_pours_out_of_the_routers_copy(tmp_path):
     """Filled outer pours left a re-route of two nets no room (dyad.ink
     main, 2026-10-03). They refill round the new tracks afterwards."""
@@ -2900,6 +2987,7 @@ def test_route_net_leaves_the_outer_pours_out_of_the_routers_copy(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_parts_with_no_placement_are_parked_off_the_board_apart(tmp_path):
     """MRBP v3, 2026-10-15: after a sync with anchors only, every unplaced
     passive sat on one spot, the frame's corner. KiCad's DRC caps its
@@ -2929,6 +3017,7 @@ def test_parts_with_no_placement_are_parked_off_the_board_apart(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_a_part_already_on_the_board_is_not_parked(tmp_path):
     pcb = tmp_path / "small.kicad_pcb"
     sync(SMALL, pcb, outline=OUTLINE, placements={"R1": (10.0, 25.0, 0.0, "F")})
@@ -2954,6 +3043,7 @@ def test_pours_file_reads_each_pour_table(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_no_model_leaves_that_parts_3d_model_out_and_keeps_the_rest(tmp_path):
     """KiCad 10.0.9's own HRO USB-C footprint names a model its 3D library
     does not ship: the board must be able to leave it out, sync after sync."""
@@ -2972,6 +3062,7 @@ def test_no_model_refuses_a_part_the_netlist_does_not_have(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_refill_zones_fills_the_board_on_disk_and_keeps_its_project(tmp_path):
     """kicad-cli fills the pours and saves the board, and leaves the
     .kicad_pro as it found it: pcbnew's save rewrote it."""

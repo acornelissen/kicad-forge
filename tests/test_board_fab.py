@@ -110,6 +110,7 @@ def test_bom_groups_by_part_and_leaves_out_dnp_and_unplaced():
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_export_fab_plots_every_layer_and_writes_bom_and_cpl(tmp_path):
     import subprocess
 
@@ -519,6 +520,7 @@ def test_the_fab_house_picks_the_package(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_pcbway_package_drills_laser_vias_and_matches_kicad_s_own_pos(tmp_path):
     """A 1+2+1 board, parts on both sides, sent to PCBWay. The F.Cu-In1.Cu
     laser vias get a drill file of their own in the zip, and the CPL is what
@@ -729,6 +731,7 @@ def test_a_spreadsheet_cell_from_the_schematic_is_never_a_formula(tmp_path):
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_a_nextpcb_package_carries_the_bom_and_cpl_as_spreadsheets(tmp_path):
     """bom.xlsx and cpl.xlsx hold what the CSVs do, makers filled from LCSC,
     and a later JLCPCB package in the same folder leaves no spreadsheet."""

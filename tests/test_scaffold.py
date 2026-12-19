@@ -267,6 +267,7 @@ def _can_route() -> bool:
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 @pytest.mark.skipif(not _can_route(), reason="needs Freerouting cached and Java 25")
 def test_the_starter_board_goes_from_circuit_to_a_shippable_fab_package(
     repo, capsys, monkeypatch

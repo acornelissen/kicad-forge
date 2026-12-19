@@ -148,6 +148,7 @@ def _task_commands(repo: Path, task: str) -> list[list[str]]:
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 @pytest.mark.skipif(not _can_route(), reason="needs Freerouting cached and Java 25")
 def test_the_board_rebuilds_from_its_circuit_with_its_own_tasks(board, capsys):
     """Throw away everything the tools made and make it again, running the

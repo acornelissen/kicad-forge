@@ -40,6 +40,7 @@ def test_an_outline_of_five_points_or_fewer_is_not_looked_at():
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_board_slivers_finds_where_kicad_s_drc_reports_one(tmp_path):
     """A zone fill with an 11-degree spike: kicad-cli's DRC reports one
     copper_sliver on F.Cu with no position, and the port names the tip."""

@@ -47,6 +47,7 @@ def test_either_winding_finds_the_same_neck():
 
 
 @pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_board_necks_finds_a_neck_in_a_real_zone_fill(tmp_path):
     """The copper mode reads a zone's fill through pcbnew as KiCad's DRC
     does, and the search finds the dumbbell's bridge on it."""
