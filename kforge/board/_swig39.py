@@ -202,7 +202,6 @@ def _areas(board, plan, origin):
         if z.GetZoneName().startswith(("kforge:", "forge:")):
             board.Delete(z)
     copper = pcbnew.LSET.AllCuMask(board.GetCopperLayerCount())
-    fills = []
     for a in plan["areas"]:
         x0, y0, x1, y1 = a["box"]
         zone = pcbnew.ZONE(board)
@@ -236,7 +235,6 @@ def _areas(board, plan, origin):
             zone.SetLocalClearance(MM(a["clearance_mm"]))
             zone.SetThermalReliefGap(MM(a["thermal_gap_mm"]))
             zone.SetThermalReliefSpokeWidth(MM(a["spoke_mm"]))
-            fills.append(zone)
         elif a["kind"] == "parts":
             # Footprints out, copper in: tracks may run under an FPC.
             zone.SetZoneName("kforge:parts-keepout:" + a["name"])
@@ -260,10 +258,6 @@ def _areas(board, plan, origin):
             zone.SetDoNotAllowZoneFills(True)
             zone.SetDoNotAllowFootprints(False)
         board.Add(zone)
-    if fills:
-        # The filler needs the board's connectivity; without it, it crashes.
-        board.BuildConnectivity()
-        pcbnew.ZONE_FILLER(board).Fill(board.Zones())
 
 
 def main(plan_path, report_path):
@@ -633,9 +627,6 @@ def ses(plan_path, report_path):
             elif uid not in before and t.GetNetname() not in nets:
                 dropped.add(t.GetNetname())
                 board.Delete(t)
-    board.BuildConnectivity()
-    if board.Zones():
-        pcbnew.ZONE_FILLER(board).Fill(board.Zones())
     pcbnew.SaveBoard(plan["pcb"], board)
     tracks = [t for t in board.GetTracks() if t.GetClass() == "PCB_TRACK"]
     vias = [t for t in board.GetTracks() if t.GetClass() == "PCB_VIA"]
@@ -1103,7 +1094,6 @@ def stitch(plan_path, report_path):
                             break
                         x += MM(0.25)
                     y += MM(0.25)
-    _refill(board)
     pcbnew.SaveBoard(plan["pcb"], board)
     with open(report_path, "w") as f:
         json.dump(pl.report(unplaced), f)
@@ -1295,7 +1285,6 @@ def fanout(plan_path, report_path):
                 step += MM(0.1)
             if not done:
                 unplaced.append(label + _blocked_by(seen))
-    _refill(board)
     pcbnew.SaveBoard(plan["pcb"], board)
     with open(report_path, "w") as f:
         json.dump(pl.report(unplaced), f)
@@ -1436,7 +1425,6 @@ def fixvias(plan_path, report_path):
         if not moved:
             unplaced.append(f"{net} via at {old.x / 1e6:.2f},{old.y / 1e6:.2f}")
         pl.refresh()
-    _refill(board)
     pcbnew.SaveBoard(plan["pcb"], board)
     with open(report_path, "w") as f:
         json.dump({"vias": changed, "tracks": 0, "unplaced": unplaced, "added": []}, f)
@@ -1577,7 +1565,6 @@ def widen(plan_path, report_path):
                 "orig": orig,
             }
         )
-    _refill(board)
     pcbnew.SaveBoard(plan["pcb"], board)
     with open(report_path, "w") as f:
         json.dump(
@@ -1604,7 +1591,6 @@ def unroute(plan_path, report_path):
             kind = "PCB_VIA" if t.GetClass() == "PCB_VIA" else "PCB_TRACK"
             removed[kind] += 1
             board.Delete(t)
-    _refill(board)
     pcbnew.SaveBoard(plan["pcb"], board)
     left = list(board.GetTracks())
     vias = sum(1 for t in left if t.GetClass() == "PCB_VIA")
@@ -1679,7 +1665,6 @@ def remove(plan_path, report_path):
                         round(pcbnew.ToMM(t.GetPosition().y), 4),
                     ]
                 )
-    _refill(board)
     pcbnew.SaveBoard(plan["pcb"], board)
     with open(report_path, "w") as f:
         json.dump({"kept": kept}, f)

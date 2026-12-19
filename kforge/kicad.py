@@ -56,6 +56,30 @@ def _run(args: list[str]) -> subprocess.CompletedProcess:
     return r
 
 
+def refill_zones(pcb: Path) -> None:
+    """Fill the board's pours afresh and save it, through kicad-cli.
+
+    The step that does this is DRC with --refill-zones --save-board: KiCad's
+    own filler, headless, in kicad-cli on KiCad 10 and 11 alike, where
+    pcbnew's Python bindings are gone in 11. It leaves the .kicad_pro as it
+    found it. On fourteen real boards (dyad.ink, MRBP, ICARUS) it saved the
+    same bytes as pcbnew's ZONE_FILLER did. The DRC report is thrown away."""
+    with tempfile.TemporaryDirectory() as td:
+        _run(
+            [
+                "pcb",
+                "drc",
+                "--refill-zones",
+                "--save-board",
+                "-o",
+                str(Path(td) / "drc.json"),
+                "--format",
+                "json",
+                str(pcb),
+            ]
+        )
+
+
 def export_netlist(sch: Path, out: Path) -> None:
     _run(
         ["sch", "export", "netlist", "--format", "kicadsexpr", "-o", str(out), str(sch)]

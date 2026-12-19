@@ -12,6 +12,12 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **Pours are filled by kicad-cli, not pcbnew.** The last fill before a
+  board step saves (`board sync`'s pours, `board route`'s session import,
+  stitch, fanout, fixvias, widen, unroute, clean) now runs `kicad-cli pcb
+  drc --refill-zones --save-board`, which KiCad 11 keeps, where its
+  pcbnew Python bindings are gone. On fourteen real boards it saved the
+  same bytes as pcbnew's filler.
 - **A package from another kforge is warned of in the text output too.**
   `kforge gate` printed a note only beside findings it explained, so the
   FAB-PACKAGE note that a package was written by another kforge version
