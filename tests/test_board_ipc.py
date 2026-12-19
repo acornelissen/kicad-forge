@@ -76,3 +76,30 @@ def test_unroute_on_kicad_11(tmp_path):
     assert {i.uuid for i in after} == {i.uuid for i in before if i.net != nets[0]}
     assert report.removed_tracks + report.removed_vias == len(before) - len(after) > 0
     assert '(generator_version "11.' in pcb.read_text()
+
+
+@pytest.mark.kicad
+@pytest.mark.ipc
+def test_clean_on_kicad_11(tmp_path):
+    """Strip the tracks from the vias' nets, so the vias dangle; clean on
+    KiCad 11 takes them out through the IPC backend, judged by kicad-cli's
+    own DRC."""
+    from kforge.board import _run, clean
+    from kforge.board.edits import Remove, routed_items, to_json
+    from kforge.kicad import drc_json
+
+    for f in EXAMPLE.glob("qwiic-power.kicad_*"):
+        shutil.copy(f, tmp_path / f.name)
+    pcb = tmp_path / "qwiic-power.kicad_pcb"
+    items = routed_items(pcb)
+    nets = {i.net for i in items if i.kind == "via"}
+    tracks = [i for i in items if i.kind != "via" and i.net in nets]
+    edits = to_json([Remove(tuple(i.uuid for i in tracks))])
+    _run({"pcb": str(pcb), "edits": edits}, "apply")
+
+    def dangling():
+        return [v for v in drc_json(pcb)["violations"] if v["type"] == "via_dangling"]
+
+    assert dangling()
+    report = clean(pcb)
+    assert report.vias > 0 and dangling() == []

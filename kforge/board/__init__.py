@@ -490,7 +490,7 @@ def _what_pcbnew_said(output: str) -> str:
 # The steps whose board is saved with its pours to be filled: kicad-cli
 # fills them once pcbnew has saved (kforge.kicad.refill_zones).
 _REFILLED = {
-    "pour", "ses", "stitch", "fanout", "fixvias", "widen", "remove",
+    "pour", "ses", "stitch", "fanout", "fixvias", "widen",
     "apply",
 }  # fmt: skip
 
@@ -968,6 +968,79 @@ def _near(px: float, py: float, group: dict) -> bool:
     return False
 
 
+def _remove(pcb: Path, groups: list[dict], *, keep_ties: bool = False) -> dict:
+    """Take out groups a DRC check flagged: each a via (its centre, in nm,
+    matched within 1 um since a DRC report gives millimetres), a straight
+    track (its two ends, exactly), or any item by its uuid.
+
+    With keep_ties, a via goes only if the board is no less connected
+    without it: DRC can call a via dangling when some pour hangs from it,
+    and removing it leaves a pad open on a board every command then
+    reports as fine. Connection is counted by KiCad's own DRC with the
+    pours filled afresh, the same on KiCad 10 and 11. Returns the vias
+    kept, as [x, y] in mm."""
+    from kforge.board.edits import Remove, routed_items, to_json
+    from kforge.kicad import drc_json
+
+    vias = [tuple(g["via"]) for g in groups if g.get("via")]
+    tracks = {tuple(g["track"]) for g in groups if g.get("track")}
+    uuids = {g["uuid"] for g in groups if g.get("uuid")}
+    held, gone = [], []
+    for i in routed_items(pcb):
+        via_hit = (
+            i.kind == "via"
+            and i.at is not None
+            and any(
+                abs(i.at[0] - x) <= 1000 and abs(i.at[1] - y) <= 1000 for x, y in vias
+            )
+        )
+        track_hit = i.kind == "segment" and i.ends in tracks
+        if via_hit and keep_ties:
+            held.append(i)
+        elif via_hit or track_hit or i.uuid in uuids:
+            gone.append(i)
+
+    def take(items) -> None:
+        if items:
+            edits = to_json([Remove(tuple(i.uuid for i in items))])
+            _run({"pcb": str(pcb), "edits": edits}, "apply")
+
+    def unconnected() -> int:
+        return len(drc_json(pcb, refill=True).get("unconnected_items", []))
+
+    if not held:
+        take(gone)
+        return {"kept": []}
+    before = unconnected()
+    files = [pcb, pcb.with_suffix(".kicad_pro")]
+    take(gone)
+    kept: list[list[float]] = []
+
+    def settle(vias: list) -> None:
+        # Taking a via out never connects anything, so the count only grows
+        # as vias go: a batch that leaves it no higher can all go together,
+        # which gives the same vias as taking them one at a time, in order,
+        # with a DRC run for each batch instead of each via.
+        if not vias:
+            return
+        saved = {f: f.read_bytes() for f in files if f.exists()}
+        take(vias)
+        if unconnected() <= before:
+            return
+        for f, data in saved.items():
+            f.write_bytes(data)
+        if len(vias) == 1:
+            x, y = vias[0].at or (0, 0)
+            kept.append([round(x / 1e6, 4), round(y / 1e6, 4)])
+            return
+        half = len(vias) // 2
+        settle(vias[:half])
+        settle(vias[half:])
+
+    settle(sorted(held, key=lambda v: v.at or (0, 0)))
+    return {"kept": kept}
+
+
 def _spacing_spots(pcb: Path) -> set[tuple[float, float]]:
     from kforge.kicad import drc_json
 
@@ -990,7 +1063,7 @@ def _checked(pcb: Path, result: dict, before: set) -> StitchReport:
     spots = [s for s in _spacing_spots(pcb) if s not in before]
     bad = [g for g in added if any(_near(x, y, g) for x, y in spots)]
     if bad:
-        _run({"pcb": str(pcb), "groups": bad}, "remove")
+        _remove(pcb, bad)
         result["vias"] -= sum(1 for g in bad if g["via"])
         result["tracks"] -= sum(1 for g in bad if g["track"])
         result["unplaced"] += [f"{g['label']} (DRC)" for g in bad]
@@ -1169,7 +1242,7 @@ def clean(pcb: Path) -> StitchReport:
                 tracks += 1
     kept: list[str] = []
     if groups:
-        done = _run({"pcb": str(pcb), "groups": groups, "keep_ties": True}, "remove")
+        done = _remove(pcb, groups, keep_ties=True)
         kept = [f"{x:g}, {y:g}" for x, y in done.get("kept", [])]
     return StitchReport(
         vias=len(groups) - tracks - len(kept), tracks=tracks, unplaced=[], kept=kept

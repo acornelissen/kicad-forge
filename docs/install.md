@@ -198,7 +198,7 @@ time, and keeps every command working on KiCad 10:
   with: `uv pip install -r .github/kicad-python.txt` from a kicad-forge
   checkout.
 - `kforge doctor` names the board commands that run on KiCad 11 (so far
-  `board unroute`). The others say so and stop; run them with KiCad 10
+  `board unroute` and `board clean`). The others say so and stop; run them with KiCad 10
   by pointing `KFORGE_KICAD_CLI` and `KFORGE_KICAD_PYTHON` at it.
 - KiCad 11 saves boards in a format KiCad 10 cannot open.
 

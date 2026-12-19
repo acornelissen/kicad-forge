@@ -45,6 +45,15 @@ class Routed:
     kind: str  # "segment", "arc" or "via"
     net: str  # "" when on no net, as pcbnew's GetNetname() gives it
     locked: bool
+    # In nanometres, as KiCad counts: a via's centre, a track's two ends.
+    at: tuple[int, int] | None = None
+    ends: tuple[int, int, int, int] | None = None
+
+
+def _nm(node: Node | None) -> tuple[int, int] | None:
+    if node is None or len(node.atoms()) < 2:
+        return None
+    return round(float(node.atom(0)) * 1e6), round(float(node.atom(1)) * 1e6)
 
 
 def routed_items(pcb: Path) -> list[Routed]:
@@ -57,6 +66,7 @@ def routed_items(pcb: Path) -> list[Routed]:
             continue
         uuid = item.first("uuid")
         lock = item.first("locked")
+        start, end = _nm(item.first("start")), _nm(item.first("end"))
         out.append(
             Routed(
                 uuid=uuid.atom() if uuid is not None and uuid.atoms() else "",
@@ -65,6 +75,8 @@ def routed_items(pcb: Path) -> list[Routed]:
                 # (locked yes) in KiCad 10; a bare `locked` atom in older files.
                 locked=(lock is not None and lock.atoms() == ["yes"])
                 or "locked" in item.atoms(),
+                at=_nm(item.first("at")) if item.head == "via" else None,
+                ends=(*start, *end) if start and end else None,
             )
         )
     return out
