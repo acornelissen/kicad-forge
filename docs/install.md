@@ -220,8 +220,10 @@ What differs on KiCad 11:
   `(transform (translate X Y) (rotate R) (scale 1 1))`, a footprint
   library file inside `(kicad_footprint_lib ...)`, and its own board,
   schematic and project versions. None of these opens in KiCad 10, so a
-  board saved by 11 stays on 11. kforge reads both forms; `kforge lib
-  footprint` writes whatever the installed KiCad's `fp upgrade` writes.
+  board saved by 11 stays on 11. kforge reads both forms. `kforge lib
+  footprint` and `kforge lib courtyard` write a bare `(footprint ...)`
+  stamped at most version 20260206 (KiCad 10's own), so the file opens in
+  10 and 11 both; KiCad 10 refuses a newer version number.
 - **The silk line rule.** KiCad 11 renames the design rule
   `min_text_thickness` to `min_silk_line_width` and holds every silk line
   to it, not only text. KiCad's own footprints draw silk at 0.12 mm, so a

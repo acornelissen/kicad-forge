@@ -30,8 +30,10 @@ sync` and then the gates.
     scaled other than 1 by 1.
   - A footprint file KiCad 11 saved is wrapped in `(kicad_footprint_lib
     ...)`, which FP-KLC and `kforge lib courtyard` refused as not a
-    footprint. Both forms are read; `kforge lib footprint` keeps what the
-    installed KiCad's `fp upgrade` writes.
+    footprint. Both forms are read. `kforge lib footprint` and `kforge lib
+    courtyard` write a bare `(footprint ...)`, with a wrapper's version and
+    generator moved into it and a version newer than KiCad 10's (20260206)
+    lowered to it, so the file opens in KiCad 10 and 11 both.
   - KiCad 11 renamed the project rule `min_text_thickness` to
     `min_silk_line_width`. FAB-DFM reads either name, and `kforge board
     rules` writes the one the project uses: the old name in a project

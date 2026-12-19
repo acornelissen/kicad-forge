@@ -173,9 +173,11 @@ commands already do what they say.
   (version 20261031) (generator ...) (generator_version "11.0") (footprint
   "NAME" ...))`, the version on the wrapper, not the footprint. KiCad 11
   reads the bare `(footprint ...)` too (its own stock library ships bare);
-  KiCad 10 cannot load the wrapped file ("Unable to load library"). `kicad-cli
-  fp upgrade` on 11 writes the wrapper, so a library `kforge lib footprint`
-  fixed on 11 opens only in 11.
+  KiCad 10 cannot load the wrapped file ("Unable to load library"), nor a
+  bare one stamped newer than its own 20260206 (10.0.9). `kicad-cli fp
+  upgrade` on 11 writes the wrapper, so `kforge lib footprint` and `kforge
+  lib courtyard` write the footprint bare at version 20260206 or older;
+  that opens in 10 and 11 both.
 - **KiCad 11 renamed `min_text_thickness` to `min_silk_line_width`** in the
   `.kicad_pro` (design settings schema 4) and the `text_thickness` DRC
   check to `line_width`, which now holds silk lines as well as text.

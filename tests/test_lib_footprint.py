@@ -369,3 +369,91 @@ def test_a_file_of_several_footprints_is_refused(tmp_path):
     fp.write_text(text.rstrip()[:-1] + inner + ")\n")
     with pytest.raises(ForgeError, match="2 footprints"):
         load_footprint(fp)
+
+
+def test_a_kicad_11_wrapper_is_written_bare_with_its_version_and_generator():
+    """KiCad 10 cannot load (kicad_footprint_lib ...); a bare (footprint ...)
+    carrying the version opens in 10 and 11 both. The wrapper's version and
+    generator move into the footprint, in the order KiCad 10 writes them."""
+    from kforge.lib.footprint import bare_footprint_text
+    from kforge.sexpr import parse
+
+    out = bare_footprint_text(KICAD11_CRYSTAL.read_text())
+    assert out.startswith('(footprint "OSC-SMD_4P"\n\t(version 20260206)\n')
+    root = parse(out)
+    heads = [n.head for n in root.items if not isinstance(n, str)]
+    assert heads[:4] == ["version", "generator", "generator_version", "layer"]
+    assert root.need("generator").atom() == "kicad_footprint_editor"
+    assert out.count("(version") == 1 and "kicad_footprint_lib" not in out
+
+
+def test_a_newer_version_is_lowered_and_an_older_one_kept():
+    from kforge.lib.footprint import bare_footprint_text
+
+    bare = '(footprint "A"\n\t(version %s)\n\t(layer "F.Cu")\n)\n'
+    assert bare_footprint_text(bare % 20261031) == bare % 20260206
+    assert bare_footprint_text(bare % 20240108) == bare % 20240108
+    assert bare_footprint_text(bare % 20260206) == bare % 20260206
+
+
+def test_a_bare_footprint_is_written_as_it_is():
+    from kforge.lib.footprint import bare_footprint_text
+
+    bare = bare_footprint_text(KICAD11_CRYSTAL.read_text())
+    assert bare_footprint_text(bare) == bare
+    assert bare_footprint_text(LEGACY) == LEGACY
+
+
+def test_a_wrapper_of_several_footprints_is_not_written(tmp_path):
+    from kforge.lib.footprint import bare_footprint_text
+
+    text = KICAD11_CRYSTAL.read_text()
+    inner = text[text.index("\t(footprint") : text.rstrip().rindex(")")]
+    with pytest.raises(ForgeError, match="2 footprints"):
+        bare_footprint_text(text.rstrip()[:-1] + inner + ")\n")
+
+
+def test_a_footprint_that_keeps_its_own_version_is_not_given_the_wrappers():
+    from kforge.lib.footprint import bare_footprint_text
+
+    text = KICAD11_CRYSTAL.read_text().replace(
+        '(footprint "OSC-SMD_4P"', '(footprint "OSC-SMD_4P"\n\t\t(version 20250101)'
+    )
+    out = bare_footprint_text(text)
+    assert out.count("(version") == 1 and "(version 20250101)" in out
+
+
+@pytest.mark.kicad
+def test_fix_courtyard_writes_a_wrapped_file_bare(tmp_path):
+    from kforge.lib.footprint import fix_courtyard
+
+    fp = tmp_path / "OSC-SMD_4P.kicad_mod"
+    fp.write_text(KICAD11_CRYSTAL.read_text())
+    assert fix_courtyard(fp)
+    assert fp.read_text().startswith("(footprint ")
+
+
+@pytest.mark.kicad
+def test_a_footprint_written_bare_loads_in_the_installed_kicad(tmp_path):
+    """The point of writing bare: the installed KiCad, 10 or 11, loads it."""
+    from kforge.kicad import _run
+    from kforge.lib.footprint import bare_footprint_text
+
+    lib = tmp_path / "x.pretty"
+    lib.mkdir()
+    (lib / "OSC-SMD_4P.kicad_mod").write_text(
+        bare_footprint_text(KICAD11_CRYSTAL.read_text())
+    )
+    _run(
+        [
+            "fp",
+            "export",
+            "svg",
+            "--footprint",
+            "OSC-SMD_4P",
+            "-o",
+            str(tmp_path),
+            str(lib),
+        ]
+    )
+    assert list(tmp_path.glob("*.svg"))

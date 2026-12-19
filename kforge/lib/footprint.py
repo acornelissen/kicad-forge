@@ -32,7 +32,7 @@ from pathlib import Path
 from kforge import ForgeError
 from kforge.facts import LandFact, load_lands
 from kforge.kicad import _run
-from kforge.sexpr import child_span, parse, spans
+from kforge.sexpr import child_span, dump, parse, spans
 
 
 @dataclass
@@ -115,6 +115,49 @@ def apply_land(text: str, fact: LandFact) -> str:
     return text
 
 
+# The newest footprint file version KiCad 10 loads: the (version ...) of its
+# own stock library (footprints/*.pretty/*.kicad_mod, KiCad 10.0.9). KiCad
+# 10.0.9 refuses a file stamped newer ("Unable to load library"); KiCad 11
+# loads this one too.
+KICAD10_FOOTPRINT_VERSION = 20260206
+
+
+def bare_footprint_text(text: str) -> str:
+    """The footprint as a bare (footprint ...) file that KiCad 10 and 11
+    both load. KiCad 11 writes (kicad_footprint_lib (version ..) (generator
+    ..) (footprint ..)), which 10 cannot load: the wrapper's version and
+    generator move into the footprint, after its name and in the order 10
+    writes them, unless it has its own. A version newer than KiCad 10's
+    (KICAD10_FOOTPRINT_VERSION) is lowered to it, since 10 refuses a newer
+    file; an older or equal one is kept. A file that needs neither change is
+    returned as it is."""
+    from kforge.model.footprint_lib import footprint_node
+
+    root = parse(text)
+    if root.head not in ("kicad_footprint_lib", "footprint"):
+        return text
+    fp = footprint_node(root)
+    changed = root is not fp
+    if changed:
+        moved = [
+            n
+            for head in ("version", "generator", "generator_version")
+            if (n := root.first(head)) is not None and fp.first(head) is None
+        ]
+        at = next(i for i, x in enumerate(fp.items) if not isinstance(x, str))
+        fp.items[at:at] = moved
+    version = fp.first("version")
+    if (
+        version is not None
+        and version.atoms()
+        and version.atom().isdigit()
+        and int(version.atom()) > KICAD10_FOOTPRINT_VERSION
+    ):
+        version.items = [str(KICAD10_FOOTPRINT_VERSION)]
+        changed = True
+    return dump(fp) + "\n" if changed else text
+
+
 def _upgraded(fp: Path) -> str:
     with tempfile.TemporaryDirectory() as td:
         src = Path(td) / "in.pretty"
@@ -122,7 +165,7 @@ def _upgraded(fp: Path) -> str:
         shutil.copy(fp, src / fp.name)
         out = Path(td) / "out.pretty"
         _run(["fp", "upgrade", "--force", "-o", str(out), str(src)])
-        return (out / fp.name).read_text()
+        return bare_footprint_text((out / fp.name).read_text())
 
 
 def _land_for(repo: Path, name: str, mpn: str | None) -> LandFact | None:
@@ -151,6 +194,7 @@ def fix_footprint(
     fact = _land_for(repo, fp.stem, mpn)
     if fact:
         fixed = apply_land(fixed, fact)
+    fixed = bare_footprint_text(fixed)
     fp.write_text(fixed)
     try:
         with tempfile.TemporaryDirectory() as td:
@@ -249,6 +293,7 @@ def fix_courtyard(fp: Path, margin: float = COURTYARD_MARGIN_MM) -> bool:
     fixed = courtyard_text(original, margin)
     if fixed is None:
         return False
+    fixed = bare_footprint_text(fixed)
     fp.write_text(fixed)
     try:
         with tempfile.TemporaryDirectory() as td:
