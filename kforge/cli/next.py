@@ -35,7 +35,13 @@ from pathlib import Path
 from kforge import ForgeError
 from kforge.board.package import packages
 from kforge.cli.decisions import lint_decisions
-from kforge.config import CONFIG, board_names, is_kicad_backup, load_repo_toml
+from kforge.config import (
+    CONFIG,
+    board_names,
+    is_kicad_backup,
+    load_repo_toml,
+    named_pairs,
+)
 from kforge.golden import load_golden
 from kforge.harness.mise_stubs import _NOT_BOARDS, boards
 from kforge.model.from_pcb import load_pcb
@@ -124,9 +130,17 @@ def _found_boards(repo: Path) -> list[tuple[str, Path | None, Path | None]]:
         if either is None:
             raise ForgeError(f"{CONFIG}: [board] names no sch or pcb")
         return [(either.stem, sch, pcb)]
-    found = boards(repo)
+    found = [(n, Path(s) if s else None, Path(p)) for n, s, p in boards(repo)]
+    # A [boards.<name>] table that names a board's files counts before the
+    # board is drawn, as [board] does.
+    drawn = {p for _, _, p in found}
+    found += [
+        (pair.name, pair.sch, pair.pcb)
+        for pair in named_pairs(repo)
+        if pair.name and pair.pcb not in drawn
+    ]
     if found:
-        return [(n, Path(s) if s else None, Path(p)) for n, s, p in found]
+        return sorted(found, key=lambda b: b[0])
     # No board yet. A root sheet is the schematic a KiCad project is named for.
     sheets = _kept(repo, "*.kicad_sch")
     roots = [s for s in sheets if (repo / s).with_suffix(".kicad_pro").exists()]

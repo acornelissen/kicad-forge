@@ -34,6 +34,11 @@ sync` and then the gates.
   beside the board, found none, and gated the board as if it had none.
   They now take the schematic `[board]` names with it, and the gate
   refuses while that schematic is missing.
+- **`[boards.<name>]` can pair a board's files.** A table may name a
+  board's `sch` and `pcb`, so a repo of several boards pairs each one,
+  and the table's name becomes the board's, ahead of its folder's: two
+  boards in one folder take their own settings. A table that names one
+  file alone, or two tables that name one file, are refused.
 
 ## 0.4.2 (2026-12-18)
 

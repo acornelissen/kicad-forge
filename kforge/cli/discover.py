@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from kforge import ForgeError
-from kforge.config import CONFIG, COPIES, load_repo_toml, named_pair
+from kforge.config import CONFIG, COPIES, load_repo_toml, pair_for
 
 # .history/: editor/backup snapshots. fab_*/: fab-export output directories
 # (gerbers etc, not source files). *-bak, .autosave: manual/editor backups.
@@ -56,20 +56,19 @@ def resolve(
     """The (sch, pcb) pair a command should use.
 
     Anything given is used as given; only what is missing is looked for. When
-    one of the pair is given and kforge.toml's [board] names it with its
+    one of the pair is given and kforge.toml ([board] or [boards.<name>])
+    names it with its
     partner, the other is that partner, wherever it is and whether it exists
     yet. Otherwise the other is the file of the same stem beside
     it, never a repo-wide search: a repo with one KiCad
     project per directory has one board per schematic, and a search would
     either refuse the repo as ambiguous or pick a different board.
     """
-    pair = named_pair(repo)
-    if pair is not None and (sch is None) != (pcb is None):
-        named_sch, named_pcb = repo / pair[0], repo / pair[1]
-        if sch is not None and _same(sch, named_sch):
-            return Path(sch), named_pcb
-        if pcb is not None and _same(pcb, named_pcb):
-            return named_sch, Path(pcb)
+    given = sch if pcb is None else pcb if sch is None else None
+    if given is not None and (pair := pair_for(repo, given)) is not None:
+        if sch is not None:
+            return Path(sch), repo / pair.pcb
+        return repo / pair.sch, Path(given)
     if sch is not None and pcb is None:
         sibling = Path(sch).with_suffix(".kicad_pcb")
         return Path(sch), sibling if sibling.exists() else None
