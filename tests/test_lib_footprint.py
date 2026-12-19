@@ -120,11 +120,11 @@ def test_fix_footprint_runs_every_step_and_kicad_reads_the_result(tmp_path):
     report = fix_footprint(fp, repo=repo, project=repo / "hardware" / "main")
     assert report.upgraded and report.model_fixed and report.land == "PART-1"
     text = fp.read_text()
-    # The file is in the installed KiCad's own format: KiCad 10 writes
-    # (footprint ...), KiCad 11 (kicad_footprint_lib (version ...) (footprint
-    # ...)). Either way it is no longer the legacy (module ...).
-    head = "(footprint" if kicad_major() == 10 else "(kicad_footprint_lib"
-    assert text.startswith(head) and "${KIPRJMOD}/../lib/" in text
+    # A bare (footprint ...) that KiCad 10 and 11 both open, whichever
+    # wrote it: not the legacy (module ...), nor KiCad 11's
+    # (kicad_footprint_lib ...) wrapper, which KiCad 10 cannot load.
+    assert text.startswith("(footprint") and "${KIPRJMOD}/../lib/" in text
+    assert "(version 20260206)" in text or kicad_major() == 10
     loaded = load_footprint(Path(fp))
     assert loaded.name == "WSON-6" and not loaded.legacy_format
 
