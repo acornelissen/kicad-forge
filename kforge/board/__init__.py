@@ -489,7 +489,10 @@ def _what_pcbnew_said(output: str) -> str:
 
 # The steps whose board is saved with its pours to be filled: kicad-cli
 # fills them once pcbnew has saved (kforge.kicad.refill_zones).
-_REFILLED = {"pour", "ses", "stitch", "fanout", "fixvias", "widen", "unroute", "remove"}
+_REFILLED = {
+    "pour", "ses", "stitch", "fanout", "fixvias", "widen", "remove",
+    "apply",
+}  # fmt: skip
 
 
 def _run(plan: dict, mode: str = "sync") -> dict:
@@ -1110,9 +1113,27 @@ def unroute(
     everything=True, which a new placement needs. With nets, only those nets'
     tracks and vias go, locked ones included: moving one connector then
     costs only its own routing."""
-    _require(Path(pcb).resolve(), nets=nets or ())
-    plan = {"pcb": str(Path(pcb).resolve()), "all": everything, "nets": nets or []}
-    return UnrouteReport(**_run(plan, "unroute"))
+    from kforge.board.edits import Remove, routed_items, to_json
+
+    pcb = Path(pcb).resolve()
+    _require(pcb, nets=nets or ())
+    wanted = set(nets or ())
+    items = routed_items(pcb)
+    goes = [
+        i for i in items if (i.net in wanted if wanted else everything or not i.locked)
+    ]
+    if goes:
+        edits = [Remove(tuple(i.uuid for i in goes))]
+        _run({"pcb": str(pcb), "edits": to_json(edits)}, "apply")
+    left = [i for i in items if i not in goes]
+    vias = sum(i.kind == "via" for i in left)
+    gone_vias = sum(i.kind == "via" for i in goes)
+    return UnrouteReport(
+        vias=vias,
+        tracks=len(left) - vias,
+        removed_vias=gone_vias,
+        removed_tracks=len(goes) - gone_vias,
+    )
 
 
 def clean(pcb: Path) -> StitchReport:

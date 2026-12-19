@@ -1572,38 +1572,30 @@ def widen(plan_path, report_path):
         )
 
 
-def unroute(plan_path, report_path):
-    """Delete every track and via that is not locked (fanout stays), or all
-    of them with plan["all"]; with plan["nets"], only those nets', locked
-    or not."""
+def apply(plan_path, report_path):
+    """Carry out kforge.board.edits' primitives in one save. Every item an
+    edit names is looked up before any is changed, so a missing one leaves
+    the board as it was."""
     with open(plan_path) as f:
         plan = json.load(f)
     board = _open(plan["pcb"])
-    nets = set(plan.get("nets") or [])
-    removed = {"PCB_VIA": 0, "PCB_TRACK": 0}
-    for t in list(board.GetTracks()):
-        if nets:
-            goes = t.GetNetname() in nets
-        else:
-            goes = bool(plan.get("all")) or not t.IsLocked()
-        if goes:
-            # An arc is a track here, as it is in every other count.
-            kind = "PCB_VIA" if t.GetClass() == "PCB_VIA" else "PCB_TRACK"
-            removed[kind] += 1
-            board.Delete(t)
+    by_uuid = {}
+    for t in board.GetTracks():
+        by_uuid[t.m_Uuid.AsString()] = t
+    for e in plan["edits"]:
+        if e["op"] != "remove":
+            raise SystemExit("kforge cannot apply an edit of kind " + e["op"])
+        for u in e["uuids"]:
+            if u not in by_uuid:
+                raise SystemExit("no track or via " + u + " on the board")
+    applied = 0
+    for e in plan["edits"]:
+        for u in e["uuids"]:
+            board.Delete(by_uuid.pop(u))
+            applied += 1
     pcbnew.SaveBoard(plan["pcb"], board)
-    left = list(board.GetTracks())
-    vias = sum(1 for t in left if t.GetClass() == "PCB_VIA")
     with open(report_path, "w") as f:
-        json.dump(
-            {
-                "vias": vias,
-                "tracks": len(left) - vias,
-                "removed_vias": removed["PCB_VIA"],
-                "removed_tracks": removed["PCB_TRACK"],
-            },
-            f,
-        )
+        json.dump({"applied": applied}, f)
 
 
 def _open_count(board):
@@ -2190,7 +2182,7 @@ MODES = {
     "ses": ses,
     "stitch": stitch,
     "fanout": fanout,
-    "unroute": unroute,
+    "apply": apply,
     "fixvias": fixvias,
     "widen": widen,
     "remove": remove,
