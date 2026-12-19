@@ -177,6 +177,7 @@ OK    symbols      /Applications/KiCad/KiCad.app/Contents/SharedSupport/symbols
 OK    footprints   /Applications/KiCad/KiCad.app/Contents/SharedSupport/footprints
 OK    3dmodels     /Applications/KiCad/KiCad.app/Contents/SharedSupport/3dmodels
 OK    pcbnew       .../Python.framework/Versions/3.9/bin/python3 (pcbnew 10.0.3)
+OK    board backend KiCad 10.0.3, pcbnew (SWIG). KiCad 11 drops pcbnew; ...
 OK    java         .../temurin-25/bin/java (Java 25)
 OK    freerouting  ~/.cache/kforge/freerouting-2.4.1.jar
 ```
@@ -184,6 +185,16 @@ OK    freerouting  ~/.cache/kforge/freerouting-2.4.1.jar
 `FAIL` is something the gates need, and doctor exits non-zero. `MISS` is
 something only some commands need: it says which, and doctor still
 passes, so a repo that only runs gates is not refused.
+
+## KiCad 11
+
+KiCad 11 removes the pcbnew Python bindings that kforge's board commands
+(`board sync`, `route`, `stitch` and the rest) run in, and edits boards
+headless over its IPC API (`kicad-cli api-server`) instead. kforge does
+not drive that API yet, so `kforge doctor` reports the board backend
+missing on KiCad 11. Keep KiCad 10 for board commands until a kforge
+release says otherwise; KiCad 11 also saves boards in a format KiCad 10
+cannot open. kforge has not been checked against KiCad 11 at all yet.
 
 ## In CI
 
