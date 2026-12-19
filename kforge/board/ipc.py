@@ -21,6 +21,8 @@ from kforge.kicad import kicad_cli
 
 # Steps this backend carries out. Any other is refused.
 MODES = frozenset({"apply"})
+# The commands that run on KiCad 11 because of them, for kforge doctor.
+COMMANDS = ("board unroute",)
 
 # A headless server loads KiCad's libraries before it answers.
 _TIMEOUT_MS = 120_000

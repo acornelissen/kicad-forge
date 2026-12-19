@@ -16,6 +16,7 @@ schematic kforge.toml names that is not drawn yet.
 from __future__ import annotations
 
 import importlib.metadata
+import importlib.util
 import re
 import subprocess
 import tempfile
@@ -164,13 +165,17 @@ def _kicad_version() -> tuple[str, int] | str:
     return said.split()[0], int(m.group(1))
 
 
+def _kicad_python_installed() -> bool:
+    return importlib.util.find_spec("kipy") is not None
+
+
 def _board_backend() -> DoctorCheck:
     """Which KiCad edits boards for kforge, and whether it can.
 
-    kforge's board commands run in KiCad's pcbnew Python bindings, which
-    KiCad deprecated in 9 and removes in 11. KiCad 11 edits boards headless
-    over its IPC API instead (kicad-cli api-server), which kforge does not
-    drive yet. Gates and fab exports use kicad-cli on either."""
+    On KiCad 10 board commands run in pcbnew's Python bindings. KiCad 11
+    removes them and edits boards headless over its IPC API (kicad-cli
+    api-server), which kforge reaches through kicad-python; the commands
+    moved over so far run there, the rest still need KiCad 10."""
     found = _kicad_version()
     if isinstance(found, str):
         return DoctorCheck(_BACKEND, False, found, _BACKEND_NEED)
@@ -184,14 +189,24 @@ def _board_backend() -> DoctorCheck:
             _BACKEND_NEED,
         )
     if major >= 11:
+        from kforge.board.ipc import COMMANDS
+
+        if not _kicad_python_installed():
+            return DoctorCheck(
+                _BACKEND,
+                False,
+                f"KiCad {version} has no pcbnew; kforge edits boards on it over "
+                "KiCad's IPC API through kicad-python 0.10 or later, which is "
+                "not installed (the version kforge is tested with is in its "
+                ".github/kicad-python.txt)",
+                _BACKEND_NEED,
+            )
         return DoctorCheck(
             _BACKEND,
-            False,
-            f"KiCad {version} has no pcbnew Python bindings, and kforge's board "
-            "commands need them until it drives KiCad's IPC API (kicad-cli "
-            "api-server). Install KiCad 10 beside it for board commands and set "
-            "KFORGE_KICAD_CLI and KFORGE_KICAD_PYTHON to it; gates and fab "
-            "exports also run on KiCad 10",
+            True,
+            f"KiCad {version}, IPC API (kicad-cli api-server). Runs "
+            f"{', '.join(COMMANDS)}; the other board commands still need KiCad "
+            "10 (KFORGE_KICAD_CLI and KFORGE_KICAD_PYTHON)",
             _BACKEND_NEED,
         )
     pcbnew = _pcbnew()

@@ -189,12 +189,18 @@ passes, so a repo that only runs gates is not refused.
 ## KiCad 11
 
 KiCad 11 removes the pcbnew Python bindings that kforge's board commands
-(`board sync`, `route`, `stitch` and the rest) run in, and edits boards
-headless over its IPC API (`kicad-cli api-server`) instead. kforge does
-not drive that API yet, so `kforge doctor` reports the board backend
-missing on KiCad 11. Keep KiCad 10 for board commands until a kforge
-release says otherwise; KiCad 11 also saves boards in a format KiCad 10
-cannot open. kforge has not been checked against KiCad 11 at all yet.
+ran in, and edits boards headless over its IPC API (`kicad-cli
+api-server`) instead. kforge is moving each board command over, one at a
+time, and keeps every command working on KiCad 10:
+
+- On KiCad 11, kforge talks to the API through kicad-python 0.10 or
+  later. That is not on PyPI yet; install the commit kforge is tested
+  with: `uv pip install -r .github/kicad-python.txt` from a kicad-forge
+  checkout.
+- `kforge doctor` names the board commands that run on KiCad 11 (so far
+  `board unroute`). The others say so and stop; run them with KiCad 10
+  by pointing `KFORGE_KICAD_CLI` and `KFORGE_KICAD_PYTHON` at it.
+- KiCad 11 saves boards in a format KiCad 10 cannot open.
 
 ## In CI
 

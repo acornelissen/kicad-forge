@@ -376,14 +376,21 @@ def test_kicad_10_edits_boards_through_pcbnew(tmp_path, monkeypatch):
     assert "KiCad 11" in check.detail
 
 
-def test_kicad_11_says_board_commands_need_kicad_10_for_now(tmp_path, monkeypatch):
-    """KiCad 11 has kicad-cli api-server and no pcbnew. kforge's board
-    commands need pcbnew until its IPC backend lands, so doctor says so
-    rather than reporting a Python that cannot import a module."""
+def test_kicad_11_without_kicad_python_says_what_to_install(tmp_path, monkeypatch):
+    """KiCad 11 has no pcbnew: board steps go over its IPC API through
+    kicad-python, so that is what doctor asks for (it said board commands
+    needed KiCad 10 before the IPC backend existed)."""
+    monkeypatch.setattr("kforge.cli.doctor._kicad_python_installed", lambda: False)
     check = _kicad(tmp_path, monkeypatch, "11.0.0", pcbnew=False)
     assert not check.ok and check.needed_for == "board commands"
-    assert "KiCad 11.0.0" in check.detail and "KiCad 10" in check.detail
-    assert "gates" in check.detail
+    assert "KiCad 11.0.0" in check.detail and "kicad-python" in check.detail
+
+
+def test_kicad_11_names_the_steps_that_still_need_kicad_10(tmp_path, monkeypatch):
+    monkeypatch.setattr("kforge.cli.doctor._kicad_python_installed", lambda: True)
+    check = _kicad(tmp_path, monkeypatch, "11.0.0", pcbnew=False)
+    assert check.ok and "IPC" in check.detail
+    assert "board unroute" in check.detail and "KiCad 10" in check.detail
 
 
 def test_kicad_10_without_pcbnew_says_what_to_set(tmp_path, monkeypatch):
