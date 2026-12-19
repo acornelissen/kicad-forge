@@ -18,6 +18,22 @@ sync` and then the gates.
   showed in `--json` and vanished from the text when the gate passed. It is
   printed whether the gate passes or fails. Notes on accepted findings
   stay hidden.
+- **Two boards in one folder no longer share a fab package.** `kforge
+  next` told both `--out fab`, so the second package written replaced
+  the first. A board alone in its folder still gets `fab/`; each of
+  several boards that share a folder now gets `fab/<board>/`. `kforge
+  board fab` refuses a folder whose `kforge.package.json` names another
+  board, or cannot be read, unless given `--force`.
+- **A schematic kforge.toml names and that is missing holds the board.**
+  `kforge next` read it as a board with no schematic and walked it on to
+  fab. It now stops at the circuit or schematic stage and says the file
+  named is not there, and its render command uses the name given.
+- **A schematic and board named together stay together.** With `[board]
+  sch` and `pcb` in different folders, `kforge gate --pcb` (as `kforge
+  next` prints it) and the per-board mise tasks looked for a schematic
+  beside the board, found none, and gated the board as if it had none.
+  They now take the schematic `[board]` names with it, and the gate
+  refuses while that schematic is missing.
 
 ## 0.4.2 (2026-12-18)
 

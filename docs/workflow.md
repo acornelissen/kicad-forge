@@ -64,6 +64,13 @@ month away.
 - A board with no `decisions.md` or no golden netlist entered the
   pipeline further up. `kforge next` says so and does not send it back
   to the start.
+- A board with no schematic named and none beside it stands alone, and
+  goes on to its board stages. A schematic that kforge.toml names and
+  that is not there holds the board until it is drawn.
+- Each board gets a fab folder of its own: `fab/` beside a board alone
+  in its folder, `fab/<board>/` for each of several boards that share
+  one. `kforge board fab` refuses a folder that holds another board's
+  package unless given `--force`.
 - It measures where a board is, not whether it is right. The gate it
   names decides that.
 

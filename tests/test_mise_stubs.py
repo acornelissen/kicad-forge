@@ -344,3 +344,45 @@ def test_what_sync_echoes_cannot_drive_the_terminal(tmp_path, capsys):
     _, said = _sync_said(tmp_path, capsys, old)
     assert "\x1b" not in said
     assert "\\x1b[2Jgone" in said
+
+
+def test_a_board_task_takes_the_schematic_the_config_pairs_it_with(tmp_path):
+    """kforge.toml names a board's schematic in another folder. The task
+    looked for one beside the board, found none, and gated the board as if
+    it had no schematic."""
+    import tomllib
+
+    _touch(
+        tmp_path,
+        "schematic/main.kicad_sch", "layout/main.kicad_pcb",
+        "flex/flex.kicad_sch", "flex/flex.kicad_pcb",
+    )  # fmt: skip
+    (tmp_path / "kforge.toml").write_text(
+        '[board]\nsch = "schematic/main.kicad_sch"\npcb = "layout/main.kicad_pcb"\n'
+    )
+    sync_repo(tmp_path)
+    tasks = tomllib.loads((tmp_path / "mise.toml").read_text())["tasks"]
+    assert tasks["kforge:gate-fab:main"]["run"] == (
+        "kforge gate --stage fab --sch schematic/main.kicad_sch"
+        " --pcb layout/main.kicad_pcb"
+    )
+    assert tasks["kforge:gate-fab:flex"]["run"] == (
+        "kforge gate --stage fab --sch flex/flex.kicad_sch --pcb flex/flex.kicad_pcb"
+    )
+
+
+def test_a_configured_schematic_not_drawn_yet_stays_in_the_task(tmp_path):
+    """Dropping it would gate the board as one with no schematic; passing
+    it has the gate refuse until it is drawn."""
+    import tomllib
+
+    _touch(tmp_path, "layout/main.kicad_pcb", "flex/flex.kicad_pcb")
+    (tmp_path / "kforge.toml").write_text(
+        '[board]\nsch = "schematic/main.kicad_sch"\npcb = "layout/main.kicad_pcb"\n'
+    )
+    sync_repo(tmp_path)
+    tasks = tomllib.loads((tmp_path / "mise.toml").read_text())["tasks"]
+    assert tasks["kforge:gate-fab:main"]["run"] == (
+        "kforge gate --stage fab --sch schematic/main.kicad_sch"
+        " --pcb layout/main.kicad_pcb"
+    )

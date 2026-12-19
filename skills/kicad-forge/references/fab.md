@@ -38,6 +38,12 @@ that reason, or moved out of the repo's board folders. Write the package
 on order day, after the last change, and upload it only when the fab
 gate has passed since.
 
+One folder, one board's package. `board fab` refuses a folder whose
+`kforge.package.json` names another board, or cannot be read, unless
+given `--force`. `kforge next` sends a board alone in its folder to
+`fab/`, and each of several boards that share a folder to
+`fab/<board>/`.
+
 ## Facts
 
 Measured properties of PARTS (rotations, land patterns) live in kforge's

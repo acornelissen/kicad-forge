@@ -55,6 +55,13 @@ sch = "qwiic-power.kicad_sch"
 pcb = "qwiic-power.kicad_pcb"
 ```
 
+Naming both pairs them, wherever each lies: a schematic in `schematic/`
+and a board in `layout/` are one board. `kforge next`, the commands it
+prints, the mise tasks `kforge harness sync` writes, and `kforge gate`
+given either file all use the other one named here, not a file found
+beside it. A schematic named here and not there holds the board in
+`kforge next`, and a gate on its board refuses, until it is drawn.
+
 ## How boards are named
 
 Each board is named by its project folder's path inside the repo, such

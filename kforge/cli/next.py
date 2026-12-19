@@ -35,7 +35,7 @@ from pathlib import Path
 from kforge import ForgeError
 from kforge.board.package import packages
 from kforge.cli.decisions import lint_decisions
-from kforge.config import CONFIG, board_names, load_repo_toml
+from kforge.config import CONFIG, board_names, is_kicad_backup, load_repo_toml
 from kforge.golden import load_golden
 from kforge.harness.mise_stubs import _NOT_BOARDS, boards
 from kforge.model.from_pcb import load_pcb
@@ -279,7 +279,7 @@ def _circuit_and_schematic(repo: Path, sch: Path | None, circuit, schematic):
             circuit.evidence = _NOTHING_YET
             circuit.run = [
                 "write the circuit in SKiDL, ending in generate_netlist()",
-                f"kforge sch render --circuit <circuit>.py --out {_q(out)}",
+                f"kforge sch render --circuit <circuit>.py --out {_q(out)}{named}",
             ]
         return None
     parts = to_design(load_hierarchy(repo / sch)).parts
@@ -324,6 +324,17 @@ def _without_copper(design) -> tuple[list[str], int]:
     wanted = {net for net, n in pads.items() if n > 1}
     carried = {t.net for t in design.tracks} | {z.net for z in design.zones}
     return sorted(wanted - carried), len(wanted)
+
+
+def _shares_folder(repo: Path, pcb: Path) -> bool:
+    """Whether another board sits in this board's folder. Each then gets a
+    fab package of its own, under fab/<board>; a board alone in its folder
+    keeps fab/ itself."""
+    here = (repo / pcb).resolve()
+    return any(
+        other.resolve() != here and not is_kicad_backup(other)
+        for other in here.parent.glob("*.kicad_pcb")
+    )
 
 
 def _board_stages(repo: Path, sch, pcb, sch_refs, board, placement, routing, fab):
@@ -403,16 +414,21 @@ def _board_stages(repo: Path, sch, pcb, sch_refs, board, placement, routing, fab
     fab.status = "next"
     fab.check = fab_gate
     found = packages(repo, repo / pcb)
+    shared = _shares_folder(repo, pcb)
+    own = pcb.parent / "fab" / pcb.stem if shared else pcb.parent / "fab"
     if not found:
-        out = pcb.parent / "fab"
         fab.evidence = "no fab package for this board"
-        fab.run = [f"kforge board fab --pcb {_q(pcb)} --out {_q(out)}", fab_gate]
+        fab.run = [f"kforge board fab --pcb {_q(pcb)} --out {_q(own)}", fab_gate]
         return
     # The one to speak of: a package that is not the board's as it is now,
     # if there is one, since that is the one that must not be uploaded.
     worst = next((p for p in found if p.state != "current"), found[0])
     where = worst.folder.relative_to(repo.resolve())
-    write = f"kforge board fab --pcb {_q(pcb)} --out {_q(where)}"
+    # A package with no manifest names no board, so in a folder of several
+    # it is taken as each one's. Writing it again where it lies would send
+    # every board there, each over the last.
+    out = own if worst.state == "unknown" and shared else where
+    write = f"kforge board fab --pcb {_q(pcb)} --out {_q(out)}"
     if worst.state == "current":
         fab.evidence = f"the package in {where} was written from the board as it is"
         fab.run = [fab_gate]
@@ -429,6 +445,14 @@ def board_state(repo: Path, name: str, sch: Path | None, pcb: Path | None):
         sch_refs = _circuit_and_schematic(repo, sch, circuit, schematic)
         if schematic.status == "done":
             _board_stages(repo, sch, pcb, sch_refs, board, placement, routing, fab)
+        elif pcb is not None and (repo / pcb).exists() and sch is not None:
+            # kforge.toml names a schematic that is not there. That is not a
+            # board with no schematic: it holds the board here, and every
+            # gate on it refuses until it is drawn.
+            held = circuit if circuit.status == "next" else schematic
+            held.evidence = f"{sch} is named in kforge.toml and is not there; " + (
+                held.evidence
+            )
         elif pcb is not None and (repo / pcb).exists():
             # A board drawn with no schematic still has a place on the ladder.
             circuit.status = schematic.status = "done"
