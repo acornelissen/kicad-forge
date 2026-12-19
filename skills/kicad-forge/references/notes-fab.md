@@ -55,9 +55,9 @@ case.
   including the profile, and a stale `subtractmaskfromsilk` that would have
   put silk on 517 pads. `kforge board fab` spells out every flag itself,
   FAB-LAYERS refuses a gerber export in a task file that names no layers,
-  and FAB-PACKAGE refuses a package the board has moved on from. For any
-  plot kforge does not make, spell out every flag in a task that lives in
-  git, and never use `--board-plot-params`.
+  and FAB-PACKAGE refuses a package the board, its house or its settings
+  moved on from. For any plot kforge does not make, spell out every flag
+  in a task that lives in git, and never use `--board-plot-params`.
 - **A severity-filtered DRC lies.** KiCad's most expensive checks
   (`silk_over_copper`, `silk_overlap`, `footprint_symbol_*` parity) are
   warnings. A board "passed" with 199 silk-over-copper violations. Run
