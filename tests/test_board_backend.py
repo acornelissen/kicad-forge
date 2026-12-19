@@ -49,3 +49,15 @@ def test_a_version_kicad_cli_does_not_give_leaves_the_step_to_pcbnew(
     missing if it is."""
     _cli(tmp_path, monkeypatch, "garbage")
     assert isinstance(backend.select(), backend.SwigBackend)
+
+
+def test_footprint_libraries_come_from_kicad_11_s_folder(tmp_path, monkeypatch):
+    """KiCad 11 names its footprint folder KICAD11_FOOTPRINT_DIR; board
+    sync read only KiCad 10's variable."""
+    from kforge.board import footprint_libraries
+
+    (tmp_path / "lib" / "Resistor_SMD.pretty").mkdir(parents=True)
+    monkeypatch.delenv("KICAD10_FOOTPRINT_DIR", raising=False)
+    monkeypatch.setenv("KICAD11_FOOTPRINT_DIR", str(tmp_path / "lib"))
+    libs = footprint_libraries(tmp_path / "x.kicad_pcb")
+    assert libs["Resistor_SMD"] == str(tmp_path / "lib" / "Resistor_SMD.pretty")

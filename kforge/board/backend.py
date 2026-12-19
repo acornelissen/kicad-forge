@@ -14,13 +14,9 @@ rest with what to do.
 
 from __future__ import annotations
 
-import functools
-import re
-import subprocess
 from typing import Protocol
 
-from kforge import ForgeError
-from kforge.kicad import kicad_cli
+from kforge.kicad import kicad_major
 
 
 class BoardBackend(Protocol):
@@ -42,37 +38,12 @@ class SwigBackend:
         return _run_swig(plan, mode)
 
 
-@functools.lru_cache(maxsize=4)
-def _major(cli: str) -> tuple[str, int] | None:
-    try:
-        r = subprocess.run(
-            [cli, "version"], capture_output=True, text=True, check=False, timeout=60
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    said = (r.stdout or "").strip()
-    m = re.match(r"(\d+)\.\d+", said)
-    if r.returncode != 0 or not m:
-        return None
-    return said.split()[0], int(m.group(1))
-
-
-def kicad_major() -> tuple[str, int] | None:
-    """(version, major) of the KiCad whose kicad-cli kforge runs, or None
-    when there is none or it names no version. Asked once for each kicad-cli
-    a run uses."""
-    try:
-        return _major(kicad_cli())
-    except ForgeError:
-        return None
-
-
 def select() -> BoardBackend:
     """The backend for this KiCad: IPC on KiCad 11 and later, which has no
     pcbnew, and pcbnew on KiCad 10. A KiCad whose version kicad-cli does not
     give is left to pcbnew, which says what is missing if it is."""
-    found = kicad_major()
-    if found is not None and found[1] >= 11:
+    major = kicad_major()
+    if major is not None and major >= 11:
         from kforge.board.ipc import IpcBackend
 
         return IpcBackend()

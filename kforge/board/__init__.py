@@ -32,7 +32,7 @@ from kforge import ForgeError
 from kforge.board.dxf import read_dxf
 from kforge.board.project import keep_frame, kept_frame
 from kforge.config import env
-from kforge.kicad import refill_zones, stock_library_dir
+from kforge.kicad import library_dir, refill_zones
 from kforge.sch.netlist import load_netlist_file
 
 BUNDLED_PYTHON = "/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/3.9/bin/python3"
@@ -130,9 +130,7 @@ _LIB = re.compile(
 def footprint_libraries(pcb: Path) -> dict[str, str]:
     """Nickname to .pretty directory: every library in KiCad's stock
     footprint directory, overridden by the fp-lib-table beside the board."""
-    stock = os.environ.get("KICAD10_FOOTPRINT_DIR") or str(
-        stock_library_dir("footprints") or BUNDLED_FOOTPRINTS
-    )
+    stock = str(library_dir("footprints") or BUNDLED_FOOTPRINTS)
     libs: dict[str, str] = {}
     if os.path.isdir(stock):
         for d in sorted(os.listdir(stock)):

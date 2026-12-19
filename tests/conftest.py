@@ -57,12 +57,12 @@ def _have_ipc() -> bool:
     KiCad 11 or later, and kicad-python to talk to it."""
     import importlib.util
 
-    from kforge.board.backend import kicad_major
+    from kforge.kicad import kicad_major
 
-    found = kicad_major()
+    major = kicad_major()
     return (
-        found is not None
-        and found[1] >= 11
+        major is not None
+        and major >= 11
         and importlib.util.find_spec("kipy") is not None
     )
 
