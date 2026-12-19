@@ -69,9 +69,10 @@ before routing a board.
   stretch into each pad no wider than the pad's narrow side.
 - **Use `kforge board route` for the Freerouting round trip.** A real route
   takes minutes, so run it in the background. `kicad-cli pcb export` has no
-  Specctra target in KiCad 10, so the trip goes through pcbnew
-  (`ExportSpecctraDSN`, the router, `ImportSpecctraSES`), which the command
-  does. What it guards against, for anyone running the jar by hand:
+  Specctra target in KiCad 10, so there the trip goes through pcbnew
+  (`ExportSpecctraDSN`, the router, `ImportSpecctraSES`); KiCad 11 exports
+  with `kicad-cli pcb export specctra` and imports over its IPC API. The
+  command does either. What it guards against, for anyone running the jar by hand:
   Freerouting 2.4.1 can leave a 0-byte SES without `--gui.enabled=false`
   (it logged "Saving", exited 0 and wrote nothing, 2026-11-08), so check
   the SES size and not the exit code; and it needs Java 25 (class file

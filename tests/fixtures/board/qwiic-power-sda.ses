@@ -1,0 +1,69 @@
+(session board
+  (base_design board)
+  (placement
+    (resolution um 10)
+    (component "Connector_JST:JST_SH_SM04B-SRSS-TB_1x04-1MP_P1.00mm_Horizontal"
+      (place J3 390000 -235000 front 180)
+      (place J2 390000 -345000 front 0)
+    )
+    (component "Fiducial:Fiducial_1mm_Mask2mm"
+      (place FID2 312000 -240000 front 0)
+      (place FID3 385000 -290000 front 0)
+      (place FID1 300000 -341000 front 0)
+    )
+    (component "LED_SMD:LED_0603_1608Metric"
+      (place D1 327400 -216300 front 0)
+    )
+    (component "Resistor_SMD:R_0603_1608Metric"
+      (place R3 337500 -240000 front 90)
+      (place R1 288000 -266400 front 90)
+      (place R2 288200 -299200 front 90)
+    )
+    (component "Capacitor_SMD:C_0603_1608Metric"
+      (place C2 329400 -264300 front 180)
+      (place C1 320100 -315900 front 0)
+    )
+    (component "Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12"
+      (place J1 226600 -290000 front 270)
+    )
+    (component "Package_TO_SOT_SMD:SOT-23-5"
+      (place U1 325000 -290000 front 0)
+    )
+  )
+  (was_is
+  )
+  (routes 
+    (resolution um 10)
+    (parser
+      (host_cad "KiCad's Pcbnew")
+      (host_version "10.0.9")
+    )
+    (library_out 
+      (padstack "Via[0-1]_600:300_um"
+        (shape
+          (circle F.Cu 6000 0 0)
+        )
+        (shape
+          (circle B.Cu 6000 0 0)
+        )
+        (attach off)
+      )
+    )
+    (network_out 
+      (net SDA
+        (wire
+          (path F.Cu 2000
+            385000 -255000
+            385000 -260152
+            411098 -286250
+            411098 -333307
+            408173 -336232
+            401041 -336232
+            395000 -330191
+            395000 -325000
+          )
+        )
+      )
+    )
+  )
+)

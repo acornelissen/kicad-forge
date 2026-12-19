@@ -33,6 +33,9 @@ class Land:
     # KiCad's "heatsink pad" property: how a footprint marks its exposed or
     # thermal pad.
     heatsink: bool = False
+    # The pad's own clearance, (clearance ...) in the pad; 0.0 when it asks
+    # for none and takes its net class's.
+    clearance_mm: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -138,6 +141,10 @@ class Stackup:
     # The dielectric between each pair of neighbouring copper layers, top
     # down, as its plies: one per dielectric layer and one per sublayer.
     gaps: tuple[tuple[Ply, ...], ...] = ()
+    # A copper layer given a name of its own in KiCad, by its standard name:
+    # {"F.Cu": "Top"}. KiCad's exports, the router's input among them, use
+    # the name given.
+    layer_names: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -246,6 +253,13 @@ class ZoneOutline:
     is_keepout: bool  # a rule area; never poured by design
     filled_layers: frozenset[str]  # layers that actually carry a filled_polygon
     uuid: str  # KiCad's own zone uuid; stable across re-pours, "" pre-KiCad-7
+    name: str = ""  # KiCad's zone name; kforge names its own "kforge:..."
+    # The outline as drawn, in board millimetres: the first ring is the
+    # outline, any after it holes in it, as KiCad reads a zone's polygons.
+    outline: tuple[tuple[tuple[float, float], ...], ...] = ()
+    # A rule area's not_allowed items (see RuleArea.forbids); empty for a
+    # zone that is not one.
+    forbids: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)

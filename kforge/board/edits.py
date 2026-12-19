@@ -12,6 +12,7 @@ Items are named by KiCad's own uuid, which both backends can look up.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,19 +22,31 @@ from kforge.sexpr import Node, parse_file
 
 @dataclass(frozen=True)
 class Remove:
-    """Delete the items with these uuids. Each must be on the board."""
+    """Delete the items with these uuids: tracks, arcs, vias, or zones (a
+    rule area is a zone). Each must be on the board."""
 
     uuids: tuple[str, ...]
 
 
-Edit = Remove
+@dataclass(frozen=True)
+class Lock:
+    """Lock the tracks, arcs and vias with these uuids, or with
+    locked=False let them go. Each must be on the board."""
+
+    uuids: tuple[str, ...]
+    locked: bool = True
 
 
-def to_json(edits: list[Edit]) -> list[dict]:
+Edit = Remove | Lock
+
+
+def to_json(edits: Sequence[Edit]) -> list[dict]:
     out = []
     for e in edits:
         if isinstance(e, Remove):
             out.append({"op": "remove", "uuids": list(e.uuids)})
+        else:
+            out.append({"op": "lock", "uuids": list(e.uuids), "locked": e.locked})
     return out
 
 

@@ -67,6 +67,43 @@ def test_land_roundrect_rratio_parsed(tmp_path):
     assert lands[1].roundrect_rratio == 0.0
 
 
+def test_land_own_clearance_parsed(tmp_path):
+    """A pad's own clearance, which board route passes to the router."""
+    p = tmp_path / "b.kicad_pcb"
+    p.write_text(
+        '(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal))\n'
+        '  (footprint "X" (layer "F.Cu") (at 0 0)\n'
+        '    (property "Reference" "FID1")\n'
+        '    (pad "" smd circle (at 0 0) (size 1 1) (clearance 0.6))\n'
+        '    (pad "2" smd rect (at 1 0) (size 1 1))))\n'
+    )
+    lands = load_pcb(p).parts["FID1"].lands
+    assert [land.clearance_mm for land in lands] == [0.6, 0.0]
+
+
+def test_zone_outline_name_polygon_and_permissions(tmp_path):
+    p = tmp_path / "b.kicad_pcb"
+    p.write_text(
+        '(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal "Top"))\n'
+        '  (zone (net "GND") (layer "F.Cu") (uuid "z1") (name "kforge:pour:GND")\n'
+        "    (polygon (pts (xy 0 0) (xy 4 0) (xy 4 3)))\n"
+        "    (polygon (pts (xy 1 1) (xy 2 1) (xy 2 2))))\n"
+        '  (zone (layers "F.Cu" "B.Cu") (uuid "z2")\n'
+        "    (keepout (tracks allowed) (vias not_allowed) (pads allowed)\n"
+        "      (copperpour allowed) (footprints not_allowed))\n"
+        "    (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1)))))\n"
+    )
+    d = load_pcb(p)
+    pour, area = d.zone_outlines
+    assert pour.name == "kforge:pour:GND" and pour.forbids == frozenset()
+    assert pour.outline == (
+        ((0.0, 0.0), (4.0, 0.0), (4.0, 3.0)),
+        ((1.0, 1.0), (2.0, 1.0), (2.0, 2.0)),
+    )
+    assert area.name == "" and area.forbids == {"vias", "footprints"}
+    assert d.stackup.layer_names == {"F.Cu": "Top"}
+
+
 def test_exclude_from_bom(tmp_path):
     p = tmp_path / "b.kicad_pcb"
     p.write_text(MINI)

@@ -12,8 +12,8 @@ sync` and then the gates.
 
 ## Unreleased
 
-- **KiCad 11 support begins: `kforge board unroute` and `board clean` run
-  on it.** KiCad
+- **KiCad 11 support begins: `kforge board unroute`, `board clean` and
+  `board route` run on it.** KiCad
   11 has no pcbnew; kforge now edits boards there through KiCad's IPC API
   and a headless `kicad-cli api-server`, with kicad-python 0.10 (not on
   PyPI yet: install the commit in `.github/kicad-python.txt`). KiCad 10
@@ -22,7 +22,8 @@ sync` and then the gates.
   use kicad-cli on both.
 - **KiCad 11 runs the gates, fab export, schematic render, `kforge lib`
   and doctor.** Checked on 11.0.0-rc1 against files KiCad 11 saved;
-  board commands other than unroute and clean still need KiCad 10's pcbnew. What changed for it:
+  board commands other than unroute, clean and route still need KiCad
+  10's pcbnew. What changed for it:
   - A board KiCad 11 saved places each footprint with `(transform
     (translate X Y) (rotate R) (scale 1 1))`, and kforge read every part
     of it at (0, 0). It reads both forms now, and refuses a footprint
@@ -45,6 +46,19 @@ sync` and then the gates.
     `KICAD11_3DMODEL_DIR` are read beside KiCad 10's; with both set, the
     installed KiCad's win, and doctor names the installed KiCad's variable
     when a library is missing.
+- **`kforge board route` decides in kforge and works on copies.** It reads
+  the keep-outs it adds for the router (pads with a clearance of their
+  own, each pour inset 0.6 mm) with kforge's own reader, the inset through
+  Clipper (`pyclipper`, a new dependency). KiCad exports a prepared copy
+  of the board and imports the session into another, which replaces the
+  board only once kforge has finished with it. On KiCad 10 the router gets
+  the same input as before on the example, dyad.ink and MRBP, and the
+  boards it gives back carry the same copper; new tracks of a `--fresh` or
+  `--net` route get other ids than before.
+- **A bare plated pad with a clearance of its own no longer stops the
+  router.** Its keep-out named all 32 copper layers KiCad can have, and
+  Freerouting refuses the whole input over a layer the board does not
+  have. It now names the board's own copper layers.
 - **`kforge doctor` reports the board backend.** It names the KiCad
   version and whether board commands can run: on KiCad 10 through
   pcbnew, and on KiCad 11, which has no pcbnew, it says to keep KiCad 10

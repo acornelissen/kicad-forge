@@ -28,6 +28,11 @@ dependencies = [
     "pyyaml>=6",
     # NextPCB takes its BOM as .xls/.xlsx (kforge/board/fab.py).
     "openpyxl>=3.1",
+    # Polygon offsets kforge works out itself, where it used pcbnew's
+    # SHAPE_POLY_SET (board route insets each pour, kforge/board/router.py):
+    # Clipper, the library KiCad's own polygons run on, with wheels for
+    # every platform kforge supports.
+    "pyclipper>=1.3",
 ]
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
@@ -66,8 +71,9 @@ packages = ["kforge"]
 [tool.ty.analysis]
 # pcbnew is KiCad's own SWIG module: it exists only inside KiCad's Python, has
 # no stubs, and only kforge/board/_swig39.py imports it. kipy (kicad-python)
-# is optional: kforge/board/ipc.py imports it on KiCad 11 only.
-replace-imports-with-any = ["pcbnew", "kipy", "kipy.**"]
+# is optional: kforge/board/ipc.py imports it on KiCad 11 only. pyclipper is
+# a compiled module that ships no type information.
+replace-imports-with-any = ["pcbnew", "kipy", "kipy.**", "pyclipper"]
 
 [tool.pytest.ini_options]
 # A marker nobody declared is a typo: without this, a test marked "kicda"

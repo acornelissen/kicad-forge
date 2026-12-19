@@ -526,22 +526,19 @@ def test_parts_keepouts_block_footprints_loop_by_loop(tmp_path):
 
 @pytest.mark.kicad
 @pytest.mark.pcbnew
-def test_a_parts_keepout_does_not_reach_the_router(tmp_path):
+def test_a_parts_keepout_does_not_reach_the_router(tmp_path, monkeypatch):
     """KiCad's export writes a rule area that refuses only footprints as a
     copper keep-out, so the router would not run under an FPC corridor
     that allows tracks (MRBP v3, 2026-10-15). It is left out of the
     router's input; a keep-out that refuses copper still goes."""
-    from kforge.board import _run
-
     pcb = tmp_path / "small.kicad_pcb"
     sync(
         SMALL, pcb, outline=FIX / "board" / "parts_keepout.dxf",
         layer_map={"OUTLINE": "Edge.Cuts"}, parts_keepouts=["KEEPOUT_PARTS"],
         keepouts=["KEEPOUT_PARTS"],
     )  # fmt: skip
-    dsn = tmp_path / "b.dsn"
-    _run({"pcb": str(pcb), "dsn": str(dsn), "fresh": False}, "dsn")
-    keepouts = [ln for ln in dsn.read_text().splitlines() if "(keepout" in ln]
+    dsn = _router_input(tmp_path, pcb, monkeypatch)
+    keepouts = [ln for ln in dsn.splitlines() if "(keepout" in ln]
     # Only the copper keep-out, the layer's extent on each copper layer;
     # the parts keep-out's two loops on two layers made it 6.
     assert len(keepouts) == 2
@@ -1025,15 +1022,14 @@ def test_the_router_is_told_of_a_pad_with_a_clearance_of_its_own(tmp_path):
     Specctra export says nothing of it: Freerouting ran two tracks 0.4 mm
     from a fiducial. A pad with no net and a clearance of its own goes to
     the router as a keepout of the pad grown by that clearance."""
-    from kforge.board import _run
+    from kforge.board.router import keep_clear_pads
 
     net, pcb = tmp_path / "small.net", tmp_path / "small.kicad_pcb"
     net.write_text(
         SMALL.read_text().replace('(comp (ref "J1")', _FID + '(comp (ref "J1")', 1)
     )
     sync(net, pcb, outline=OUTLINE, placements={"FID1": (20.0, 10.0, 0.0, "F")})
-    plan = {"pcb": str(pcb), "dsn": str(tmp_path / "b.dsn"), "fresh": False}
-    (pad,) = _run(plan, "dsn")["keep_clear"]
+    (pad,) = keep_clear_pads(load_pcb(pcb))
     assert pad["layers"] == ["F.Cu"]
     assert pad["diameter_um"] == 1000 + 2 * 600  # the pad, and 0.6 mm round it
     fid = load_pcb(pcb).parts["FID1"]
@@ -1064,7 +1060,7 @@ def test_dsn_export_reports_each_pour_as_a_polygon_to_keep_clear(tmp_path):
     keep-out over the whole pour also kept its own net off it, and the
     router left the charger's VBAT ball unjoined (dyad.ink, 2026-12-12).
     The open strip lets it bring the net onto the pour's edge."""
-    from kforge.board import _run
+    from kforge.board.router import pour_outlines
 
     pcb = tmp_path / "small.kicad_pcb"
     sync(
@@ -1080,8 +1076,7 @@ def test_dsn_export_reports_each_pour_as_a_polygon_to_keep_clear(tmp_path):
             }
         ],
     )
-    plan = {"pcb": str(pcb), "dsn": str(tmp_path / "b.dsn"), "fresh": False}
-    (pour,) = _run(plan, "dsn")["pours"]
+    (pour,) = pour_outlines(load_pcb(pcb))
     assert pour["layers"] == ["F.Cu"]
     xs = [x for x, _ in pour["points_um"]]
     ys = [y for _, y in pour["points_um"]]
@@ -1093,7 +1088,7 @@ def test_dsn_export_reports_each_pour_as_a_polygon_to_keep_clear(tmp_path):
 def test_dsn_export_keeps_every_piece_of_an_inset_pour(tmp_path):
     """A pour with a narrow neck comes apart when inset: each piece must
     reach the router, or one is left open to it."""
-    from kforge.board import _run
+    from kforge.board.router import pour_outlines
 
     pcb = tmp_path / "small.kicad_pcb"
     # Two 4 mm squares joined by a 1.0 mm neck, which a 0.6 mm inset closes.
@@ -1106,8 +1101,7 @@ def test_dsn_export_keeps_every_piece_of_an_inset_pour(tmp_path):
         layer_map={"OUTLINE": "Edge.Cuts"},
         pours=[{"net": "+5V", "layers": ["F.Cu"], "outline": dumbbell}],
     )
-    plan = {"pcb": str(pcb), "dsn": str(tmp_path / "b.dsn"), "fresh": False}
-    pours = _run(plan, "dsn")["pours"]
+    pours = pour_outlines(load_pcb(pcb))
     assert len(pours) == 2
     xs = [x for p in pours for x, _ in p["points_um"]]
     assert max(xs) - min(xs) > 10000  # both squares
@@ -1115,12 +1109,10 @@ def test_dsn_export_keeps_every_piece_of_an_inset_pour(tmp_path):
 
 @pytest.mark.kicad
 @pytest.mark.pcbnew
-def test_dsn_export_for_named_nets_still_keeps_clear_of_pours(tmp_path):
+def test_dsn_export_for_named_nets_still_keeps_clear_of_pours(tmp_path, monkeypatch):
     """A route of a few nets drops the outer pours from its copy, and read
     their outlines after: the router got none, and on dyad.ink Rev B main
     cut a late net through the SYS and VBAT pours (2026-12-13)."""
-    from kforge.board import _run
-
     pcb = tmp_path / "small.kicad_pcb"
     square = [[2, 2], [8, 2], [8, 8], [2, 8]]
     sync(
@@ -1130,9 +1122,9 @@ def test_dsn_export_for_named_nets_still_keeps_clear_of_pours(tmp_path):
         layer_map={"OUTLINE": "Edge.Cuts"},
         pours=[{"net": "+5V", "layers": ["F.Cu"], "outline": square}],
     )
-    plan = {"pcb": str(pcb), "dsn": str(tmp_path / "b.dsn"), "fresh": False,
-            "nets": ["GND"]}  # fmt: skip
-    assert len(_run(plan, "dsn")["pours"]) == 1
+    dsn = _router_input(tmp_path, pcb, monkeypatch, nets=["GND"])
+    assert "(plane +5V" not in dsn  # the pour itself is out of the copy
+    assert dsn.count('(keepout "" (polygon F.Cu') == 1
 
 
 def test_dsn_keeps_the_router_off_each_pour():
@@ -1214,10 +1206,9 @@ def test_the_router_keeps_its_distance_from_a_netted_pad_that_asks_for_more(tmp_
     net = text.index('(net "GND")', pad) + len('(net "GND")')
     pcb.write_text(text[:net] + "\n\t\t\t(clearance 0.6)" + text[net:])
 
-    plan = {"pcb": str(pcb), "dsn": str(tmp_path / "b.dsn"), "fresh": True}
-    from kforge.board import _run
+    from kforge.board.router import own_clearance_pins
 
-    assert _run(plan, "dsn")["own_clearance"] == [
+    assert own_clearance_pins(load_pcb(pcb)) == [
         {"ref": "R1", "pin": "2", "clearance_um": 600}
     ]
     route(pcb, jar=FREEROUTING, passes=20, fresh=True)
@@ -2240,6 +2231,25 @@ def _fake_java(tmp_path, on_jar: str) -> Path:
     return java
 
 
+def _router_input(tmp_path, pcb, monkeypatch, **route_args) -> str:
+    """What board route hands Freerouting for pcb: a stand-in router keeps
+    it and fails, so the board is left as it was."""
+    from kforge.board import route
+
+    tmp_path.mkdir(exist_ok=True)
+    kept = tmp_path / "given.dsn"
+    # route runs java -jar JAR -de DSN ...: the DSN is the fourth argument.
+    java = _fake_java(tmp_path, f'cp "$4" "{kept}"; exit 1')
+    monkeypatch.setenv("KFORGE_JAVA", str(java))
+    jar = tmp_path / "freerouting.jar"
+    jar.write_bytes(b"")
+    before = pcb.read_bytes()
+    with pytest.raises(ForgeError, match="Freerouting failed"):
+        route(pcb, jar=jar, **route_args)
+    assert pcb.read_bytes() == before
+    return kept.read_text()
+
+
 @pytest.mark.kicad
 @pytest.mark.pcbnew
 def test_a_router_that_fails_leaves_the_boards_routing_alone(tmp_path, monkeypatch):
@@ -2968,21 +2978,16 @@ def test_route_net_routes_that_net_and_moves_nothing_else(tmp_path):
 
 @pytest.mark.kicad
 @pytest.mark.pcbnew
-def test_route_net_leaves_the_outer_pours_out_of_the_routers_copy(tmp_path):
+def test_route_net_leaves_the_outer_pours_out_of_the_routers_copy(
+    tmp_path, monkeypatch
+):
     """Filled outer pours left a re-route of two nets no room (dyad.ink
     main, 2026-10-03). They refill round the new tracks afterwards."""
-    from kforge.board import _run
-
     pcb = tmp_path / "small.kicad_pcb"
     sync(SMALL, pcb, outline=OUTLINE, zones={"GND": "F.Cu"})
     texts = {}
-    for name, nets in (("all", None), ("one", ["/OUT"])):
-        dsn = tmp_path / f"{name}.dsn"
-        plan = {"pcb": str(pcb), "dsn": str(dsn), "fresh": False}
-        if nets:
-            plan["nets"] = nets
-        _run(plan, "dsn")
-        texts[name] = dsn.read_text()
+    for name, nets in (("all", []), ("one", ["/OUT"])):
+        texts[name] = _router_input(tmp_path / name, pcb, monkeypatch, nets=nets)
     assert "(plane GND" in texts["all"]
     assert "(plane GND" not in texts["one"]
     assert "kforge:plane:GND" in pcb.read_text()  # the board keeps it

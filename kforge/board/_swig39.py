@@ -424,216 +424,31 @@ def pour(plan_path, report_path):
         json.dump({}, f)
 
 
-def _strip_loose_routing(board):
-    """Start from bare pads: Freerouting keeps every wire in the DSN, and
-    wires left from before a placement change are wrong, not a head start.
-    Locked fanout is kept."""
-    for t in list(board.GetTracks()):
-        if not t.IsLocked():
-            board.Delete(t)
-
-
-def dsn(plan_path, report_path):
-    """Export the board for the router. Nothing is saved: with fresh, the
-    loose routing is dropped from the copy in memory only. It used to be
-    saved here, so a router that then failed, hung or was missing left the
-    board on disk with no routing."""
+def export_dsn(plan_path, report_path):
+    """Write the board's Specctra DSN for the router, as KiCad exports it.
+    Nothing on the board changes and nothing is saved: board route hands
+    this a copy it has already prepared."""
     with open(plan_path) as f:
         plan = json.load(f)
     board = _open(plan["pcb"])
-    if plan.get("fresh"):
-        _strip_loose_routing(board)
-    # Read before the outer pours go: a route of named nets drops them, and
-    # the router got no keep-out (dyad.ink Rev B main, 2026-12-13).
-    pours = _pour_outlines(board)
-    if plan.get("nets"):
-        _hold_all_but(board, plan["nets"])
-        _drop_outer_pours(board)
-    _drop_part_only_areas(board)
     if not pcbnew.ExportSpecctraDSN(board, plan["dsn"]):
         raise SystemExit("Specctra DSN export failed")
     with open(report_path, "w") as f:
-        json.dump(
-            {
-                "keep_clear": _keep_clear_pads(board),
-                "pours": pours,
-                "own_clearance": _own_clearance_pins(board),
-            },
-            f,
-        )
+        json.dump({}, f)
 
 
-def _hold_all_but(board, nets):
-    """For a route of `nets` alone: take out their tracks and vias, locked
-    or not, and lock every other track and via, which KiCad exports as
-    fixed and the router does not move. Returns the ids of what it locked
-    that was not locked before, so the caller can let it go again."""
-    nets = set(nets)
-    held = []
-    for t in list(board.GetTracks()):
-        if t.GetNetname() in nets:
-            board.Delete(t)
-        elif not t.IsLocked():
-            t.SetLocked(True)
-            held.append(t.m_Uuid.AsString())
-    return held
-
-
-def _drop_outer_pours(board):
-    """Take the pours on the outer layers out of the copy in memory. Filled,
-    they leave the router no room for a net added late, and they refill
-    round its tracks afterwards (dyad.ink main, 2026-10-03: the outer GND
-    pours blocked a re-route of two nets outright)."""
-    for zone in list(board.Zones()):
-        if zone.GetIsRuleArea():
-            continue
-        layers = zone.GetLayerSet()
-        if layers.Contains(pcbnew.F_Cu) or layers.Contains(pcbnew.B_Cu):
-            board.Delete(zone)
-
-
-def _drop_part_only_areas(board):
-    """Take out of the copy in memory each rule area that lets tracks and
-    vias through: a parts keep-out over an FPC corridor, say. KiCad's
-    export writes every rule area as a copper keep-out, so the router
-    would not run where copper is allowed (MRBP v3, 2026-10-15)."""
-    for zone in list(board.Zones()):
-        if (
-            zone.GetIsRuleArea()
-            and not zone.GetDoNotAllowTracks()
-            and not zone.GetDoNotAllowVias()
-        ):
-            board.Delete(zone)
-
-
-def _own_clearance_pins(board):
-    """Pads on a net with a clearance of their own, by part and pad number,
-    in micrometres. KiCad's Specctra export drops it, and the router cannot
-    be kept off a pad it must reach; it takes a clearance class per pin
-    instead. A pad whose number its part repeats is left out: the export
-    names those pins apart, and which one is which is not known here."""
-    out = []
-    for fp in sorted(board.GetFootprints(), key=lambda f: f.GetReference()):
-        numbers = [pad.GetNumber() for pad in fp.Pads()]
-        for pad in fp.Pads():
-            own = pad.GetLocalClearance()
-            if not own or pad.GetNetCode() <= 0:
-                continue
-            if numbers.count(pad.GetNumber()) > 1:
-                continue
-            out.append(
-                {
-                    "ref": fp.GetReference(),
-                    "pin": pad.GetNumber(),
-                    "clearance_um": round(own / 1000.0),
-                }
-            )
-    return out
-
-
-POUR_EDGE_NM = 600_000  # the open strip inside a pour's outline
-
-
-def _pour_outlines(board):
-    """Each kforge:pour zone's outline on its layers, in the DSN's frame
-    (micrometres, y up). The router does not treat a pour as an obstacle:
-    on dyad.ink Rev B main it ran other nets across the VBAT pour on F.Cu
-    and cut it in three (2026-12-12), so it is kept clear of, like a
-    fiducial's ring."""
-    out = []
-    for zone in board.Zones():
-        if not zone.GetZoneName().startswith("kforge:pour:"):
-            continue
-        # Inset, so a strip along the edge is left open: there the router
-        # can bring the pour's own net onto it (KiCad hands the router the
-        # pour as that net's plane copper), and another net there only
-        # trims the fill's edge.
-        inset = zone.Outline().CloneDropTriangulation()
-        inset.Inflate(-POUR_EDGE_NM, pcbnew.CORNER_STRATEGY_CHAMFER_ALL_CORNERS, 5000)
-        # An L or a T can come apart into several pieces when inset: each
-        # is kept clear of. Keeping only the first left a column of dyad.ink
-        # Rev B's SYS pour open, and the router cut it (2026-12-13).
-        for k in range(inset.OutlineCount()):
-            poly = inset.Outline(k)
-            pts = [poly.CPoint(i) for i in range(poly.PointCount())]
-            out.append(
-                {
-                    "layers": [
-                        board.GetLayerName(l) for l in zone.GetLayerSet().CuStack()
-                    ],
-                    "points_um": [
-                        [round(p.x / 1000.0), round(-p.y / 1000.0)] for p in pts
-                    ],
-                }
-            )
-    return out
-
-
-def _keep_clear_pads(board):
-    """Pads with no net and a clearance of their own (a fiducial, a bare
-    mounting pad), as circles in the DSN's frame: micrometres, y up. KiCad's
-    Specctra export drops a pad's own clearance, so the router ran tracks
-    through a fiducial's bare ring. Nothing is routed to a pad with no net,
-    so a keepout over it costs nothing; a pad on a net cannot have one, the
-    router must reach it."""
-    out = []
-    for fp in sorted(board.GetFootprints(), key=lambda f: f.GetReference()):
-        for pad in fp.Pads():
-            own = pad.GetLocalClearance()
-            if not own or pad.GetNetCode() > 0:
-                continue
-            box = pad.GetBoundingBox()
-            at = pad.GetPosition()
-            out.append(
-                {
-                    "layers": [
-                        board.GetLayerName(layer)
-                        for layer in pad.GetLayerSet().CuStack()
-                    ],
-                    "x_um": round(at.x / 1000.0),
-                    "y_um": round(-at.y / 1000.0),
-                    "diameter_um": round(
-                        (max(box.GetWidth(), box.GetHeight()) + 2 * own) / 1000.0
-                    ),
-                }
-            )
-    return out
-
-
-def ses(plan_path, report_path):
-    """Replace the board's routing with the router's session, then refill
-    the zones so the planes clear the new copper."""
+def import_ses(plan_path, report_path):
+    """Apply the router's session to the board and save it: KiCad deletes
+    the unlocked tracks and vias and adds the session's, and keeps locked
+    ones as they are."""
     with open(plan_path) as f:
         plan = json.load(f)
     board = _open(plan["pcb"])
-    if plan.get("fresh"):
-        # The same board the router was given. This is the one save, and it
-        # happens only once the router has answered.
-        _strip_loose_routing(board)
-    nets = set(plan.get("nets") or [])
-    held = set(_hold_all_but(board, nets)) if nets else set()
-    before = {t.m_Uuid.AsString() for t in board.GetTracks()}
     if not pcbnew.ImportSpecctraSES(board, plan["ses"]):
         raise SystemExit("Specctra SES import failed")
-    dropped = set()
-    if nets:
-        # KiCad keeps locked copper through the import, as the same items:
-        # let go what was held for the router, and keep of the router's own
-        # copper only the nets asked for.
-        for t in list(board.GetTracks()):
-            uid = t.m_Uuid.AsString()
-            if uid in held:
-                t.SetLocked(False)
-            elif uid not in before and t.GetNetname() not in nets:
-                dropped.add(t.GetNetname())
-                board.Delete(t)
     pcbnew.SaveBoard(plan["pcb"], board)
-    tracks = [t for t in board.GetTracks() if t.GetClass() == "PCB_TRACK"]
-    vias = [t for t in board.GetTracks() if t.GetClass() == "PCB_VIA"]
     with open(report_path, "w") as f:
-        json.dump(
-            {"tracks": len(tracks), "vias": len(vias), "dropped": sorted(dropped)}, f
-        )
+        json.dump({}, f)
 
 
 def _copper_items(board):
@@ -1580,18 +1395,21 @@ def apply(plan_path, report_path):
         plan = json.load(f)
     board = _open(plan["pcb"])
     by_uuid = {}
-    for t in board.GetTracks():
-        by_uuid[t.m_Uuid.AsString()] = t
+    for item in list(board.GetTracks()) + list(board.Zones()):
+        by_uuid[item.m_Uuid.AsString()] = item
     for e in plan["edits"]:
-        if e["op"] != "remove":
+        if e["op"] not in ("remove", "lock"):
             raise SystemExit("kforge cannot apply an edit of kind " + e["op"])
         for u in e["uuids"]:
             if u not in by_uuid:
-                raise SystemExit("no track or via " + u + " on the board")
+                raise SystemExit("no track, via or zone " + u + " on the board")
     applied = 0
     for e in plan["edits"]:
         for u in e["uuids"]:
-            board.Delete(by_uuid.pop(u))
+            if e["op"] == "remove":
+                board.Delete(by_uuid.pop(u))
+            else:
+                by_uuid[u].SetLocked(e["locked"])
             applied += 1
     pcbnew.SaveBoard(plan["pcb"], board)
     with open(report_path, "w") as f:
@@ -2114,8 +1932,8 @@ def join(plan_path, report_path):
 MODES = {
     "sync": main,
     "pour": pour,
-    "dsn": dsn,
-    "ses": ses,
+    "export_dsn": export_dsn,
+    "import_ses": import_ses,
     "stitch": stitch,
     "fanout": fanout,
     "apply": apply,
@@ -2138,10 +1956,16 @@ def _seed(plan_path, mode):
     netlist gave two boards that routed differently (MRBP v3, 2026-10-15).
     Freerouting itself repeats exactly given the same input. Seeding from
     the board's own bytes keeps the new ids clear of the ones it holds,
-    which a fixed seed would hand out again on the next run."""
+    which a fixed seed would hand out again on the next run.
+
+    A step run on a copy it has prepared names the board it started from
+    and its own name (seed_pcb, seed_step): board route imports the
+    router's session into a copy, and its tracks get the ids they got when
+    one pcbnew run did the whole import from the board itself."""
     with open(plan_path) as f:
-        pcb = json.load(f).get("pcb")
-    seed = zlib.crc32(mode.encode())
+        plan = json.load(f)
+    pcb = plan.get("seed_pcb") or plan.get("pcb")
+    seed = zlib.crc32(plan.get("seed_step", mode).encode())
     if pcb and os.path.exists(pcb):
         with open(pcb, "rb") as f:
             seed = zlib.crc32(f.read(), seed)

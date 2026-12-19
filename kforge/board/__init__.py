@@ -490,7 +490,7 @@ def _what_pcbnew_said(output: str) -> str:
 # The steps whose board is saved with its pours to be filled: kicad-cli
 # fills them once pcbnew has saved (kforge.kicad.refill_zones).
 _REFILLED = {
-    "pour", "ses", "stitch", "fanout", "fixvias", "widen",
+    "pour", "stitch", "fanout", "fixvias", "widen",
     "apply",
 }  # fmt: skip
 
@@ -653,9 +653,9 @@ def _no_vias_in_pads(dsn: str) -> str:
 def _keep_clear(dsn: str, pads: list[dict], pours: Sequence[dict] = ()) -> str:
     """Give the router a keepout over each pad that has no net and a
     clearance of its own, which KiCad's export leaves out (see
-    _swig39._keep_clear_pads). Each is the pad grown by its clearance, so
+    router.keep_clear_pads). Each is the pad grown by its clearance, so
     copper stays at least that far away. And one over each pour's outline
-    on its layers (_swig39._pour_outlines): the router crosses a pour
+    on its layers (router.pour_outlines): the router crosses a pour
     otherwise; other nets take the other layers, and the pour carries its
     own net."""
     if not pads and not pours:
@@ -694,7 +694,7 @@ def _dsn_name(name: str) -> str:
 
 def _pin_clearances(dsn: str, pins: list[dict]) -> str:
     """Give each pin that asks for a clearance of its own (see
-    _swig39._own_clearance_pins) a clearance class in the router's input.
+    router.own_clearance_pins) a clearance class in the router's input.
 
     Freerouting reads `(pin N (clearance_class C))` on a part's placement,
     and makes a clearance class of every net class with a clearance rule,
@@ -755,6 +755,39 @@ def _require(pcb: Path, nets=(), refs=()) -> None:
         raise ForgeError(f"{pcb.name} has no net named {', '.join(missing)}")
 
 
+def _copy_board(pcb: Path, folder: Path) -> Path:
+    """The board and the project files KiCad reads with it, copied into
+    folder: a copy to change while the board itself stays as it is."""
+    folder.mkdir()
+    for suffix in (".kicad_pcb", ".kicad_pro", ".kicad_prl", ".kicad_dru"):
+        if pcb.with_suffix(suffix).exists():
+            shutil.copyfile(pcb.with_suffix(suffix), folder / (pcb.stem + suffix))
+    return folder / pcb.name
+
+
+def _put_back(copy: Path, pcb: Path) -> None:
+    """Make the board, and its project files as the copy's saves left them
+    (as a save of the board itself would have), the copy's: each written
+    beside the file it replaces and renamed over it, so an interrupted
+    write never leaves half a board. The board goes last."""
+    for suffix in (".kicad_pro", ".kicad_prl", ".kicad_pcb"):
+        src, dst = copy.with_suffix(suffix), pcb.with_suffix(suffix)
+        if not src.exists():
+            continue
+        # A new file of kforge's own (mkstemp opens it exclusively, so never
+        # through a link left in its place), with the old file's mode.
+        fd, part = tempfile.mkstemp(dir=dst.parent, prefix=f".{dst.name}.")
+        try:
+            with os.fdopen(fd, "wb") as out:
+                out.write(src.read_bytes())
+            if dst.exists():
+                shutil.copymode(dst, part)
+            os.replace(part, dst)
+        except BaseException:
+            Path(part).unlink(missing_ok=True)
+            raise
+
+
 def route(
     pcb: Path,
     *,
@@ -766,12 +799,14 @@ def route(
 ) -> RouteReport:
     """Autoroute pcb with Freerouting and write the result back into it.
 
-    pcbnew exports the board as a Specctra DSN, Freerouting routes it
-    headless, and pcbnew imports the session and refills the zones. Existing
-    tracks go to the router as a start and come back as it leaves them;
-    fresh=True deletes the unlocked ones first, which is what a moved
-    placement needs; locked fanout stays. The board on disk is written once,
-    after the router has answered: a router that fails leaves it as it was.
+    KiCad exports a copy of the board as a Specctra DSN, Freerouting routes
+    it headless, and KiCad imports the session into another copy, which
+    replaces the board once kforge has checked it; then the zones are
+    refilled. Existing tracks go to the router as a start and come back as
+    it leaves them; fresh=True deletes the unlocked ones first, which is
+    what a moved placement needs; locked fanout stays. The board on disk is
+    written once, after the router has answered: a router that fails
+    leaves it as it was.
 
     With `nets`, only those are routed: their tracks and vias go, locked
     or not, every other track and via is held where it is, and of what
@@ -779,7 +814,16 @@ def route(
     left unrouted stays unrouted (Freerouting 2.4.1 applies its own
     "ignore these net classes" only in its window, not headless). A
     finished board's last few nets are one run, and nothing else moves.
+
+    kforge decides all of it from its own reading of the board; KiCad only
+    removes, locks, exports and imports (kforge.board.edits), so the same
+    route runs on KiCad 10's pcbnew and KiCad 11's IPC API.
     """
+    from kforge.board import router
+    from kforge.board.backend import select
+    from kforge.board.edits import Lock, Remove, routed_items
+    from kforge.model.from_pcb import load_pcb
+
     pcb = Path(pcb).resolve()
     jar = Path(jar)
     if not jar.exists():
@@ -793,19 +837,57 @@ def route(
     if nets:
         _require(pcb, nets=nets)
     java = require_java()
+    design = load_pcb(pcb)
+    items = routed_items(pcb)
+    wanted = set(nets)
+    # The board the router starts from and its session goes back into:
+    # without the loose routing (fresh) or the named nets' copper, and with
+    # every other net's held where it is.
+    if fresh:
+        gone = [i for i in items if not i.locked]
+    else:
+        gone = [i for i in items if i.net in wanted]
+    held = [i for i in items if wanted and i.net not in wanted and not i.locked]
+    start: list[Remove | Lock] = []
+    if gone:
+        start.append(Remove(tuple(i.uuid for i in gone)))
+    if held:
+        start.append(Lock(tuple(i.uuid for i in held)))
+    # The router's copy only, never the board: KiCad's export writes every
+    # rule area as a copper keep-out, so one that lets tracks and vias
+    # through (a parts keep-out over an FPC corridor) would keep the router
+    # out (MRBP v3, 2026-10-15). And a route of named nets leaves out the
+    # outer pours: filled, they left a net added late no room, and they
+    # refill round its tracks afterwards (dyad.ink main, 2026-10-03).
+    outer = {"F.Cu", "B.Cu", "F&B.Cu", "*.Cu"}
+    unseen = [
+        z.uuid
+        for z in design.zone_outlines
+        if (z.is_keepout and not {"tracks", "vias"} & z.forbids)
+        or (wanted and not z.is_keepout and outer & set(z.layers))
+    ]
+    backend = select()
+
+    def apply(copy: Path, edits: list) -> None:
+        # Straight to the backend, not _run: a copy is not refilled.
+        from kforge.board.edits import to_json
+
+        if edits:
+            backend.run({"pcb": str(copy), "edits": to_json(edits)}, "apply")
+
     with tempfile.TemporaryDirectory() as td:
-        dsn, ses = Path(td) / "board.dsn", Path(td) / "board.ses"
-        plan = {"pcb": str(pcb), "dsn": str(dsn), "ses": str(ses), "fresh": fresh}
-        if nets:
-            plan["nets"] = nets
-        exported = _run(plan, "dsn")
+        work = Path(td)
+        dsn, ses = work / "board.dsn", work / "board.ses"
+        given = _copy_board(pcb, work / "router")
+        apply(given, start + ([Remove(tuple(unseen))] if unseen else []))
+        backend.run({"pcb": str(given), "dsn": str(dsn)}, "export_dsn")
         text = _pin_clearances(
             _keep_clear(
                 _no_vias_in_pads(dsn.read_text()),
-                exported["keep_clear"],
-                exported.get("pours", []),
+                router.keep_clear_pads(design),
+                router.pour_outlines(design),
             ),
-            exported.get("own_clearance", []),
+            router.own_clearance_pins(design),
         )
         dsn.write_text(text)
         try:
@@ -826,14 +908,48 @@ def route(
         summary = [
             ln for ln in r.stdout.splitlines() if "completed" in ln or "unrouted" in ln
         ]
-        counts = _run(plan, "ses")
+        routed = _copy_board(pcb, work / "routed")
+        apply(routed, start)
+        before = {i.uuid for i in routed_items(routed)}
+        # The new tracks' ids follow from the board and the step, as when
+        # one pcbnew run did the whole import (_swig39._seed).
+        backend.run(
+            {"pcb": str(routed), "ses": str(ses), "seed_pcb": str(pcb),
+             "seed_step": "ses"},
+            "import_ses",
+        )  # fmt: skip
+        after = routed_items(routed)
+        dropped = set()
+        if wanted:
+            # KiCad keeps locked copper through the import, as the same
+            # items: let go what was held for the router, and keep of the
+            # router's own copper only the nets asked for.
+            ids = {i.uuid for i in held}
+            extra = [i for i in after if i.uuid not in before and i.net not in wanted]
+            dropped = {i.net for i in extra}
+            follow: list[Remove | Lock] = []
+            if ids:
+                follow.append(
+                    Lock(tuple(i.uuid for i in after if i.uuid in ids), False)
+                )
+            if extra:
+                follow.append(Remove(tuple(i.uuid for i in extra)))
+            apply(routed, follow)
+            after = routed_items(routed)
+        _put_back(routed, pcb)
+    if "(zone" in pcb.read_text():
+        refill_zones(pcb)
     log = summary[-3:]
-    if counts.get("dropped"):
+    if dropped:
         log.append(
             "not asked for, so not kept: the router's copper on "
-            + ", ".join(counts["dropped"])
+            + ", ".join(sorted(dropped))
         )
-    return RouteReport(tracks=counts["tracks"], vias=counts["vias"], log="\n".join(log))
+    return RouteReport(
+        tracks=sum(i.kind == "segment" for i in after),
+        vias=sum(i.kind == "via" for i in after),
+        log="\n".join(log),
+    )
 
 
 # ---------------------------------------------------------------- stitch

@@ -160,6 +160,9 @@ def _lands(fp: Node, names: dict[str, str]) -> tuple[Land, ...]:
                     p.atoms() and p.atom(0) == "pad_prop_heatsink"
                     for p in pad.all("property")
                 ),
+                clearance_mm=float(own.atom(0))
+                if (own := pad.first("clearance")) and own.atoms()
+                else 0.0,
             )
         )
     return tuple(out)
@@ -429,6 +432,21 @@ def _copper_layers(root: Node) -> tuple[str, ...]:
         if len(a) >= 2 and a[1] in _COPPER_TYPES:
             copper.append(a[0])
     return tuple(copper)
+
+
+def _layer_names(root: Node) -> dict[str, str]:
+    """Each copper layer KiCad shows by a name of its own, by its standard
+    name: `(0 "F.Cu" signal "Top")` is {"F.Cu": "Top"}."""
+    layers = root.first("layers")
+    if layers is None:
+        return {}
+    out = {}
+    for entry in layers.items:
+        if isinstance(entry, Node):
+            a = entry.atoms()
+            if len(a) >= 3 and a[1] in _COPPER_TYPES and a[2] != a[0]:
+                out[a[0]] = a[2]
+    return out
 
 
 def _copper_finish(root: Node) -> str | None:
@@ -869,6 +887,7 @@ def _zone_outlines(root: Node) -> tuple[ZoneOutline, ...]:
             if (layer := fp.first("layer")) and layer.atoms()
         )
         uuid_node = zone.first("uuid") or zone.first("tstamp")
+        name = zone.first("name")
         out.append(
             ZoneOutline(
                 net=_zone_net(zone),
@@ -877,6 +896,17 @@ def _zone_outlines(root: Node) -> tuple[ZoneOutline, ...]:
                 is_keepout=zone.first("keepout") is not None,
                 filled_layers=filled,
                 uuid=uuid_node.atom() if uuid_node and uuid_node.atoms() else "",
+                name=name.atom() if name and name.atoms() else "",
+                outline=tuple(
+                    tuple(
+                        (float(xy.atom(0)), float(xy.atom(1)))
+                        for xy in pts.all("xy")
+                        if len(xy.atoms()) >= 2
+                    )
+                    for polygon in zone.all("polygon")
+                    if (pts := polygon.first("pts")) is not None
+                ),
+                forbids=_forbids(zone),
             )
         )
     return tuple(out)
@@ -931,6 +961,7 @@ def load_pcb(path: Path) -> Design:
         copper_thickness_mm=_copper_thickness(root),
         board_thickness_mm=_board_thickness(root),
         gaps=_gaps(root),
+        layer_names=_layer_names(root),
     )
     d.outline = _board_outline(root)
     d.edge_segments, d.edge_arcs = _edge_geometry(root)
