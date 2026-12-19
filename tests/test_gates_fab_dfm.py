@@ -635,3 +635,45 @@ def test_a_kelvin_test_finding_can_be_accepted_with_a_reason(tmp_path):
     r = FabDfm().run(ctx)
     assert r.status == "pass"
     assert [f.key.split("@")[0] for f in r.accepted] == ["kelvin_test"]
+
+
+# --- silkscreen text strokes: the house floor is a character floor
+
+
+def _with_dru(tmp_path, rules: str, text_thickness=0.08):
+    ctx = _ctx(tmp_path, rules=dict(GOOD_RULES, min_text_thickness=text_thickness))
+    (tmp_path / "b.kicad_dru").write_text(f"(version 1)\n{rules}\n")
+    return ctx
+
+
+def _text_rule(mm):
+    from kforge.model.dru import text_rule
+
+    return text_rule(mm)
+
+
+def test_kforge_s_text_rule_stands_for_the_project_s_minimum(tmp_path):
+    """The house floor lives in the .kicad_dru, where it holds text only;
+    the project's own minimum (which KiCad 11 holds silk lines to) may be
+    lower."""
+    result = FabDfm().run(_with_dru(tmp_path, _text_rule(0.15), text_thickness=0.08))
+    assert result.status == "pass", [f.detail for f in result.findings]
+
+
+def test_a_text_rule_under_the_house_floor_is_a_finding(tmp_path):
+    result = FabDfm().run(_with_dru(tmp_path, _text_rule(0.1), text_thickness=0.2))
+    found = {f.key: f.detail for f in result.findings}
+    assert "min_text_thickness@0.1" in found
+    assert "b.kicad_dru" in found["min_text_thickness@0.1"]
+
+
+def test_a_later_rule_that_lowers_text_is_a_finding(tmp_path):
+    later = '(rule "thin" (condition "A.Reference == \'U1\'") (constraint text_thickness (min 0.1mm)))'
+    result = FabDfm().run(_with_dru(tmp_path, _text_rule(0.15) + later))
+    assert "min_text_thickness@0.1" in {f.key for f in result.findings}
+
+
+def test_an_unreadable_kicad_dru_is_refused_not_passed(tmp_path):
+    result = FabDfm().run(_with_dru(tmp_path, '(rule "broken"'))
+    assert result.status == "fail"
+    assert "kicad_dru" in {f.key for f in result.findings}

@@ -20,7 +20,12 @@ from pathlib import Path
 
 from kforge import ForgeError, __version__
 from kforge.board import FREEROUTING_SHA256, FREEROUTING_VERSION
-from kforge.board.rules import KICAD_DEFAULTS, rule_floors
+from kforge.board.rules import (
+    KICAD_DEFAULTS,
+    TEXT_FLOOR_RULE,
+    rule_floors,
+    with_text_rule,
+)
 from kforge.facts import FabProfile, load_fab_profile
 from kforge.harness.sync import sync_repo
 
@@ -57,7 +62,8 @@ def seed_rules(profile: FabProfile) -> dict[str, float]:
     publishes a floor for, the stricter of that floor and KiCad's default.
     Never looser than KiCad's own, and never a number the house did not
     publish. The floors are the ones `kforge board rules` raises an existing
-    board to and FAB-DFM checks."""
+    board to and FAB-DFM checks; the one for text strokes goes in the
+    .kicad_dru instead."""
     try:
         floors = rule_floors(profile, _LAYERS, _COPPER_OZ)
     except ForgeError as e:
@@ -65,7 +71,15 @@ def seed_rules(profile: FabProfile) -> dict[str, float]:
     return {
         rule: max(floor, KICAD_DEFAULTS[rule])
         for rule, (floor, _) in sorted(floors.items())
+        if rule != TEXT_FLOOR_RULE
     }
+
+
+def _rules_file(profile: FabProfile) -> str:
+    """The new board's .kicad_dru: the house's floor for silkscreen text,
+    held to text only, as `kforge board rules` writes it."""
+    floor, _ = rule_floors(profile, _LAYERS, _COPPER_OZ)[TEXT_FLOOR_RULE]
+    return with_text_rule("", max(floor, KICAD_DEFAULTS[TEXT_FLOOR_RULE]))
 
 
 def _project(name: str, profile: FabProfile) -> str:
@@ -138,6 +152,7 @@ def new_board(dest: Path, name: str | None = None, fab: str = "jlcpcb") -> list[
     starters = importlib.resources.files("kforge.scaffold").joinpath("files")
     contents = {
         f"{name}.kicad_pro": _project(name, profile),
+        f"{name}.kicad_dru": _rules_file(profile),
         "outline.dxf": _outline(),
     }
     for source, target in _FILES.items():

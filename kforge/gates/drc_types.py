@@ -88,8 +88,8 @@ _PCB_DRC = (
 # Anything that puts ink where it does not belong, or unreadably.
 _PCB_SILK = (
     # KiCad 11's name for text_thickness, which it also holds silk lines to:
-    # a stroke under the board's minimum (min_silk_line_width, seeded from
-    # min_text_thickness when a KiCad 10 project is opened) may not print.
+    # a stroke under the board's minimum (min_silk_line_width, or the
+    # text-only .kicad_dru rule kforge board rules writes) may not print.
     "line_width",
     "mirrored_text_on_front_layer",
     "nonmirrored_text_on_back_layer",

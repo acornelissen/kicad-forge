@@ -272,3 +272,132 @@ def _eval(tree, a: Item, b: Item) -> bool:
     _, _, prop, cmp, pattern = tree
     same = _like(getattr(item, prop), pattern)
     return same if cmp == "==" else not same
+
+
+# --- the floor silkscreen text strokes are held to
+#
+# A fab house's legend floor is a floor for characters: JLCPCB's
+# "Characters width less than 0.15mm will be unidentifiable", PCBWay's
+# "Minimum Character Width(Legend)". KiCad 10 held only text to its
+# min_text_thickness. KiCad 11 renamed it min_silk_line_width and holds
+# every silk line to it, and KiCad's own footprints draw silk at 0.12 mm.
+# So kforge states the house's floor as a custom rule that holds text only,
+# which KiCad 10 and 11 both read: `text_thickness` is KiCad 11's alias for
+# its line_width constraint, and 'Graphic' is every drawn shape (a line,
+# arc, rectangle, circle or polygon) in both. Text, text boxes, table cells
+# and dimensions stay held. A text box's border is a line KiCad 11 checks
+# under the same constraint, so it is held to the floor too.
+
+TEXT_RULE_NAME = "kforge: silkscreen text strokes"
+TEXT_RULE_LAYER = "?.Silkscreen"
+TEXT_RULE_CONDITION = "A.Type != 'Graphic'"
+
+# The constraints that bound a text stroke: KiCad 10's name and KiCad 11's.
+_TEXT_CONSTRAINTS = ("text_thickness", "line_width")
+_SILK_LAYERS = ("F.Silkscreen", "B.Silkscreen", "F.SilkS", "B.SilkS")
+
+
+def text_rule(min_mm: float) -> str:
+    """kforge's rule holding silkscreen text strokes to min_mm, as it is
+    written into a .kicad_dru."""
+    return (
+        f'(rule "{TEXT_RULE_NAME}"\n'
+        f'  (layer "{TEXT_RULE_LAYER}")\n'
+        f'  (condition "{TEXT_RULE_CONDITION}")\n'
+        f"  (constraint text_thickness (min {min_mm:g}mm)))\n"
+    )
+
+
+def _text_constraint(rule: Node) -> Node | None:
+    for c in rule.all("constraint"):
+        if c.atoms() and c.atom() in _TEXT_CONSTRAINTS:
+            return c
+    return None
+
+
+def _on_silk(rule: Node) -> bool:
+    layer = rule.first("layer")
+    if layer is None or not layer.atoms():
+        return True
+    return any(fnmatch.fnmatch(name, layer.atom()) for name in _SILK_LAYERS)
+
+
+def _is_kforge_text_rule(rule: Node) -> bool:
+    """kforge's rule as kforge writes it: one edited to hold less text no
+    longer covers every text on the silkscreen."""
+    layer, cond = rule.first("layer"), rule.first("condition")
+    return (
+        rule.atoms()[:1] == [TEXT_RULE_NAME]
+        and layer is not None
+        and layer.atoms() == [TEXT_RULE_LAYER]
+        and cond is not None
+        and cond.atoms() == [TEXT_RULE_CONDITION]
+        and rule.first("severity") is None
+    )
+
+
+def _text_min_mm(rule: Node, constraint: Node) -> float:
+    """The least a rule lets a text stroke be. A rule with no minimum, or
+    one whose severity is ignore, lets it be anything."""
+    severity = rule.first("severity")
+    if severity is not None and severity.atoms()[:1] == ["ignore"]:
+        return 0.0
+    if constraint.first("min") is None:
+        return 0.0
+    name = rule.atom() if rule.atoms() else "(unnamed)"
+    return _min_mm(constraint, name)
+
+
+def kforge_text_rule_mm(text: str) -> float | None:
+    """The minimum of kforge's own text rule in this .kicad_dru text, or
+    None when it has none."""
+    for rule in _parse(text).all("rule"):
+        constraint = _text_constraint(rule)
+        if constraint is not None and _is_kforge_text_rule(rule):
+            return _text_min_mm(rule, constraint)
+    return None
+
+
+def silk_text_floor(
+    text: str, project_mm: float | None
+) -> tuple[float | None, str | None]:
+    """The least stroke any silkscreen text on the board may have, and the
+    .kicad_dru rule that allows it (None when it is the project's own
+    minimum, project_mm).
+
+    KiCad holds an item to the last custom rule that matches it, else to
+    the board setup minimum. kforge's own rule matches every text on the
+    silkscreen, so after it only later rules can lower the floor; without
+    it, the project's minimum and every custom text rule can. kforge does
+    not evaluate their conditions: any rule that might hold some text to
+    less is taken to.
+    """
+    rules = [
+        (rule, constraint)
+        for rule in _parse(text).all("rule")
+        if (constraint := _text_constraint(rule)) is not None
+    ]
+    ours = [i for i, (rule, _) in enumerate(rules) if _is_kforge_text_rule(rule)]
+    if ours:
+        rule, constraint = rules[ours[-1]]
+        best: tuple[float | None, str | None] = (
+            _text_min_mm(rule, constraint),
+            TEXT_RULE_NAME,
+        )
+        rules = rules[ours[-1] + 1 :]
+    else:
+        best = (project_mm, None)
+    for rule, constraint in rules:
+        if not _on_silk(rule):
+            continue
+        mm = _text_min_mm(rule, constraint)
+        if best[0] is None or mm < best[0]:
+            best = (mm, rule.atom() if rule.atoms() else "(unnamed)")
+    return best
+
+
+def _parse(text: str) -> Node:
+    try:
+        return parse(f"(dru {text})")
+    except ForgeError as e:
+        raise ForgeError(f"the .kicad_dru could not be read: {e}") from None

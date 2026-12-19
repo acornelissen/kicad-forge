@@ -17,7 +17,12 @@ max_copper_layers = 32        # "1 - 32 layers"
 min_hole_to_hole_mm = 0.2032  # "Via to via clearance(Same nets) ≥8mil"; see process_notes
 min_annular_ring_mm = 0.0889  # "1 oz Copper 3.5mil (single side)"
 min_text_height_mm = 0.762    # "Minimum text height Silkscreen printing≥30mil"
-min_text_thickness_mm = 0.127 # "Minimum line width Silkscreen printing≥5mil"
+# A floor for characters, held to silkscreen text only (kforge.model.dru).
+# Legend table, row "Minimum line width Silkscreen printing≥5mil
+# (5mil≈0.12mm)", noted "Character strokes thinner than 3mil (0.076mm) may
+# become blurred or unreadable. This specification is important for
+# component marking clarity" (read 2026-12-19). 5 mil is 0.127 mm.
+min_text_thickness_mm = 0.127
 min_copper_to_edge_mm = 0.2   # "Trace to outline ≥0.2mm"
 board_thickness_mm = [0.6, 0.8, 1.0, 1.2, 1.6, 2.0, 2.5, 3.0, 3.2]
 

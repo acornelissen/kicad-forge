@@ -185,8 +185,11 @@ commands already do what they say.
   a house's 0.15 mm floor then flags every 0.12 mm silk line in KiCad's own
   footprints: 37 `line_width` findings, one key per footprint, on the
   worked example, which KiCad 10 passed. Written under the old name into a
-  project KiCad 11 has saved, the rule is ignored; `kforge board rules`
-  writes the name the project uses.
+  project KiCad 11 has saved, the rule is ignored. `kforge board rules`
+  now puts a house's floor in a `.kicad_dru` rule, `(layer "?.Silkscreen")
+  (condition "A.Type != 'Graphic'") (constraint text_thickness ...)`,
+  which holds text, text boxes and dimensions but not drawn shapes, on
+  10.0.9 and 11.0.0-rc1 alike (11 reads `text_thickness` as `line_width`).
 - **DRC report:** each violation gains `pos` and `layer`, KiCad lists a
   pair's items in another order, and a clearance description reads
   `(netclass 'Default' clearance 0.2000 mm; ...)` for KiCad 10's

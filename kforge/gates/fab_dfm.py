@@ -80,6 +80,7 @@ from kforge.board.rules import OZ_MM, ROUNDING_MM, RULE_LIMITS
 from kforge.facts import FabProfile, load_fab_profile
 from kforge.gates.base import Context, Finding, finish, na
 from kforge.gates.pcb_armed import RULES_FIX
+from kforge.model.dru import silk_text_floor
 
 _OZ_MM = OZ_MM
 
@@ -194,6 +195,37 @@ class FabDfm:
             if klass and key in klass.limits:
                 return klass.limits[key], classes
             return profile.limits.get(key), profile
+
+        # The house's legend floor is for characters, so it is held against
+        # the least stroke the board's rules let silkscreen text have: kforge's
+        # .kicad_dru rule where it has one (KiCad 11 holds silk lines to the
+        # project's own minimum too), and any custom rule that lowers it.
+        dru = ctx.pcb.with_suffix(".kicad_dru")
+        try:
+            text_mm, text_rule = silk_text_floor(
+                dru.read_text() if dru.is_file() else "",
+                design.rules.get("min_text_thickness"),
+            )
+        except ForgeError as e:
+            text_mm, text_rule = None, None
+            findings.append(
+                Finding(
+                    key="kicad_dru",
+                    detail=(
+                        f"{e}, so the floor its rules hold silkscreen text to "
+                        "is not known"
+                    ),
+                )
+            )
+        if text_rule:
+            text_what = (
+                f"design rule {text_rule!r} in {dru.name}, the least stroke "
+                "it lets silkscreen text have,"
+            )
+        else:
+            text_what = (
+                "design rule min_text_thickness (min_silk_line_width in KiCad 11)"
+            )
 
         # key, value, floor, subject phrase (which names the thing in full, so a
         # finding never prints its own key twice), and the profile cited
@@ -347,9 +379,9 @@ class FabDfm:
             ),
             (
                 "min_text_thickness",
-                design.rules.get("min_text_thickness"),
+                text_mm,
                 RULE_LIMITS["min_text_thickness"],
-                "design rule min_text_thickness (min_silk_line_width in KiCad 11)",
+                text_what,
             ),
             (
                 "min_copper_edge_clearance",

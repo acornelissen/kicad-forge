@@ -35,9 +35,17 @@ sync` and then the gates.
     generator moved into it and a version newer than KiCad 10's (20260206)
     lowered to it, so the file opens in KiCad 10 and 11 both.
   - KiCad 11 renamed the project rule `min_text_thickness` to
-    `min_silk_line_width`. FAB-DFM reads either name, and `kforge board
-    rules` writes the one the project uses: the old name in a project
-    KiCad 11 has saved is ignored.
+    `min_silk_line_width` and holds every silk line to it, not only text.
+    A house's legend floor is for characters, and KiCad's own footprints
+    draw silk at 0.12 mm, so `kforge board rules` and `kforge new` now put
+    the floor in the board's `.kicad_dru`, as a rule that holds silkscreen
+    text only (`kforge: silkscreen text strokes`), on KiCad 10 and 11
+    alike. On a KiCad 10 project, `board rules` moves `min_text_thickness`
+    into that rule (never loosening it) and drops it from the project; a
+    KiCad 11 project's `min_silk_line_width` is left as it is, with a note
+    when it is above KiCad's 0.12 mm. FAB-DFM holds the text rule, and any
+    later custom rule that lowers it, to the house's floor. Run `kforge
+    board rules` again after upgrading.
   - DRC: `line_width`, KiCad 11's successor to `text_thickness`, is
     PCB-SILK's; it fell to PCB-DRC-OTHER. The other new categories have
     owners too (copper, hole, microvia and stitching checks in PCB-DRC,

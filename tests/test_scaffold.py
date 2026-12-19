@@ -25,6 +25,7 @@ FILES = [
     "AGENTS.md",
     "CLAUDE.md",
     "README.md",
+    "blinky.kicad_dru",
     "blinky.kicad_pro",
     "circuits/board.py",
     "decisions.md",
@@ -106,7 +107,6 @@ def test_the_projects_rules_are_the_houses_floor_never_below_kicads():
         "min_connection": 0.1,  # the track floor; KiCad's own is 0
         "min_hole_to_hole": 0.25,  # KiCad's, stricter than JLCPCB's 0.2
         "min_text_height": 1.0,  # JLCPCB's; KiCad's own is 0.8
-        "min_text_thickness": 0.15,  # JLCPCB's; KiCad's own is 0.08
         "min_through_hole_diameter": 0.3,  # KiCad's, stricter than 0.15
         "min_track_width": 0.2,  # KiCad's, stricter than 0.10
         "min_via_diameter": 0.5,  # KiCad's, stricter than 0.25
@@ -120,6 +120,17 @@ def test_the_rules_arm_every_check_pcb_armed_needs(fab):
         assert rules[rule] > 0, rule
     for rule, value in rules.items():
         assert value >= KICAD_DEFAULTS[rule], rule
+
+
+def test_the_house_s_text_floor_holds_text_only(repo):
+    """Intended change: the floor was min_text_thickness, which KiCad 11
+    holds every silk line to; KiCad's footprints draw silk at 0.12 mm."""
+    from kforge.model.dru import silk_text_floor
+
+    dru = (repo / "blinky.kicad_dru").read_text()
+    assert silk_text_floor(dru, None) == (0.15, "kforge: silkscreen text strokes")
+    pro = json.loads((repo / "blinky.kicad_pro").read_text())
+    assert "min_text_thickness" not in pro["board"]["design_settings"]["rules"]
 
 
 def test_the_project_file_holds_those_rules(repo):
@@ -248,7 +259,7 @@ def test_every_part_in_the_circuit_has_a_shipped_rotation_fact(repo):
 def test_cli_lists_what_it_wrote_and_what_to_do_next(tmp_path, capsys):
     assert main(["new", str(tmp_path / "blinky"), "--fab", "nextpcb"]) == 0
     out = capsys.readouterr().out
-    assert "wrote 13 files" in out and "circuits/board.py" in out
+    assert "wrote 14 files" in out and "circuits/board.py" in out
     assert "kforge next" in out
     cfg = tomllib.loads((tmp_path / "blinky" / "kforge.toml").read_text())
     assert cfg["board"]["fab"] == "nextpcb"

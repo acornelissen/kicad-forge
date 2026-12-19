@@ -109,6 +109,13 @@ the house changes; PCB-ARMED and FAB-DFM name it when a rule is unset or
 under the floor. Then run the layout gate: stricter rules can find
 violations the old ones let through.
 
+The house's legend floor is for characters, so it goes in the board's
+`.kicad_dru` as the rule `kforge: silkscreen text strokes`, which holds
+silkscreen text and not drawn silk lines (KiCad 11 holds every silk line
+to `min_silk_line_width`, and KiCad's footprints draw silk at 0.12 mm).
+Other rules in the file are kept, and a later one of yours still wins
+where it matches; FAB-DFM checks the least stroke any of them allows.
+
 ## Placing the main parts
 
 kforge packs the two-pad parts (next section). The parts they are packed

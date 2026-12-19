@@ -10,10 +10,16 @@ Setup with the house's capability page open.
 
 It only ever raises a rule. A minimum someone set stricter than the house
 needs is a decision about the board, and stays.
+
+The house's legend floor is a floor for characters, and goes in the
+board's .kicad_dru as a rule that holds silkscreen text only (see
+kforge.model.dru), not in min_text_thickness: KiCad 11 holds every silk
+line to that, and KiCad's own footprints draw silk at 0.12 mm.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -21,6 +27,12 @@ from kforge import ForgeError
 from kforge.board.project import read_project, write_project
 from kforge.config import board_config, board_names
 from kforge.facts import FabProfile, load_fab_profile
+from kforge.model.dru import (
+    TEXT_RULE_NAME,
+    kforge_text_rule_mm,
+    silk_text_floor,
+    text_rule,
+)
 from kforge.model.from_pcb import project_rule_name
 
 OZ_MM = 0.035  # 1 oz/ft2 of copper is 35 um
@@ -63,6 +75,16 @@ RULE_LIMITS = {
     "min_text_thickness": "min_text_thickness_mm",
     "min_copper_edge_clearance": "min_copper_to_edge_mm",
 }
+
+# The floor that goes in the .kicad_dru rather than the project file, and
+# how a report names it.
+TEXT_FLOOR_RULE = "min_text_thickness"
+TEXT_RULE_LABEL = "text_thickness (.kicad_dru)"
+
+# KiCad 11's own min_silk_line_width in a new project (DEFAULT_SILK_TEXT_WIDTH
+# * 0.8, board_design_settings.cpp, 11.0.0-rc1): what its footprints' 0.12 mm
+# silk is drawn to pass.
+KICAD_11_SILK_LINE_MM = 0.12
 
 # Track and space move with copper weight: the house publishes them per
 # class, and nowhere else.
@@ -137,7 +159,11 @@ class RulesReport:
     project: Path
     raised: list[RuleChange] = field(default_factory=list)
     kept: list[RuleChange] = field(default_factory=list)
-    written: bool = False
+    written: bool = False  # the files were written
+    files: list[Path] = field(default_factory=list)  # which
+    changed: bool = False  # there was something to write
+    # What else changed, or was left for the person to decide, in a line each.
+    notes: list[str] = field(default_factory=list)
 
 
 def _stated(pro: Path) -> tuple[dict, dict, dict]:
@@ -187,7 +213,10 @@ def raise_rules(
     pro = pcb.with_suffix(".kicad_pro")
     data, settings, rules = _stated(pro)
     report = RulesReport(house=profile.name, layers=layers, oz=oz, project=pro)
+    project_changed = False
     for rule, (floor, source) in floors.items():
+        if rule == TEXT_FLOOR_RULE:
+            continue
         # KiCad 11 keeps some rules under a new name; one written under the
         # old name in a project it saved is never read.
         named = project_rule_name(settings, rule)
@@ -200,10 +229,152 @@ def raise_rules(
         holds = was if was is not None else KICAD_DEFAULTS.get(rule, 0.0)
         if holds < floor - ROUNDING_MM:
             rules[named] = floor
+            project_changed = True
             report.raised.append(change)
         else:
             report.kept.append(change)
-    if write and report.raised:
+
+    dru = pcb.with_suffix(".kicad_dru")
+    dru_text = dru.read_text() if dru.is_file() else ""
+    new_dru = None
+    if TEXT_FLOOR_RULE in floors:
+        floor, source = floors[TEXT_FLOOR_RULE]
+        new_dru, moved = _hold_text(report, settings, rules, dru_text, floor, source)
+        project_changed = project_changed or moved
+
+    report.changed = project_changed or (new_dru is not None and new_dru != dru_text)
+    if write and project_changed:
         write_project(pro, data)
-        report.written = True
+        report.files.append(pro)
+    if write and new_dru is not None and new_dru != dru_text:
+        dru.write_text(new_dru)
+        report.files.append(dru)
+    report.written = bool(report.files)
     return report
+
+
+def _hold_text(
+    report: RulesReport,
+    settings: dict,
+    rules: dict,
+    dru_text: str,
+    floor: float,
+    source: FabProfile,
+) -> tuple[str | None, bool]:
+    """Hold silkscreen text to the house floor with kforge's .kicad_dru
+    rule. Returns the .kicad_dru text to write (None when it needs no
+    change) and whether the project's rules changed.
+
+    Never loosens text: the rule takes the stricter of the floor and what
+    holds text now. On a KiCad 10 project (design settings schema 3 or
+    older) min_text_thickness only ever held text, and KiCad 11 would hold
+    every silk line to it, so the rule takes it over and the project stops
+    stating it. A KiCad 11 project's min_silk_line_width is a rule for silk
+    lines, which no house publishes: it stays as the project has it.
+    """
+    named = project_rule_name(settings, TEXT_FLOOR_RULE)
+    stated = rules.get(named)
+    stated = stated if isinstance(stated, (int, float)) else None
+    ours = kforge_text_rule_mm(dru_text)
+    if ours is None and _OUR_RULE.search(dru_text):
+        raise ForgeError(
+            f"the .kicad_dru's rule {TEXT_RULE_NAME!r} is not as kforge writes "
+            "it, so it may not hold every silkscreen text: rename it to keep "
+            "it as your own, or delete it, and run kforge board rules again"
+        )
+    # What holds silkscreen text now: kforge's rule, else the project's
+    # minimum (KiCad's default where it states none).
+    if ours is not None:
+        holds = ours
+    elif stated is not None:
+        holds = stated
+    else:
+        holds = KICAD_DEFAULTS[TEXT_FLOOR_RULE]
+    change = RuleChange(
+        rule=TEXT_RULE_LABEL,
+        was=ours if ours is not None else stated,
+        floor=floor,
+        source=source.name,
+    )
+    if holds < floor - ROUNDING_MM:
+        report.raised.append(change)
+    else:
+        report.kept.append(change)
+    # A later custom rule of the person's can still hold some text to less.
+    least, rule = silk_text_floor(with_text_rule(dru_text, max(floor, holds)), None)
+    if least is not None and least < floor - ROUNDING_MM:
+        report.notes.append(
+            f"the .kicad_dru rule {rule!r} lets some silkscreen text be "
+            f"{least:g} mm, under the floor; FAB-DFM will say so"
+        )
+
+    moved = False
+    if named == TEXT_FLOOR_RULE and stated is not None:
+        del rules[named]
+        moved = True
+        report.notes.append(
+            f"min_text_thickness {stated:g} mm moved to the .kicad_dru rule "
+            f"{TEXT_RULE_NAME!r}, which holds only text: KiCad 11 holds every "
+            "silk line to min_text_thickness"
+        )
+    elif stated is not None and stated > KICAD_11_SILK_LINE_MM + ROUNDING_MM:
+        report.notes.append(
+            f"{named} {stated:g} mm kept: KiCad 11 holds every silk line to it, "
+            f"and KiCad's own footprints draw silk at {KICAD_11_SILK_LINE_MM:g} "
+            "mm. kforge holds text to the house's floor with its .kicad_dru "
+            "rule; lower this in Board Setup if lines need not meet it"
+        )
+
+    if ours is not None and ours >= floor - ROUNDING_MM:
+        return None, moved
+    return with_text_rule(dru_text, max(floor, holds)), moved
+
+
+_VERSION = re.compile(r"\(\s*version\s+\d+\s*\)[ \t]*\n?")
+_OUR_RULE = re.compile(r'\(\s*rule\s+"' + re.escape(TEXT_RULE_NAME) + '"')
+
+
+def with_text_rule(dru_text: str, min_mm: float) -> str:
+    """The .kicad_dru text with kforge's text rule holding min_mm: replaced
+    where it is, else put first, after the version, so a later rule of the
+    person's still wins where it matches."""
+    rule = text_rule(min_mm)
+    found = _OUR_RULE.search(dru_text)
+    if found:
+        end = _close(dru_text, found.start())
+        if dru_text[end : end + 1] == "\n":
+            end += 1
+        return dru_text[: found.start()] + rule + dru_text[end:]
+    version = _VERSION.match(dru_text.lstrip())
+    if not version:
+        return "(version 1)\n" + rule + dru_text
+    head = len(dru_text) - len(dru_text.lstrip()) + version.end()
+    before = dru_text[:head]
+    if not before.endswith("\n"):
+        before += "\n"
+    return before + rule + dru_text[head:]
+
+
+def _close(text: str, start: int) -> int:
+    """The index just past the parenthesis that closes the one at start,
+    skipping quoted strings."""
+    depth = 0
+    quoted = False
+    i = start
+    while i < len(text):
+        c = text[i]
+        if quoted:
+            if c == "\\":
+                i += 1
+            elif c == '"':
+                quoted = False
+        elif c == '"':
+            quoted = True
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    raise ForgeError(f"the .kicad_dru's rule {TEXT_RULE_NAME!r} is not closed")

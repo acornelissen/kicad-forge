@@ -2223,7 +2223,12 @@ def _cmd_board_escape_report(args: argparse.Namespace) -> int:
 
 
 def _cmd_board_rules(args: argparse.Namespace) -> int:
-    from kforge.board.rules import KICAD_DEFAULTS, raise_rules
+    from kforge.board.rules import (
+        KICAD_DEFAULTS,
+        TEXT_FLOOR_RULE,
+        TEXT_RULE_LABEL,
+        raise_rules,
+    )
 
     r = raise_rules(
         Path(args.pcb), Path(args.repo), house=args.fab, write=not args.dry_run
@@ -2232,14 +2237,19 @@ def _cmd_board_rules(args: argparse.Namespace) -> int:
     wide = max(len(c.rule) for c in r.raised + r.kept)
     for c in sorted(r.raised + r.kept, key=lambda c: c.rule):
         if c.was is None:
-            was = f"not set (KiCad takes {KICAD_DEFAULTS.get(c.rule, 0):g})"
+            default = KICAD_DEFAULTS.get(
+                TEXT_FLOOR_RULE if c.rule == TEXT_RULE_LABEL else c.rule, 0
+            )
+            was = f"not set (KiCad takes {default:g})"
         else:
             was = f"{c.was:g}"
         if c in r.raised:
             print(f"  {c.rule:<{wide}}  {was} -> {c.floor:g} mm")
         else:
             print(f"  {c.rule:<{wide}}  {was} kept; the floor is {c.floor:g} mm")
-    if not r.raised:
+    for note in r.notes:
+        print(f"  {note}")
+    if not r.changed:
         print(
             f"every rule is at or above {r.house}'s floor; {r.project} was not changed"
         )
@@ -2248,7 +2258,7 @@ def _cmd_board_rules(args: argparse.Namespace) -> int:
     if args.dry_run:
         print(f"would raise {n} (dry run: {r.project} was not changed)")
         return 0
-    print(f"raised {n} -> {r.project}")
+    print(f"raised {n} -> {' and '.join(str(f) for f in r.files)}")
     print(
         "KiCad's DRC now holds the board to them: "
         f"kforge gate --stage layout --pcb {args.pcb}"

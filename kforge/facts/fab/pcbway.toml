@@ -16,7 +16,10 @@ parts_by = "mpn"  # PCBWay buys each BOM line by MPN from global distributors
 min_drill_mm = 0.15           # "0.15-6.0mm"
 min_hole_to_hole_mm = 0.279   # ">=11MIL" for vias <= 0.45mm
 min_text_height_mm = 0.8      # "Minimum character height: 0.8mm"
-min_text_thickness_mm = 0.15  # "Minimum character width: 0.15mm"
+# A floor for characters, held to silkscreen text only (kforge.model.dru):
+# "Minimum Character Width(Legend) 0.15mm Characters of less than 0.15mm
+# wide will be too narrow to be identifiable." (read 2026-12-19)
+min_text_thickness_mm = 0.15
 min_annular_ring_mm = 0.15    # "Minimum annular ring: 0.15mm(6mil)"
 max_copper_layers = 14        # "1-14 layers" standard
 board_thickness_mm = [

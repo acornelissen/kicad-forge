@@ -226,11 +226,13 @@ What differs on KiCad 11:
   10 and 11 both; KiCad 10 refuses a newer version number.
 - **The silk line rule.** KiCad 11 renames the design rule
   `min_text_thickness` to `min_silk_line_width` and holds every silk line
-  to it, not only text. KiCad's own footprints draw silk at 0.12 mm, so a
-  board whose rule `kforge board rules` raised to a house's 0.15 mm floor
-  gets one `line_width` finding in PCB-SILK for each such footprint on
-  KiCad 11, where KiCad 10 found none. kforge reads and writes the rule
-  under whichever name the project uses.
+  to it, not only text. KiCad's own footprints draw silk at 0.12 mm, and a
+  house's 0.15 mm legend floor is for characters, so `kforge board rules`
+  states the floor as a `.kicad_dru` rule that holds silkscreen text only,
+  which KiCad 10 and 11 both read. On a KiCad 10 project it moves
+  `min_text_thickness` into that rule; a `min_silk_line_width` that KiCad
+  11 already carried across from it is left alone, and `board rules` says
+  so: lower it in Board Setup if silk lines need not meet it.
 - **DRC wording.** A clearance finding reads `(netclass 'Default'
   clearance ...)` where KiCad 10 wrote `( clearance ...)`. Its key holds
   a digest of that text, so a clearance finding accepted on KiCad 10 is

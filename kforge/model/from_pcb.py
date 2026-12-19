@@ -40,7 +40,8 @@ _EDGE_CUTS_GRAPHICS = ("gr_line", "gr_rect", "gr_arc", "gr_poly", "gr_circle")
 # value across when it first opens an older project (design settings schema
 # 3 to 4) and then holds every silk line to it, not only text strokes.
 # kforge names the rule as KiCad 10 did, so a finding keyed on it keeps
-# its key when a board moves to 11.
+# its key when a board moves to 11. A house's floor for text strokes is not
+# written here but in the .kicad_dru (kforge.model.dru), which holds text only.
 RENAMED_IN_KICAD_11 = {"min_text_thickness": "min_silk_line_width"}
 
 

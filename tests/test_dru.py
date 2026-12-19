@@ -82,3 +82,59 @@ def test_mils_are_read_as_mils():
 def test_a_condition_it_cannot_read_is_refused_by_name(condition):
     with pytest.raises(ForgeError, match="rule 'r': kforge cannot read"):
         _rule(condition)
+
+
+# --- the floor a board's silkscreen text strokes are held to
+
+KFORGE_TEXT = (
+    '(rule "kforge: silkscreen text strokes" (layer "?.Silkscreen")'
+    " (condition \"A.Type != 'Graphic'\") (constraint text_thickness (min 0.15mm)))"
+)
+
+
+def _floor(rules: str, project=0.08):
+    from kforge.model.dru import silk_text_floor
+
+    return silk_text_floor(f"(version 1)\n{rules}", project)
+
+
+def test_without_custom_rules_the_project_rule_holds_text():
+    assert _floor("") == (0.08, None)
+    assert _floor("", project=None) == (None, None)
+
+
+def test_kforge_s_rule_holds_text_in_place_of_the_project_rule():
+    """KiCad tries a custom rule before the board setup one, so the
+    project's minimum no longer reaches silkscreen text."""
+    assert _floor(KFORGE_TEXT, project=0.05) == (
+        0.15,
+        "kforge: silkscreen text strokes",
+    )
+
+
+def test_a_later_rule_can_hold_some_text_to_less():
+    later = '(rule "thin" (constraint line_width (min 0.1mm)) (condition "A.Reference == \'U1\'"))'
+    assert _floor(KFORGE_TEXT + "\n" + later) == (0.1, "thin")
+
+
+def test_an_earlier_rule_is_overridden_by_kforge_s():
+    earlier = '(rule "thin" (constraint text_thickness (min 0.1mm)))'
+    assert _floor(earlier + "\n" + KFORGE_TEXT)[0] == 0.15
+
+
+def test_a_text_rule_without_a_minimum_or_ignored_holds_nothing():
+    no_min = '(rule "max only" (constraint text_thickness (max 1mm)))'
+    ignored = '(rule "off" (severity ignore) (constraint text_thickness (min 0.2mm)))'
+    assert _floor(KFORGE_TEXT + no_min)[0] == 0
+    assert _floor(KFORGE_TEXT + ignored)[0] == 0
+
+
+def test_a_rule_on_another_layer_is_not_silkscreen_text():
+    copper = '(rule "cu" (layer "F.Cu") (constraint text_thickness (min 0.1mm)))'
+    assert _floor(KFORGE_TEXT + copper)[0] == 0.15
+
+
+def test_kforge_s_rule_edited_to_hold_less_text_no_longer_stands_alone():
+    """Narrowed, the rule leaves some text to the project's minimum."""
+    edited = KFORGE_TEXT.replace("A.Type != 'Graphic'", "A.Reference == 'U1'")
+    assert _floor(edited, project=0.08)[0] == 0.08

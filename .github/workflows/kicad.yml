@@ -153,13 +153,9 @@ jobs:
 
   # KiCad 11 removed the SWIG pcbnew module, so the tests marked `pcbnew`
   # (everything that runs a board step) cannot run; the rest drive
-  # kicad-cli. Still a report, not a gate: on KiCad 11 the worked example's
-  # 0.12 mm silk (KiCad's own footprints) fails the new line_width check
-  # against the 0.15 mm floor its rules hold, and what the example should
-  # do about that is not decided yet. Every other test here passes on 11.
+  # kicad-cli, and must pass on 11 as on 10.
   kicad11:
     runs-on: ubuntu-latest
-    continue-on-error: true
     container:
       # Release candidate 1, pinned by digest like the KiCad 10 image above.
       image: ghcr.io/kicad/kicad:11.0.0-rc1@sha256:3e26f4675e61c00046f23d0341ed923486b1795a8959d1410d1567b6c63b1444
