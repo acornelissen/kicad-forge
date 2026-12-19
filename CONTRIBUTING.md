@@ -20,7 +20,7 @@ mise install && uv sync
 mise run test:fast   # seconds: no KiCad, no reference boards
 mise run test        # everything this machine can run, skips listed
 mise run lint
-mise run types       # the type checker's report; not a gate yet
+mise run types       # the type checker; any diagnostic fails
 ```
 
 Tests marked `kicad` need `kicad-cli` and KiCad's bundled Python. Tests

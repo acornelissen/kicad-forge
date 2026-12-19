@@ -32,9 +32,5 @@ jobs:
       # with no threshold.
       - run: mise run test:cov
 
-      # A report, not a gate: the step may fail and the job still passes.
-      # It shows how far the type hints hold before anyone decides to
-      # enforce them.
-      - name: Type check (report only)
-        run: mise run types
-        continue-on-error: true
+      # A gate: any ty diagnostic fails the job.
+      - run: mise run types
