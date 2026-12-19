@@ -12,18 +12,22 @@ sync` and then the gates.
 
 ## Unreleased
 
-- **KiCad 11 support begins: `kforge board unroute`, `board clean` and
-  `board route` run on it.** KiCad
-  11 has no pcbnew; kforge now edits boards there through KiCad's IPC API
-  and a headless `kicad-cli api-server`, with kicad-python 0.10 (not on
-  PyPI yet: install the commit in `.github/kicad-python.txt`). KiCad 10
-  still runs every step through pcbnew. Other board steps refuse on
-  KiCad 11, with what to do, until they move over; gates and fab exports
-  use kicad-cli on both.
-- **KiCad 11 runs the gates, fab export, schematic render, `kforge lib`
-  and doctor.** Checked on 11.0.0-rc1 against files KiCad 11 saved;
-  board commands other than unroute, clean and route still need KiCad
-  10's pcbnew. What changed for it:
+Upgrading from 0.4: run `kforge board fab` again for each package (a
+0.4.2 record fails FAB-PACKAGE as `legacy:`), run `kforge board rules`
+again (the silk text floor moves into the board's `.kicad_dru`), and
+re-accept any `via_diameter` finding under PCB-DRC.
+
+- **A KiCad 11 preview, checked on 11.0.0-rc1 only.** KiCad 10 stays
+  fully supported and runs every command as before. On KiCad 11 the
+  gates, `kforge board fab`, `kforge next`, doctor, schematic render,
+  `kforge lib` and the board commands `unroute`, `clean` and `route` run;
+  the other board commands still need KiCad 10's pcbnew, which KiCad 11
+  removes, and say so. Board commands on KiCad 11 go through its IPC API
+  and a headless `kicad-cli api-server` with kicad-python 0.10, which is
+  not on PyPI yet: install the commit in `.github/kicad-python.txt`. A
+  route on KiCad 11 is as repeatable as on 10: the same run writes the
+  same board. KiCad 11 is not supported until it is released and checked.
+- **What changed to read and check KiCad 11's files:**
   - A board KiCad 11 saved places each footprint with `(transform
     (translate X Y) (rotate R) (scale 1 1))`, and kforge read every part
     of it at (0, 0). It reads both forms now, and refuses a footprint
@@ -70,9 +74,10 @@ sync` and then the gates.
   Freerouting refuses the whole input over a layer the board does not
   have. It now names the board's own copper layers.
 - **`kforge doctor` reports the board backend.** It names the KiCad
-  version and whether board commands can run: on KiCad 10 through
-  pcbnew, and on KiCad 11, which has no pcbnew, it says to keep KiCad 10
-  for board commands for now. A KiCad before 10 is refused.
+  version and how board commands run: on KiCad 10 through pcbnew; on
+  KiCad 11 through its IPC API, asking for kicad-python when it is
+  missing and naming the board commands that run there. A KiCad before
+  10 is refused.
 - **Pours are filled by kicad-cli, not pcbnew.** The last fill before a
   board step saves (`board sync`'s pours, `board route`'s session import,
   stitch, fanout, fixvias, widen, unroute, clean) now runs `kicad-cli pcb
