@@ -10,7 +10,7 @@ grid stays on it however deeply its block is nested.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from kforge.sch.geometry import GRID, Box
@@ -66,7 +66,7 @@ def at_corner(item: Drawing | Block, x: float, y: float) -> tuple[float, float]:
     return grid_up(x - b.x0), grid_up(y - b.y0)
 
 
-def column(items: list[Drawing | Block], max_height: float) -> Block:
+def column(items: Sequence[Drawing | Block], max_height: float) -> Block:
     """Stack items top to bottom, starting a new column to the right when
     the next one would pass max_height."""
     out = Block()

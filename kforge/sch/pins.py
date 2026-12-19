@@ -86,7 +86,7 @@ def apply_pins(text: str, spec: PinSpec) -> str:
         raise ForgeError(f"no symbol {spec.symbol!r} in the library")
     start, end = found[0]
     pins = spans(text, start, end, "pin")
-    numbers = [parse(text[a:b]).first("number").atom() for a, b in pins]
+    numbers = [parse(text[a:b]).need("number").atom() for a, b in pins]
     missing = [n for n in numbers if n not in spec.pins]
     if missing:
         raise ForgeError(
@@ -105,6 +105,8 @@ def apply_pins(text: str, spec: PinSpec) -> str:
         pin = f"(pin {kind}" + pin[head_end:]
         if name is not None:
             n = child_span(pin, 0, len(pin), "name")
+            if n is None:
+                raise ForgeError(f"{spec.symbol} pin {number}: no name to set")
             old = parse(pin[n[0] : n[1]]).atom()
             if not isinstance(old, Quoted):
                 raise ForgeError(f"{spec.symbol} pin {number}: unquoted name")

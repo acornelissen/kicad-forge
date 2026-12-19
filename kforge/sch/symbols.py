@@ -100,23 +100,20 @@ def _is_hidden(node: Node) -> bool:
 
 def _shape_box(shape: Node) -> Box | None:
     if shape.head == "rectangle":
-        s, e = shape.first("start"), shape.first("end")
+        s, e = shape.need("start"), shape.need("end")
         return Box.around([(_f(s, 0), _f(s, 1)), (_f(e, 0), _f(e, 1))])
     if shape.head in ("polyline", "bezier"):
-        pts = [(_f(p, 0), _f(p, 1)) for p in shape.first("pts").all("xy")]
+        pts = [(_f(p, 0), _f(p, 1)) for p in shape.need("pts").all("xy")]
         return Box.around(pts) if pts else None
     if shape.head == "circle":
-        c, r = shape.first("center"), _f(shape.first("radius"), 0)
+        c, r = shape.need("center"), _f(shape.need("radius"), 0)
         return Box(_f(c, 0) - r, _f(c, 1) - r, _f(c, 0) + r, _f(c, 1) + r)
     if shape.head == "arc":
-        pts = [
-            (_f(shape.first(k), 0), _f(shape.first(k), 1))
-            for k in ("start", "mid", "end")
-            if shape.first(k) is not None
-        ]
+        corners = [shape.first(k) for k in ("start", "mid", "end")]
+        pts = [(_f(c, 0), _f(c, 1)) for c in corners if c is not None]
         return Box.around(pts) if pts else None
     if shape.head == "text_box":
-        at, size = shape.first("at"), shape.first("size")
+        at, size = shape.need("at"), shape.need("size")
         x, y = _f(at, 0), _f(at, 1)
         return Box.around([(x, y), (x + _f(size, 0), y - _f(size, 1))])
     return None
@@ -138,15 +135,15 @@ def _read(node: Node) -> tuple[list[Pin], dict[int, list[Box]], int]:
             if not isinstance(item, Node):
                 continue
             if item.head == "pin":
-                at = item.first("at")
+                at = item.need("at")
                 pins.append(
                     Pin(
-                        number=item.first("number").atom(),
-                        name=item.first("name").atom(),
+                        number=item.need("number").atom(),
+                        name=item.need("name").atom(),
                         x=_f(at, 0),
                         y=_f(at, 1),
                         angle=int(float(at.atom(2))) % 360,
-                        length=_f(item.first("length"), 0),
+                        length=_f(item.need("length"), 0),
                         etype=item.atom(0),
                         hidden=_is_hidden(item),
                         unit=unit,

@@ -331,13 +331,24 @@ def _parts(root: Node, path: Path) -> dict[str, Part]:
     return parts
 
 
+def _xyz(parent: Node | None, default: float) -> tuple[float, float, float]:
+    """A model's (scale (xyz X Y Z)) or (offset (xyz X Y Z)), or `default` on
+    all three axes when the model has none."""
+    xyz = parent.first("xyz") if parent else None
+    if xyz is None:
+        return (default, default, default)
+    atoms = xyz.atoms()[:3]
+    if len(atoms) != 3:
+        raise ForgeError(
+            f"a 3D model's ({parent.head if parent else ''} (xyz ...)) is not X Y Z"
+        )
+    x, y, z = (float(v) for v in atoms)
+    return (x, y, z)
+
+
 def _model(node: Node) -> Model3d:
-    scale = node.first("scale")
-    xyz = scale.first("xyz") if scale else None
-    factors = tuple(float(v) for v in xyz.atoms()[:3]) if xyz else (1.0, 1.0, 1.0)
-    offset = node.first("offset")
-    at = offset.first("xyz") if offset else None
-    moved = tuple(float(v) for v in at.atoms()[:3]) if at else (0.0, 0.0, 0.0)
+    factors = _xyz(node.first("scale"), 1.0)
+    moved = _xyz(node.first("offset"), 0.0)
     return Model3d(path=node.atom(), scale=factors, offset=moved)
 
 
@@ -794,9 +805,9 @@ def _zone_outlines(root: Node) -> tuple[ZoneOutline, ...]:
         layers_node = zone.first("layers") or zone.first("layer")
         layers = tuple(layers_node.atoms()) if layers_node else ()
         filled = frozenset(
-            fp.first("layer").atom()
+            layer.atom()
             for fp in zone.all("filled_polygon")
-            if fp.first("layer") and fp.first("layer").atoms()
+            if (layer := fp.first("layer")) and layer.atoms()
         )
         uuid_node = zone.first("uuid") or zone.first("tstamp")
         out.append(

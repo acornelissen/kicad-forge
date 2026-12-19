@@ -176,6 +176,8 @@ class _Parser:
             if not m or m.end() == pos:
                 raise _Unsupported(repr(text[pos:].strip()[:20]))
             kind = m.lastgroup
+            if kind is None:
+                raise _Unsupported(repr(text[pos:].strip()[:20]))
             self.tokens.append((kind, m.group(kind)))
             pos = m.end()
             while pos < len(text) and text[pos].isspace():

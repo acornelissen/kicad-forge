@@ -90,6 +90,8 @@ class PackResult:
 
 def _refkey(ref: str):
     m = re.match(r"([A-Za-z_]*)(\d*)", ref)
+    if m is None:  # the pattern matches the empty string, so this cannot happen
+        return ("", 0, ref)
     return (m.group(1), int(m.group(2) or 0), ref)
 
 
@@ -226,7 +228,7 @@ class _Packer:
         # dismissed without measuring: measuring every edge for every
         # candidate took 86 s to pack six parts on a real board.
         self.edges = [
-            (_bbox((a, b)), tuple(a), tuple(b))
+            (_bbox((a, b)), (a[0], a[1]), (b[0], b[1]))
             for poly in layout.outline + layout.holes
             for a, b in zip(poly, poly[1:] + poly[:1])
         ]
@@ -305,7 +307,7 @@ def pack(
     and for a pin target naming a pad that does not exist."""
     parts = layout.parts
     pins = pins or {}
-    first = first or []
+    first_nets: list[str] = first or []
     # A part locked on the board stays where it is, named as an anchor or
     # not: it is one, and the rest pack around it.
     locked = sorted(
@@ -373,7 +375,7 @@ def pack(
         return min((pins_on[n] for n in nets_of(ref) if n in pins_on), default=10**6)
 
     def priority(ref):
-        on_first = [first.index(n) for n in nets_of(ref) if n in first]
+        on_first = [first_nets.index(n) for n in nets_of(ref) if n in first_nets]
         grounded = any(p["net"] == GROUND for p in parts[ref]["pads"])
         return (
             0 if on_first else 1,

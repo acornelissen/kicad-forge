@@ -25,8 +25,7 @@ def parse_netlist(text: str) -> dict[str, Net]:
         name = name_node.atom().lstrip("/")
         nodes = tuple(
             sorted(
-                (nd.first("ref").atom(), nd.first("pin").atom())
-                for nd in net.all("node")
+                (nd.need("ref").atom(), nd.need("pin").atom()) for nd in net.all("node")
             )
         )
         nets[name] = Net(

@@ -156,7 +156,7 @@ class PcbPlane:
                 )
                 continue
 
-            stray: dict[str, int] = defaultdict(int)
+            stray: dict[str | None, int] = defaultdict(int)
             for t in design.tracks:
                 if t.layer == layer and t.net not in allowed:
                     stray[t.net] += 1

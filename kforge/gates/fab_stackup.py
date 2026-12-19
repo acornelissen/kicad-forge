@@ -97,7 +97,9 @@ def _layup_findings(stackup, layup_name: str, house: str | None) -> list[Finding
             wrong.append(f"it is {mm:.4f} mm thick, {layup.name} has {want_mm:.4f}")
         er = _er([(p.thickness_mm, p.epsilon_r) for p in mine])
         want_er = _er([(p.mm, p.er) for p in theirs])
-        if er is None:
+        if want_er is None:
+            pass  # the layup states no Er to compare with
+        elif er is None:
             wrong.append(f"it gives no Er, {layup.name} has {want_er:.2f}")
         elif abs(er - want_er) > _ER_TOLERANCE:
             wrong.append(f"its Er is {er:.2f}, {layup.name} has {want_er:.2f}")

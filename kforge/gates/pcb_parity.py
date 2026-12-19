@@ -51,7 +51,7 @@ def _owner(v) -> str | None:
 def _named_elsewhere(ctx: Context) -> bool:
     """The run's schematic is not <board>.kicad_sch beside the board, the
     only one KiCad looks for."""
-    if ctx.sch is None:
+    if ctx.sch is None or ctx.pcb is None:
         return False
     return ctx.sch.resolve() != ctx.pcb.with_suffix(".kicad_sch").resolve()
 

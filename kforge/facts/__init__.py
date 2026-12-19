@@ -44,6 +44,7 @@ import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from kforge import ForgeError
 from kforge.config import CONFIG, FACTS_DIR, read_toml, repo_path
@@ -893,7 +894,9 @@ class FabProfile:
     source: str
     verified_on: str
     process: str
-    limits: dict[str, float | list]
+    # A number, except board_thickness_mm: a list, or for a flex house a
+    # table of lists by layer count.
+    limits: dict[str, Any]
     copper_classes: tuple[CopperClass, ...]
     open_questions: tuple[str, ...]
     # Published numbers that are NOT pass/fail thresholds - tolerances, cost

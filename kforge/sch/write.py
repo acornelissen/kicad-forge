@@ -11,6 +11,7 @@ same netlist renders to the same bytes and a re-render diffs cleanly.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 
 from kforge.sexpr import Node, Quoted
 
@@ -224,7 +225,7 @@ def sheet(
     parent_path: str,
     project: str,
     page: str,
-    pins: list[Node] = (),
+    pins: Sequence[Node] = (),
 ) -> Node:
     return n(
         "sheet",

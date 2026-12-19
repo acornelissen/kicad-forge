@@ -70,7 +70,7 @@ def _pads(text: str):
     out = []
     for a, b in spans(text, 0, len(text), "pad"):
         p = parse(text[a:b])
-        at = [float(v) for v in p.first("at").atoms()]
+        at = [float(v) for v in p.need("at").atoms()]
         out.append((a, b, p.atom(), at))
     return out
 
@@ -108,6 +108,8 @@ def apply_land(text: str, fact: LandFact) -> str:
             ("size", f"{_fmt(sx)} {_fmt(sy)}"),
         ):
             s = child_span(pad, 0, len(pad), head)
+            if s is None:
+                raise ForgeError(f"pad {number} has no ({head} ...)")
             pad = pad[: s[0]] + f"({head} {value})" + pad[s[1] :]
         text = text[:a] + pad + text[b:]
     return text

@@ -55,9 +55,11 @@ class Box:
     hi: tuple[float, float, float]
 
     def union(self, other: Box) -> Box:
+        (x0, y0, z0), (x1, y1, z1) = self.lo, self.hi
+        (u0, v0, w0), (u1, v1, w1) = other.lo, other.hi
         return Box(
-            tuple(min(a, b) for a, b in zip(self.lo, other.lo)),
-            tuple(max(a, b) for a, b in zip(self.hi, other.hi)),
+            (min(x0, u0), min(y0, v0), min(z0, w0)),
+            (max(x1, u1), max(y1, v1), max(z1, w1)),
         )
 
 

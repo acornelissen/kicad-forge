@@ -37,6 +37,13 @@ class Node:
                 return i
         return None
 
+    def need(self, head: str) -> Node:
+        """The first `(head ...)` child, which the file must have."""
+        node = self.first(head)
+        if node is None:
+            raise ForgeError(f"({self.head} ...) has no ({head} ...)")
+        return node
+
     def atoms(self) -> list[str]:
         return [i for i in self.items if isinstance(i, str)]
 

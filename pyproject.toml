@@ -63,6 +63,11 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["kforge"]
 
+[tool.ty.analysis]
+# pcbnew is KiCad's own SWIG module: it exists only inside KiCad's Python, has
+# no stubs, and only kforge/board/_swig39.py imports it.
+replace-imports-with-any = ["pcbnew"]
+
 [tool.pytest.ini_options]
 # A marker nobody declared is a typo: without this, a test marked "kicda"
 # would run where KiCad is missing and be reported as a failure of the code.

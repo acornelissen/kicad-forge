@@ -102,6 +102,7 @@ from __future__ import annotations
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from kforge import ForgeError
 from kforge.model import lcsc_number
@@ -163,7 +164,7 @@ def _limits(
     unknown = set(value) - others - {low, high}
     if unknown:
         raise ForgeError(f"{where}: unknown key(s) {sorted(unknown)} in {kind}")
-    out = {}
+    out: dict[str, float | None] = {}
     for key in (low, high):
         n = value.get(key)
         if n is not None and (
@@ -171,7 +172,8 @@ def _limits(
         ):
             raise ForgeError(f"{where}: {kind} {key} is {what}")
         out[key] = None if n is None else float(n)
-    if out[low] is not None and out[high] is not None and out[low] > out[high]:
+    lo, hi = out[low], out[high]
+    if lo is not None and hi is not None and lo > hi:
         raise ForgeError(f"{where}: {kind} {low} is above {high}")
     return out
 
@@ -233,25 +235,23 @@ def _rule(raw: dict, where: str) -> Rule:
     unknown = set(raw) - {"pins", "why", "when", kind}
     if unknown:
         raise ForgeError(f"{where}: unknown key(s) {sorted(unknown)} in a rule")
-    common = {
-        "pins": tuple(pins),
-        "kind": kind,
-        "why": why.strip(),
-        "when": _when(raw.get("when"), where),
-    }
+    when = _when(raw.get("when"), where)
+
+    def make(**fields: Any) -> Rule:
+        return Rule(pins=tuple(pins), kind=kind, why=why.strip(), when=when, **fields)
 
     if kind in ("connected", "unconnected"):
         if value is not True:
             raise ForgeError(f"{where}: write {kind} = true")
-        return Rule(**common)
+        return make()
     if kind == "series":
         if not isinstance(value, dict) or not value:
             raise ForgeError(f"{where}: write series = {{ min_ohm = N, max_ohm = N }}")
-        return Rule(**common, **_ohms(value, set(), where, "series"))
+        return make(**_ohms(value, set(), where, "series"))
     if kind == "tied":
         if not isinstance(value, str) or not value:
             raise ForgeError(f'{where}: write tied = "PIN"')
-        return Rule(**common, to=value)
+        return make(to=value)
     if kind == "pullup":
         if (
             not isinstance(value, dict)
@@ -261,9 +261,7 @@ def _rule(raw: dict, where: str) -> Rule:
             raise ForgeError(
                 f'{where}: pullup needs ground = "PIN", the part\'s own ground pin'
             )
-        return Rule(
-            **common, to=value["ground"], **_ohms(value, {"ground"}, where, "pullup")
-        )
+        return make(to=value["ground"], **_ohms(value, {"ground"}, where, "pullup"))
     if (
         not isinstance(value, dict)
         or not isinstance(value.get("to"), str)
@@ -271,14 +269,14 @@ def _rule(raw: dict, where: str) -> Rule:
     ):
         raise ForgeError(f'{where}: {kind} needs to = "PIN", a pin of this part')
     if kind == "pull":
-        return Rule(**common, to=value["to"], **_ohms(value, {"to"}, where, "pull"))
+        return make(to=value["to"], **_ohms(value, {"to"}, where, "pull"))
     if kind == "held":
         if set(value) != {"to"}:
             raise ForgeError(f'{where}: write held = {{ to = "PIN" }}')
-        return Rule(**common, to=value["to"])
+        return make(to=value["to"])
     if kind == "inductor":
         limits = _limits(value, {"to"}, where, "inductor", "uh", "an inductance in uH")
-        return Rule(**common, to=value["to"], **limits)
+        return make(to=value["to"], **limits)
     min_uf = value.get("min_uf")
     allowed = {"to", "min_uf", "near", "max_uf", "together", "effective_uf"}
     if not {"to", "min_uf"} <= set(value) <= allowed or isinstance(min_uf, bool):
@@ -314,8 +312,7 @@ def _rule(raw: dict, where: str) -> Rule:
             f"{where}: a cap rule with near is one capacitor for a supply, so "
             "it names one pin; the rest of that supply's pins go in near"
         )
-    return Rule(
-        **common,
+    return make(
         to=value["to"],
         min_uf=float(min_uf),
         near=tuple(near),

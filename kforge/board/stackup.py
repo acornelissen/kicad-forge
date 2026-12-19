@@ -318,14 +318,27 @@ def stackup_text(
     if not dielectric_er and not dielectric_type:
         return text
     whole = (0, len(text))
-    setup = child_span(text, *whole, "setup")
+    setup = _need_span(text, *whole, "setup")
     stack = child_span(text, *setup, "stackup")
+    if stack is None:
+        raise ForgeError(
+            "the board has no stackup; set its cores and prepregs once in Board "
+            "Setup, then kforge can set their Er and type"
+        )
     block = text[stack[0] : stack[1]]
     for n, er in sorted((dielectric_er or {}).items()):
         block = _set_er(block, n, er)
     for n, kind in sorted((dielectric_type or {}).items()):
         block = _set_type(block, n, kind)
     return text[: stack[0]] + block + text[stack[1] :]
+
+
+def _need_span(text: str, start: int, end: int, head: str) -> tuple[int, int]:
+    """Where `(head ...)` sits in text[start:end], which the board must have."""
+    span = child_span(text, start, end, head)
+    if span is None:
+        raise ForgeError(f"board file has no ({head} ...) block")
+    return span
 
 
 def _stackup_text(
@@ -350,7 +363,7 @@ def _stackup_text(
         block = block.replace("FINISH", finish or "None")
         body_start = text.index("\n", setup[0]) + 1
         text = text[:body_start] + block + text[body_start:]
-        general = child_span(text, 0, len(text), "general")
+        general = _need_span(text, 0, len(text), "general")
         g = text[general[0] : general[1]]
         th = child_span(g, 0, len(g), "thickness")
         if th is None:
@@ -377,9 +390,9 @@ def _stackup_text(
     new = _edit_stackup(old, finish, cu_mm, inner_mm, dielectric_mm)
     text = text[: stack[0]] + new + text[stack[1] :]
     if cu_mm is not None or inner_mm is not None or dielectric_mm:
-        general = child_span(text, 0, len(text), "general")
+        general = _need_span(text, 0, len(text), "general")
         g = text[general[0] : general[1]]
-        th = child_span(g, 0, len(g), "thickness")
+        th = _need_span(g, 0, len(g), "thickness")
         total = f"(thickness {_fmt(_stackup_sum(new))})"
         g = g[: th[0]] + total + g[th[1] :]
         text = text[: general[0]] + g + text[general[1] :]

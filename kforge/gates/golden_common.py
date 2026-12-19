@@ -40,7 +40,7 @@ def board_keys(ctx: Context, cfg: dict) -> tuple[str, ...]:
     for path, name in overrides.items():
         if Path(path) == ctx.sch or (ctx.repo / path) == ctx.sch:
             return (name,)
-    return ctx.board_names or (ctx.sch.parent.name,)
+    return ctx.board_names or (ctx.sch_path().parent.name,)
 
 
 def _find_board(golden, keys: tuple[str, ...]):
