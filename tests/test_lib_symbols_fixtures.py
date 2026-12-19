@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from kforge import ForgeError
-from kforge.kicad import export_netlist, kicad_cli
+from kforge.kicad import export_netlist, kicad_cli, kicad_major
 
 FIX = Path(__file__).parent / "fixtures" / "lib_symbols"
 
@@ -51,10 +51,21 @@ def test_bare_parent_loads_but_pins_vanish(tmp_path):
 
     No KiCad tool reports this. If this test ever fails because pins
     START resolving, KiCad fixed it - update SCH-SUBUNIT's origin note.
+
+    How the loss shows differs by KiCad. KiCad 10 keeps U99 in the netlist,
+    on a made-up net of the placeholder it draws ("Net-(U99-Pad??)"), with
+    none of its own pins. KiCad 11 (11.0.0-rc1) leaves U99 out of the
+    netlist altogether: no component, no node, no net.
     """
     net = _netlist(FIX / "bad_bare_parent.kicad_sch", tmp_path)
-    assert '"U99"' in net  # the component is still there...
-    assert "PHANTOM_OUT" not in net  # ...its pins are not
+    assert "PHANTOM_OUT" not in net  # its pins are gone, on every KiCad
+    major = kicad_major()
+    assert major is not None
+    if major == 10:
+        assert '"U99"' in net  # the component is still there...
+        assert "Net-(U99-Pad??)" in net  # ...on its placeholder's net
+    else:
+        assert '"U99"' not in net  # KiCad 11: the part is gone too
 
 
 @pytest.mark.kicad

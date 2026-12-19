@@ -267,14 +267,13 @@ def _skidl() -> DoctorCheck:
     return DoctorCheck("skidl", True, f"SKiDL {version}", need)
 
 
-def _library(kind: str, variable: str, need: str) -> DoctorCheck:
-    """One of KiCad's own library folders: named by its variable, or found
-    where a stock install keeps it."""
-    import os
+def _library(kind: str, need: str) -> DoctorCheck:
+    """One of KiCad's own library folders: named by its variable
+    (KICAD11_SYMBOL_DIR, KICAD10_SYMBOL_DIR and their kin), or found where
+    a stock install keeps it."""
+    from kforge.kicad import STOCK, library_variable, stock_library_dir
 
-    from kforge.kicad import STOCK, stock_library_dir
-
-    named = os.environ.get(variable)
+    variable, named = library_variable(kind)
     folder = Path(named) if named else stock_library_dir(kind)
     if folder is None or not folder.is_dir():
         where = named or " or ".join(f"{root}/{kind}" for root in STOCK)
@@ -293,9 +292,9 @@ def run_doctor(repo: Path) -> tuple[DoctorCheck, ...]:
         _kicad_cli(),
         _harness_sync(repo),
         _skidl(),
-        _library("symbols", "KICAD10_SYMBOL_DIR", "kforge sch render"),
-        _library("footprints", "KICAD10_FOOTPRINT_DIR", "board commands"),
-        _library("3dmodels", "KICAD10_3DMODEL_DIR", "kforge board step"),
+        _library("symbols", "kforge sch render"),
+        _library("footprints", "board commands"),
+        _library("3dmodels", "kforge board step"),
         _pcbnew(),
         _board_backend(),
         _java(),

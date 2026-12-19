@@ -349,7 +349,7 @@ class FabDfm:
                 "min_text_thickness",
                 design.rules.get("min_text_thickness"),
                 RULE_LIMITS["min_text_thickness"],
-                "design rule min_text_thickness",
+                "design rule min_text_thickness (min_silk_line_width in KiCad 11)",
             ),
             (
                 "min_copper_edge_clearance",

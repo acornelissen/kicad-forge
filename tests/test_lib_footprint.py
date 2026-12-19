@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from kforge import ForgeError
+from kforge.kicad import kicad_major
 
 LEGACY = """(module easyeda2kicad:WSON-6 (layer F.Cu) (tedit 5DC5F6A4)
   (attr smd)
@@ -119,8 +120,13 @@ def test_fix_footprint_runs_every_step_and_kicad_reads_the_result(tmp_path):
     report = fix_footprint(fp, repo=repo, project=repo / "hardware" / "main")
     assert report.upgraded and report.model_fixed and report.land == "PART-1"
     text = fp.read_text()
-    assert text.startswith("(footprint") and "${KIPRJMOD}/../lib/" in text
-    assert load_footprint(Path(fp)).name == "WSON-6"
+    # The file is in the installed KiCad's own format: KiCad 10 writes
+    # (footprint ...), KiCad 11 (kicad_footprint_lib (version ...) (footprint
+    # ...)). Either way it is no longer the legacy (module ...).
+    head = "(footprint" if kicad_major() == 10 else "(kicad_footprint_lib"
+    assert text.startswith(head) and "${KIPRJMOD}/../lib/" in text
+    loaded = load_footprint(Path(fp))
+    assert loaded.name == "WSON-6" and not loaded.legacy_format
 
 
 CRYSTAL = """(footprint "OSC-SMD_4P"
@@ -316,3 +322,50 @@ def test_forge_lib_courtyard_fixes_a_library_and_kicad_reads_it(tmp_path, capsys
     assert "1 of 2 footprint(s) changed" in capsys.readouterr().out
     assert (lib / "OSC-SMD_4P.kicad_mod").read_text().count('"F.CrtYd"') == 1
     assert (lib / "GOOD.kicad_mod").read_text() == good.replace("OSC-SMD_4P", "GOOD")
+
+
+# --- KiCad 11's footprint file
+
+KICAD11_CRYSTAL = (
+    Path(__file__).parent / "fixtures" / "kicad11" / "OSC-SMD_4P.kicad_mod"
+)
+
+
+def test_a_kicad_11_footprint_file_is_read():
+    """KiCad 11 saves a footprint inside (kicad_footprint_lib (version)
+    (generator) (generator_version) (footprint ...)): CRYSTAL above after
+    `kicad-cli fp upgrade` of 11.0.0-rc1. It was refused as "not a
+    footprint file"."""
+    from kforge.model.footprint_lib import load_footprint
+
+    fp = load_footprint(KICAD11_CRYSTAL)
+    assert fp.name == "OSC-SMD_4P" and not fp.legacy_format
+    assert fp.has_courtyard and fp.courtyard_box == (-1.6, -1.25, 1.6, 1.25)
+    assert len(fp.pad_boxes) == 4
+
+
+def test_a_kicad_11_footprint_s_courtyard_is_grown_in_its_wrapper(tmp_path):
+    from kforge.gates.fp_klc import _pads_outside
+    from kforge.lib.footprint import courtyard_text
+    from kforge.model.footprint_lib import load_footprint
+
+    out = courtyard_text(KICAD11_CRYSTAL.read_text())
+    assert out is not None and out.startswith("(kicad_footprint_lib")
+    fp = tmp_path / "OSC-SMD_4P.kicad_mod"
+    fp.write_text(out)
+    loaded = load_footprint(fp)
+    assert _pads_outside(loaded) == []
+    assert loaded.courtyard_box == (-2.05, -1.65, 2.05, 1.65)
+
+
+def test_a_file_of_several_footprints_is_refused(tmp_path):
+    """A .kicad_mod is one footprint, named by the file. A container that
+    holds two is a format kforge does not know, not one to guess at."""
+    from kforge.model.footprint_lib import load_footprint
+
+    text = KICAD11_CRYSTAL.read_text()
+    inner = text[text.index("\t(footprint") : text.rstrip().rindex(")")]
+    fp = tmp_path / "TWO.kicad_mod"
+    fp.write_text(text.rstrip()[:-1] + inner + ")\n")
+    with pytest.raises(ForgeError, match="2 footprints"):
+        load_footprint(fp)

@@ -78,12 +78,119 @@ KICAD_10_CATEGORIES = (
 )
 
 
+# Every DRC category KiCad 11 names: each wxT("...") key in
+# pcbnew/drc/drc_item.cpp at the 11.0.0-rc1 tag. It drops zones_intersect
+# and renames text_thickness to line_width (its loader maps an old
+# exclusion's text_thickness to line_width), and adds twelve more. It also
+# names some KiCad 10 had and no project file lists (via_diameter, KiCad's
+# generic and assertion entries), which kforge reports all the same.
+KICAD_11_CATEGORIES = (
+    "annular_width",
+    "assertion_failure",
+    "clearance",
+    "connection_width",
+    "copper_edge_clearance",
+    "copper_outside_board",
+    "copper_sliver",
+    "courtyards_overlap",
+    "creepage",
+    "diff_pair_gap_out_of_range",
+    "diff_pair_uncoupled_length_too_long",
+    "drill_out_of_range",
+    "duplicate_footprints",
+    "extra_footprint",
+    "footprint",
+    "footprint_filters_mismatch",
+    "footprint_scaled_with_pads",
+    "footprint_symbol_field_mismatch",
+    "footprint_symbol_mismatch",
+    "footprint_type_mismatch",
+    "generic_error",
+    "generic_warning",
+    "hole_aspect_ratio",
+    "hole_clearance",
+    "hole_to_hole",
+    "holes_co_located",
+    "invalid_outline",
+    "isolated_copper",
+    "item_on_disabled_layer",
+    "items_not_allowed",
+    "length_out_of_range",
+    "lib_footprint_issues",
+    "lib_footprint_mismatch",
+    "line_width",
+    "malformed_courtyard",
+    "malformed_microvia_stack_span",
+    "microvia_crosses_core",
+    "microvia_drill_out_of_range",
+    "microvia_spans_dielectrics",
+    "microvia_stack_depth",
+    "microvia_stack_not_filled",
+    "mirrored_text_on_front_layer",
+    "missing_courtyard",
+    "missing_footprint",
+    "missing_tuning_profile",
+    "net_chain_return_path",
+    "net_chain_stub_length",
+    "net_chain_tuning_profiles",
+    "net_conflict",
+    "nonmirrored_text_on_back_layer",
+    "npth_inside_courtyard",
+    "padstack",
+    "padstack_invalid",
+    "pth_inside_courtyard",
+    "shorting_items",
+    "silk_edge_clearance",
+    "silk_over_copper",
+    "silk_overlap",
+    "skew_out_of_range",
+    "solder_mask_bridge",
+    "starved_thermal",
+    "text_height",
+    "text_on_edge_cuts",
+    "through_hole_pad_without_hole",
+    "too_many_vias",
+    "track_angle",
+    "track_dangling",
+    "track_not_centered_on_via",
+    "track_on_post_machined_layer",
+    "track_segment_length",
+    "track_width",
+    "tracks_crossing",
+    "tuning_profile_track_geometries",
+    "unconnected_items",
+    "unresolved_variable",
+    "via_dangling",
+    "via_diameter",
+    "via_stitch_overlap",
+)
+
+
 def test_every_kicad_category_is_owned_or_deferred_with_a_reason():
     """The whole point of the registry. A category missing from both tables
     is one kforge has never thought about - which is exactly how track_width
     came to be silently discarded."""
-    missing = sorted(set(KICAD_10_CATEGORIES) - KNOWN)
+    missing = sorted(set(KICAD_10_CATEGORIES + KICAD_11_CATEGORIES) - KNOWN)
     assert not missing, f"no gate owns and nothing defers: {missing}"
+
+
+def test_line_width_is_silk_like_the_text_thickness_it_replaces():
+    """KiCad 11 renamed text_thickness to line_width and holds silk lines
+    to it too, seeded from the board's min_text_thickness. Unowned, the
+    worked example's 37 silk strokes at 0.12 mm arrived in PCB-DRC-OTHER
+    as a category no gate had heard of."""
+    assert owner("text_thickness") == owner("line_width") == "PCB-SILK"
+
+
+def test_kicad_11_s_new_physical_checks_are_pcb_drc_s():
+    for category in (
+        "copper_outside_board",
+        "footprint_scaled_with_pads",
+        "hole_aspect_ratio",
+        "microvia_stack_depth",
+        "via_stitch_overlap",
+    ):
+        assert owner(category) == "PCB-DRC", category
 
 
 def test_nothing_is_both_owned_and_deferred():

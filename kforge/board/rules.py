@@ -21,6 +21,7 @@ from kforge import ForgeError
 from kforge.board.project import read_project, write_project
 from kforge.config import board_config, board_names
 from kforge.facts import FabProfile, load_fab_profile
+from kforge.model.from_pcb import project_rule_name
 
 OZ_MM = 0.035  # 1 oz/ft2 of copper is 35 um
 
@@ -122,7 +123,7 @@ def rule_floors(
 
 @dataclass(frozen=True)
 class RuleChange:
-    rule: str
+    rule: str  # as the project file names it (KiCad 11 renamed one)
     was: float | None  # as the project file states it; None when it does not
     floor: float
     source: str  # the profile that publishes the floor
@@ -139,15 +140,16 @@ class RulesReport:
     written: bool = False
 
 
-def _stated(pro: Path) -> tuple[dict, dict]:
-    """(the whole project file, its design rules table). A board with no
-    project file gets one holding only the rules."""
+def _stated(pro: Path) -> tuple[dict, dict, dict]:
+    """(the whole project file, its design settings, its design rules
+    table). A board with no project file gets one holding only the rules."""
     data = read_project(pro)
     board = data.get("board")
     if not isinstance(board, dict):
         board = data["board"] = {}
-    rules = board.setdefault("design_settings", {}).setdefault("rules", {})
-    return data, rules
+    settings = board.setdefault("design_settings", {})
+    rules = settings.setdefault("rules", {})
+    return data, settings, rules
 
 
 def raise_rules(
@@ -183,18 +185,21 @@ def raise_rules(
     floors = rule_floors(profile, layers, oz, hdi_board)
 
     pro = pcb.with_suffix(".kicad_pro")
-    data, rules = _stated(pro)
+    data, settings, rules = _stated(pro)
     report = RulesReport(house=profile.name, layers=layers, oz=oz, project=pro)
     for rule, (floor, source) in floors.items():
-        stated = rules.get(rule)
+        # KiCad 11 keeps some rules under a new name; one written under the
+        # old name in a project it saved is never read.
+        named = project_rule_name(settings, rule)
+        stated = rules.get(named)
         was = stated if isinstance(stated, (int, float)) else None
-        change = RuleChange(rule=rule, was=was, floor=floor, source=source.name)
+        change = RuleChange(rule=named, was=was, floor=floor, source=source.name)
         # A rule the file does not state is KiCad's default, which may
         # already be stricter than the house: writing the floor would
         # loosen it.
         holds = was if was is not None else KICAD_DEFAULTS.get(rule, 0.0)
         if holds < floor - ROUNDING_MM:
-            rules[rule] = floor
+            rules[named] = floor
             report.raised.append(change)
         else:
             report.kept.append(change)

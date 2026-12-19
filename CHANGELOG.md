@@ -20,6 +20,31 @@ sync` and then the gates.
   still runs every step through pcbnew. Other board steps refuse on
   KiCad 11, with what to do, until they move over; gates and fab exports
   use kicad-cli on both.
+- **KiCad 11 runs the gates, fab export, schematic render, `kforge lib`
+  and doctor.** Checked on 11.0.0-rc1 against files KiCad 11 saved;
+  board commands other than unroute and clean still need KiCad 10's pcbnew. What changed for it:
+  - A board KiCad 11 saved places each footprint with `(transform
+    (translate X Y) (rotate R) (scale 1 1))`, and kforge read every part
+    of it at (0, 0). It reads both forms now, and refuses a footprint
+    scaled other than 1 by 1.
+  - A footprint file KiCad 11 saved is wrapped in `(kicad_footprint_lib
+    ...)`, which FP-KLC and `kforge lib courtyard` refused as not a
+    footprint. Both forms are read; `kforge lib footprint` keeps what the
+    installed KiCad's `fp upgrade` writes.
+  - KiCad 11 renamed the project rule `min_text_thickness` to
+    `min_silk_line_width`. FAB-DFM reads either name, and `kforge board
+    rules` writes the one the project uses: the old name in a project
+    KiCad 11 has saved is ignored.
+  - DRC: `line_width`, KiCad 11's successor to `text_thickness`, is
+    PCB-SILK's; it fell to PCB-DRC-OTHER. The other new categories have
+    owners too (copper, hole, microvia and stitching checks in PCB-DRC,
+    net chains deferred), as does `via_diameter`, which KiCad 10 also
+    reports and kforge had not triaged. A `via_diameter` finding accepted
+    under PCB-DRC-OTHER is now PCB-DRC's and needs accepting there.
+  - `KICAD11_SYMBOL_DIR`, `KICAD11_FOOTPRINT_DIR` and
+    `KICAD11_3DMODEL_DIR` are read beside KiCad 10's; with both set, the
+    installed KiCad's win, and doctor names the installed KiCad's variable
+    when a library is missing.
 - **`kforge doctor` reports the board backend.** It names the KiCad
   version and whether board commands can run: on KiCad 10 through
   pcbnew, and on KiCad 11, which has no pcbnew, it says to keep KiCad 10

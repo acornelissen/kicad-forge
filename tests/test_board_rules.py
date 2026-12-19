@@ -254,3 +254,56 @@ def test_pcb_armed_passes_a_board_whose_rules_were_raised(tmp_path):
 
 def test_every_rule_with_a_floor_has_a_kicad_default():
     assert set(RULE_LIMITS) == set(KICAD_DEFAULTS)
+
+
+# --- KiCad 11 renamed min_text_thickness
+
+
+def _kicad11_project(tmp_path, rules):
+    """A project as KiCad 11 saves it: design settings at schema 4, where
+    min_text_thickness became min_silk_line_width (board_design_settings.cpp,
+    migrateSchema3to4) and also bounds every silk line."""
+    pcb = _repo(tmp_path, rules={})
+    pro = json.loads((tmp_path / "b.kicad_pro").read_text())
+    pro["board"]["design_settings"] = {"meta": {"version": 4}, "rules": rules}
+    (tmp_path / "b.kicad_pro").write_text(json.dumps(pro, indent=2) + "\n")
+    return pcb
+
+
+def test_a_kicad_11_project_s_silk_line_rule_is_read_as_text_thickness(tmp_path):
+    from kforge.model.from_pcb import load_project_rules
+
+    _kicad11_project(tmp_path, {"min_silk_line_width": 0.1})
+    rules, _ = load_project_rules(tmp_path / "b.kicad_pro")
+    assert rules["min_text_thickness"] == 0.1
+
+
+def test_fab_dfm_holds_a_kicad_11_silk_line_rule_to_the_floor(tmp_path):
+    """Read only under its KiCad 10 name, the rule of an 11 project was not
+    there, and FAB-DFM skipped it: a 0.1 mm silk minimum passed a 0.15 mm
+    house."""
+    at_floor = {
+        rule: floor
+        for rule, (floor, _) in rule_floors(load_fab_profile("jlcpcb"), 2, 1.0).items()
+        if rule != "min_text_thickness"
+    }
+    pcb = _kicad11_project(tmp_path, {**at_floor, "min_silk_line_width": 0.1})
+    result = FabDfm().run(Context(repo=tmp_path, pcb=pcb))
+    keys = {f.key.split("@")[0] for f in result.findings}
+    assert "min_text_thickness" in keys
+
+
+def test_rules_raised_in_a_kicad_11_project_go_under_its_own_name(tmp_path):
+    """KiCad 11 migrates the old name once, when it opens a schema 2 or 3
+    project. Written into a schema 4 one, min_text_thickness is ignored."""
+    pcb = _kicad11_project(tmp_path, {"min_silk_line_width": 0.1})
+    raise_rules(pcb, tmp_path)
+    rules = _rules(tmp_path)
+    assert rules["min_silk_line_width"] == 0.15
+    assert "min_text_thickness" not in rules
+
+
+def test_a_kicad_11_rule_stricter_than_the_house_is_kept(tmp_path):
+    pcb = _kicad11_project(tmp_path, {"min_silk_line_width": 0.2})
+    report = raise_rules(pcb, tmp_path, write=False)
+    assert "min_silk_line_width" in {c.rule for c in report.kept}  # as the file says

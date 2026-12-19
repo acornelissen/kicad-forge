@@ -15,14 +15,13 @@ what `flatten` does.
 from __future__ import annotations
 
 import copy
-import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
 
 from kforge import ForgeError
 from kforge.config import env
-from kforge.kicad import stock_library_dir
+from kforge.kicad import library_dir
 from kforge.sch.geometry import Box
 from kforge.sexpr import Node, Quoted, parse_file
 
@@ -32,10 +31,10 @@ _SUB_UNIT = re.compile(r"^(?P<base>.+)_(?P<unit>\d+)_(?P<style>\d+)$")
 
 
 def system_symbol_dir() -> Path:
-    named = env("KICAD_SYMBOLS") or os.environ.get("KICAD10_SYMBOL_DIR")
+    named = env("KICAD_SYMBOLS")
     if named:
         return Path(named)
-    return stock_library_dir("symbols") or BUNDLED_SYMBOLS
+    return library_dir("symbols") or BUNDLED_SYMBOLS
 
 
 @dataclass(frozen=True)

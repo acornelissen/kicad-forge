@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -17,9 +18,19 @@ from kforge.config import env
 BUNDLED = "/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli"
 
 # Where a stock KiCad keeps its libraries: the macOS app bundle, then a
-# Linux package. A named folder (KICAD10_SYMBOL_DIR and its kin) comes
-# before either.
+# Linux package. A named folder (KICAD11_SYMBOL_DIR, KICAD10_SYMBOL_DIR and
+# their kin) comes before either.
 STOCK = ("/Applications/KiCad/KiCad.app/Contents/SharedSupport", "/usr/share/kicad")
+
+# The KiCad versions whose library variables kforge reads, newest first.
+# Each KiCad names its own: KiCad 10 sets KICAD10_SYMBOL_DIR, KiCad 11
+# KICAD11_SYMBOL_DIR, and a machine with both installed may have both set.
+KICAD_MAJORS = (11, 10)
+_VARIABLE_STEM = {
+    "symbols": "SYMBOL_DIR",
+    "footprints": "FOOTPRINT_DIR",
+    "3dmodels": "3DMODEL_DIR",
+}
 
 
 def stock_library_dir(kind: str) -> Path | None:
@@ -31,6 +42,68 @@ def stock_library_dir(kind: str) -> Path | None:
         if folder.is_dir():
             return folder
     return None
+
+
+def library_variable(kind: str) -> tuple[str, str | None]:
+    """The variable naming KiCad's "symbols", "footprints" or "3dmodels"
+    folder, and its value, or None when it is unset or empty.
+
+    When the variables of more than one KiCad are set, the one of the KiCad
+    whose kicad-cli kforge runs wins; when none is set, that KiCad's name
+    is the one to set. Only then is kicad-cli asked its version, and a
+    kicad-cli that gives none leaves the newest KiCad's variable first."""
+    stem = _VARIABLE_STEM[kind]
+    names = [f"KICAD{major}_{stem}" for major in KICAD_MAJORS]
+    found = [name for name in names if os.environ.get(name)]
+    if len(found) == 1:
+        return found[0], os.environ[found[0]]
+    major = kicad_major()
+    if major is not None:
+        mine = f"KICAD{major}_{stem}"
+        names = [mine] + [n for n in names if n != mine]
+    for name in names:
+        if os.environ.get(name):
+            return name, os.environ[name]
+    return names[0], None
+
+
+def library_dir(kind: str) -> Path | None:
+    """KiCad's "symbols", "footprints" or "3dmodels" folder: the one its
+    variable names (library_variable), else where a stock install keeps
+    it. None when neither is set or found."""
+    _, named = library_variable(kind)
+    return Path(named) if named else stock_library_dir(kind)
+
+
+@functools.lru_cache(maxsize=4)
+def _version_of(cli: str) -> tuple[str, int] | None:
+    try:
+        r = subprocess.run(
+            [cli, "version"], capture_output=True, text=True, check=False, timeout=60
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    said = (r.stdout or "").strip()
+    m = re.match(r"(\d+)\.\d+", said)
+    if r.returncode != 0 or not m:
+        return None
+    return said.split()[0], int(m.group(1))
+
+
+def kicad_version() -> tuple[str, int] | None:
+    """(version, major) of the KiCad whose kicad-cli kforge runs, such as
+    ("11.0.0", 11), or None when there is none or it names no version.
+    Asked once for each kicad-cli a run uses."""
+    try:
+        return _version_of(kicad_cli())
+    except ForgeError:
+        return None
+
+
+def kicad_major() -> int | None:
+    """The major version of the KiCad kforge runs, or None (kicad_version)."""
+    found = kicad_version()
+    return found[1] if found else None
 
 
 def kicad_cli() -> str:

@@ -10,10 +10,10 @@ names what each missing piece blocks.
 | Tool | Needed for | How kforge finds it | To point it elsewhere |
 | --- | --- | --- | --- |
 | Python 3.13 and [uv](https://docs.astral.sh/uv/) | kforge itself | | |
-| KiCad 10: `kicad-cli` | every gate, schematic render, fab output | on `PATH`, or in the macOS app | `KFORGE_KICAD_CLI` |
-| KiCad's symbol libraries | `kforge sch render`, SKiDL | the macOS app, or `/usr/share/kicad/symbols` | `KICAD10_SYMBOL_DIR` |
-| KiCad's footprint libraries | every `kforge board` command | the macOS app, or `/usr/share/kicad/footprints` | `KICAD10_FOOTPRINT_DIR` |
-| KiCad's 3D models | `kforge board step` | the macOS app, or `/usr/share/kicad/3dmodels` | `KICAD10_3DMODEL_DIR` |
+| KiCad 10 or 11: `kicad-cli` | every gate, schematic render, fab output | on `PATH`, or in the macOS app | `KFORGE_KICAD_CLI` |
+| KiCad's symbol libraries | `kforge sch render`, SKiDL | the macOS app, or `/usr/share/kicad/symbols` | `KICAD10_SYMBOL_DIR` or `KICAD11_SYMBOL_DIR` |
+| KiCad's footprint libraries | every `kforge board` command | the macOS app, or `/usr/share/kicad/footprints` | `KICAD10_FOOTPRINT_DIR` or `KICAD11_FOOTPRINT_DIR` |
+| KiCad's 3D models | `kforge board step` | the macOS app, or `/usr/share/kicad/3dmodels` | `KICAD10_3DMODEL_DIR` or `KICAD11_3DMODEL_DIR` |
 | A Python that has KiCad's `pcbnew` | every `kforge board` command | the macOS app's own Python, or a system `python3` that can import it | `KFORGE_KICAD_PYTHON` |
 | [SKiDL](https://github.com/devbisme/skidl) 2.3 or 3.0 | writing the circuit as code | installed beside kforge by the `skidl` extra | |
 | Java 25 | `kforge board route` | `java` on `PATH` | `KFORGE_JAVA` |
@@ -60,8 +60,8 @@ kforge --version
 
 Leave out `[skidl]` if you will only check boards drawn in KiCad.
 
-kforge reads boards saved by KiCad 9 or 10. It refuses an older board
-and names its file version: open it in KiCad 10 and save it first.
+kforge reads boards saved by KiCad 9, 10 or 11. It refuses an older
+board and names its file version: open it in KiCad 10 and save it first.
 
 A board repo can also pin kforge in its own `pyproject.toml` and call
 `uv run kforge`. When that file names `kicad-forge` under
@@ -101,7 +101,7 @@ variables in the table. These are the values in the container image:
 
 ```sh
 export KFORGE_KICAD_PYTHON=/usr/bin/python3
-export KICAD10_SYMBOL_DIR=/usr/share/kicad/symbols
+export KICAD10_SYMBOL_DIR=/usr/share/kicad/symbols  # KICAD11_* on KiCad 11
 export KICAD10_FOOTPRINT_DIR=/usr/share/kicad/footprints
 export KICAD10_3DMODEL_DIR=/usr/share/kicad/3dmodels
 ```
@@ -113,7 +113,7 @@ symbol or footprint by library name. Open KiCad once. On a headless
 machine, write the two tables instead:
 
 ```sh
-cfg="$HOME/.config/kicad/10.0"
+cfg="$HOME/.config/kicad/10.0"  # 11.0 for KiCad 11
 mkdir -p "$cfg"
 {
   echo "(sym_lib_table (version 7)"
@@ -188,6 +188,10 @@ passes, so a repo that only runs gates is not refused.
 
 ## KiCad 11
 
+The gates, `kforge board fab`, `kforge next`, `kforge doctor`, schematic
+render and `kforge lib` run on KiCad 11 (checked on 11.0.0-rc1 in
+`ghcr.io/kicad/kicad:11.0.0-rc1`), on files saved by KiCad 10 or 11.
+
 KiCad 11 removes the pcbnew Python bindings that kforge's board commands
 ran in, and edits boards headless over its IPC API (`kicad-cli
 api-server`) instead. kforge is moving each board command over, one at a
@@ -198,9 +202,37 @@ time, and keeps every command working on KiCad 10:
   with: `uv pip install -r .github/kicad-python.txt` from a kicad-forge
   checkout.
 - `kforge doctor` names the board commands that run on KiCad 11 (so far
-  `board unroute` and `board clean`). The others say so and stop; run them with KiCad 10
-  by pointing `KFORGE_KICAD_CLI` and `KFORGE_KICAD_PYTHON` at it.
+  `board unroute` and `board clean`). The others say so and stop; run
+  them with KiCad 10 by pointing `KFORGE_KICAD_CLI` and
+  `KFORGE_KICAD_PYTHON` at it.
 - KiCad 11 saves boards in a format KiCad 10 cannot open.
+
+What differs on KiCad 11:
+
+- **Library variables.** KiCad 11 names its folders `KICAD11_SYMBOL_DIR`,
+  `KICAD11_FOOTPRINT_DIR` and `KICAD11_3DMODEL_DIR`. kforge reads either
+  KiCad's. When both are set it takes the one of the KiCad whose
+  `kicad-cli` it runs, and `kforge doctor` names that one when neither
+  is. KiCad 11 keeps its settings and library tables in
+  `~/.config/kicad/11.0` (`~/Library/Preferences/kicad/11.0` on macOS):
+  on a headless machine write the tables above there.
+- **File formats.** KiCad 11 saves a footprint's place on a board as
+  `(transform (translate X Y) (rotate R) (scale 1 1))`, a footprint
+  library file inside `(kicad_footprint_lib ...)`, and its own board,
+  schematic and project versions. None of these opens in KiCad 10, so a
+  board saved by 11 stays on 11. kforge reads both forms; `kforge lib
+  footprint` writes whatever the installed KiCad's `fp upgrade` writes.
+- **The silk line rule.** KiCad 11 renames the design rule
+  `min_text_thickness` to `min_silk_line_width` and holds every silk line
+  to it, not only text. KiCad's own footprints draw silk at 0.12 mm, so a
+  board whose rule `kforge board rules` raised to a house's 0.15 mm floor
+  gets one `line_width` finding in PCB-SILK for each such footprint on
+  KiCad 11, where KiCad 10 found none. kforge reads and writes the rule
+  under whichever name the project uses.
+- **DRC wording.** A clearance finding reads `(netclass 'Default'
+  clearance ...)` where KiCad 10 wrote `( clearance ...)`. Its key holds
+  a digest of that text, so a clearance finding accepted on KiCad 10 is
+  reported again on 11 and needs accepting again.
 
 ## In CI
 

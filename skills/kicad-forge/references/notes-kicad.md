@@ -151,7 +151,7 @@ commands already do what they say.
   templates in `/usr/share/kicad` only chain to others through variables a
   job does not set. ERC then reports every KiCad library symbol as
   `lib_symbol_issues` and every footprint as `footprint_link_issues`. Write
-  `$HOME/.config/kicad/10.0/sym-lib-table` and `fp-lib-table` naming every
+  `$HOME/.config/kicad/10.0/sym-lib-table` (`11.0` on KiCad 11) and `fp-lib-table` naming every
   `.kicad_sym` and `.pretty` under `/usr/share/kicad` (223 and 155 in the
   10.0 image, 2026-09-24). A project's own libraries also need a
   `.kicad_pro` beside the schematic, or its tables are never read.
@@ -159,6 +159,55 @@ commands already do what they say.
 - **KiCad 10 keeps a local history per project** in `.history/`, itself a
   git repository. Saving a board (pcbnew or `kforge board sync`) creates it,
   and `git add` of the project folder then fails. Ignore `.history/`.
+
+### KiCad 11 (checked on 11.0.0-rc1, 2026-12-19)
+
+- **A board saved by KiCad 11 places a footprint differently.** It writes
+  `(transform (translate X Y) (rotate R) (scale 1 1))` where KiCad 10
+  wrote `(at X Y R)`; the side stays in `(layer ...)`, so a part on the
+  back still reads `(scale 1 1)`. A reader that knows only `(at ...)` puts
+  every part at (0, 0), unturned, and PCB-OUTLINE, PCB-BODY, PCB-ESCAPE and
+  FAB-PANEL then fail every part. kforge reads both, and refuses a
+  footprint scaled any other way. Pads keep `(at ...)`.
+- **A footprint file saved by KiCad 11 is wrapped:** `(kicad_footprint_lib
+  (version 20261031) (generator ...) (generator_version "11.0") (footprint
+  "NAME" ...))`, the version on the wrapper, not the footprint. KiCad 11
+  reads the bare `(footprint ...)` too (its own stock library ships bare);
+  KiCad 10 cannot load the wrapped file ("Unable to load library"). `kicad-cli
+  fp upgrade` on 11 writes the wrapper, so a library `kforge lib footprint`
+  fixed on 11 opens only in 11.
+- **KiCad 11 renamed `min_text_thickness` to `min_silk_line_width`** in the
+  `.kicad_pro` (design settings schema 4) and the `text_thickness` DRC
+  check to `line_width`, which now holds silk lines as well as text.
+  Opening a KiCad 10 project carries the value across. A minimum raised to
+  a house's 0.15 mm floor then flags every 0.12 mm silk line in KiCad's own
+  footprints: 37 `line_width` findings, one key per footprint, on the
+  worked example, which KiCad 10 passed. Written under the old name into a
+  project KiCad 11 has saved, the rule is ignored; `kforge board rules`
+  writes the name the project uses.
+- **DRC report:** each violation gains `pos` and `layer`, KiCad lists a
+  pair's items in another order, and a clearance description reads
+  `(netclass 'Default' clearance 0.2000 mm; ...)` for KiCad 10's
+  `( clearance 0.2000 mm; ...)`. A finding key digests that text, so an
+  accepted clearance finding must be accepted again on 11. Twelve DRC
+  categories are new (`copper_outside_board`, `hole_aspect_ratio`, five
+  microvia checks, three net-chain checks, `footprint_scaled_with_pads`,
+  `via_stitch_overlap`) and `zones_intersect` is gone; the table in
+  `kforge/gates/drc_types.py` names an owner for each.
+- **A bare-parent symbol vanishes whole.** KiCad 10 keeps the part in the
+  netlist on a placeholder net (`Net-(U99-Pad??)`) with none of its pins;
+  KiCad 11 drops it from the netlist altogether. ERC passes on both.
+  SCH-SUBUNIT catches it before either.
+- **Library variables and settings.** KiCad 11 sets `KICAD11_SYMBOL_DIR`,
+  `KICAD11_FOOTPRINT_DIR` and `KICAD11_3DMODEL_DIR`, and keeps its tables in
+  `~/.config/kicad/11.0`. kforge reads either KiCad's variables, preferring
+  the installed KiCad's. SKiDL 3.0 knows no KiCad 11 tool; its KICAD10 tool
+  still writes a netlist kforge reads, with `KICAD10_SYMBOL_DIR` pointed at
+  11's symbols.
+- **KiCad 11's container has no pcbnew**, so board commands cannot run in
+  it. Its headless `kicad-cli api-server` answers kicad-python 0.9.3's
+  `get_board()` and `save_as()` only when started with the `.kicad_pcb`;
+  given the `.kicad_pro` it has no handler for either.
 
 ### SKiDL circuits
 

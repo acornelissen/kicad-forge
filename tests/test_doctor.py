@@ -253,12 +253,19 @@ def test_stock_libraries_are_found_in_a_linux_install(tmp_path, monkeypatch):
     assert kicad.stock_library_dir("footprints") is None
 
 
+def _no_library_variables(monkeypatch):
+    monkeypatch.delenv("KFORGE_KICAD_SYMBOLS", raising=False)
+    for major in (10, 11):
+        for stem in ("SYMBOL_DIR", "FOOTPRINT_DIR", "3DMODEL_DIR"):
+            monkeypatch.delenv(f"KICAD{major}_{stem}", raising=False)
+
+
 def test_doctor_reports_kicads_libraries(tmp_path, monkeypatch):
     from kforge import kicad
 
     repo = _ready_repo(tmp_path, monkeypatch)
-    for name in ("KFORGE_KICAD_SYMBOLS", "KICAD10_SYMBOL_DIR", "KICAD10_FOOTPRINT_DIR"):
-        monkeypatch.delenv(name, raising=False)
+    _no_library_variables(monkeypatch)
+    monkeypatch.setattr(kicad, "kicad_major", lambda: 10)
     share = tmp_path / "share"
     (share / "symbols").mkdir(parents=True)
     monkeypatch.setattr(kicad, "STOCK", (str(share),))
@@ -267,6 +274,52 @@ def test_doctor_reports_kicads_libraries(tmp_path, monkeypatch):
     assert not checks["footprints"].ok
     assert checks["footprints"].needed_for == "board commands"
     assert "KICAD10_FOOTPRINT_DIR" in checks["footprints"].detail
+
+
+def test_a_kicad_11_library_variable_is_read(tmp_path, monkeypatch):
+    """KiCad 11 names its libraries KICAD11_*; a machine with only KiCad 11
+    has only those set."""
+    from kforge import kicad
+
+    _no_library_variables(monkeypatch)
+    monkeypatch.setattr(kicad, "STOCK", ())
+    (tmp_path / "fp").mkdir()
+    monkeypatch.setenv("KICAD11_FOOTPRINT_DIR", str(tmp_path / "fp"))
+    monkeypatch.setattr(kicad, "kicad_major", lambda: 10)  # never asked
+    assert kicad.library_variable("footprints") == (
+        "KICAD11_FOOTPRINT_DIR",
+        str(tmp_path / "fp"),
+    )
+    assert kicad.library_dir("footprints") == tmp_path / "fp"
+
+
+@pytest.mark.parametrize("major", [10, 11])
+def test_with_both_kicads_named_the_installed_one_wins(tmp_path, monkeypatch, major):
+    from kforge import kicad
+
+    _no_library_variables(monkeypatch)
+    for m in (10, 11):
+        monkeypatch.setenv(f"KICAD{m}_SYMBOL_DIR", str(tmp_path / str(m)))
+    monkeypatch.setattr(kicad, "kicad_major", lambda: major)
+    assert kicad.library_variable("symbols") == (
+        f"KICAD{major}_SYMBOL_DIR",
+        str(tmp_path / str(major)),
+    )
+
+
+@pytest.mark.parametrize("major", [10, 11])
+def test_doctor_names_the_installed_kicads_variable(tmp_path, monkeypatch, major):
+    """With no library found, doctor says which variable to set: the one of
+    the KiCad installed, not always KiCad 10's."""
+    from kforge import kicad
+
+    repo = _ready_repo(tmp_path, monkeypatch)
+    _no_library_variables(monkeypatch)
+    monkeypatch.setattr(kicad, "STOCK", ())
+    monkeypatch.setattr(kicad, "kicad_major", lambda: major)
+    checks = _names(run_doctor(repo))
+    assert not checks["3dmodels"].ok
+    assert f"set KICAD{major}_3DMODEL_DIR" in checks["3dmodels"].detail
 
 
 # --- files kforge.toml names that are not there yet

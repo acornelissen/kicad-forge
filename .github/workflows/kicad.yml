@@ -151,11 +151,12 @@ jobs:
             -k rebuilds_from_its_circuit | tee rebuild.txt
           grep -q "1 passed" rebuild.txt
 
-  # A compatibility report until kforge supports KiCad 11, so a failure here
-  # does not fail the workflow. KiCad 11 removed the SWIG pcbnew module, so
-  # the tests marked `pcbnew` (everything that runs a board step) cannot run;
-  # the rest drive kicad-cli, and their failures are what KiCad 11 changed
-  # for kforge's gates, readers and fab output.
+  # KiCad 11 removed the SWIG pcbnew module, so the tests marked `pcbnew`
+  # (everything that runs a board step) cannot run; the rest drive
+  # kicad-cli. Still a report, not a gate: on KiCad 11 the worked example's
+  # 0.12 mm silk (KiCad's own footprints) fails the new line_width check
+  # against the 0.15 mm floor its rules hold, and what the example should
+  # do about that is not decided yet. Every other test here passes on 11.
   kicad11:
     runs-on: ubuntu-latest
     continue-on-error: true
@@ -228,7 +229,7 @@ jobs:
 
       - name: kicad-marked tests that need no pcbnew
         env:
-          KICAD10_FOOTPRINT_DIR: /usr/share/kicad/footprints
-          KICAD10_SYMBOL_DIR: /usr/share/kicad/symbols
-          KICAD10_3DMODEL_DIR: /usr/share/kicad/3dmodels
+          KICAD11_FOOTPRINT_DIR: /usr/share/kicad/footprints
+          KICAD11_SYMBOL_DIR: /usr/share/kicad/symbols
+          KICAD11_3DMODEL_DIR: /usr/share/kicad/3dmodels
         run: uv run pytest -m "kicad and not pcbnew" -q -rs

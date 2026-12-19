@@ -183,3 +183,61 @@ def test_the_board_rebuilds_from_its_circuit_with_its_own_tasks(board, capsys):
     results = _stage(board, "fab")
     assert _failures(results) == {}
     assert gates.shippable(results)
+
+
+def _resaved(repo: Path) -> None:
+    """The board and schematic as this KiCad saves them: KiCad 11 writes
+    its own format (board 20261031, schematic 20261130), KiCad 10 its own."""
+    from kforge.kicad import _run
+
+    _run(["pcb", "upgrade", "--force", str(repo / PCB)])
+    _run(["sch", "upgrade", "--force", str(repo / SCH)])
+
+
+def _unordered(design) -> dict:
+    """A Design as a dict, its lists as sets: KiCad 11 saves a board's
+    tracks and a footprint's drawings in another order than KiCad 10, and
+    no reader or gate depends on the order."""
+    import dataclasses
+
+    d = dataclasses.asdict(design)
+    d.pop("source")
+    for part in d["parts"].values():
+        part["courtyard"] = sorted(part["courtyard"])
+    for key, value in d.items():
+        if isinstance(value, (list, tuple)):
+            d[key] = sorted(value, key=repr)
+    return d
+
+
+@pytest.mark.kicad
+def test_the_board_saved_by_this_kicad_reads_as_the_board_committed(board):
+    """kforge reads a board in the format of the KiCad it runs with. On
+    KiCad 11 every part of the resaved board read at (0, 0) until the reader
+    learned (transform ...)."""
+    from kforge.model.from_pcb import load_pcb
+
+    committed = _unordered(load_pcb(board / PCB))
+    _resaved(board)
+    assert _unordered(load_pcb(board / PCB)) == committed
+
+
+@pytest.mark.kicad
+@pytest.mark.parametrize("stage", ["sch", "layout", "fab"])
+def test_the_board_saved_by_this_kicad_gets_the_same_verdict(board, stage):
+    """Every gate says the same of the board in this KiCad's own format as
+    of the board committed: the same status and the same finding keys, so
+    an accept recorded on one still matches on the other. FAB-PACKAGE is
+    left out: the package records the board file's bytes, and a board saved
+    again is a new file whose package is stale until it is exported again."""
+
+    def verdict():
+        return {
+            r.gate_id: (r.status, sorted(f.key for f in r.findings))
+            for r in _stage(board, stage)
+            if r.gate_id != "FAB-PACKAGE"
+        }
+
+    before = verdict()
+    _resaved(board)
+    assert verdict() == before

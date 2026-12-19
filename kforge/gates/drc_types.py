@@ -11,7 +11,7 @@ Sweeping every board on hand for what the two gates
 then discarded turned up 257 lib_footprint_mismatch, 25 silk_edge_clearance,
 2 starved_thermal on a board whose thermal-relief RULE kforge already checks,
 2 text_thickness and 1 invalid_outline. KiCad 10 names 63 categories. kforge
-looked at eight.
+looked at eight. KiCad 11 names 78 (pcbnew/drc/drc_item.cpp, 11.0.0-rc1).
 
 So the routing lives here, in one reviewable table, and it is fail-closed at
 both ends:
@@ -37,13 +37,17 @@ import hashlib
 # Copper and physical defects: the board does not work as drawn.
 _PCB_DRC = (
     "annular_width",
+    "assertion_failure",  # a custom rule's (assertion ...) does not hold
     "clearance",
     "connection_width",
     "copper_edge_clearance",
+    "copper_outside_board",  # KiCad 11
     "copper_sliver",
     "courtyards_overlap",
     "creepage",
     "drill_out_of_range",
+    "footprint_scaled_with_pads",  # KiCad 11: pads drawn at another size
+    "hole_aspect_ratio",  # KiCad 11
     "hole_clearance",
     "hole_near_hole",
     "hole_to_hole",
@@ -52,11 +56,17 @@ _PCB_DRC = (
     "item_on_disabled_layer",
     "items_not_allowed",
     "malformed_courtyard",
+    "malformed_microvia_stack_span",  # KiCad 11, with the four below
+    "microvia_crosses_core",
     "microvia_drill_out_of_range",
+    "microvia_spans_dielectrics",
+    "microvia_stack_depth",
+    "microvia_stack_not_filled",
     "missing_courtyard",
     "net_conflict",
     "npth_inside_courtyard",
     "padstack",
+    "padstack_invalid",
     "pth_inside_courtyard",
     "shorting_items",
     "solder_mask_bridge",
@@ -70,11 +80,17 @@ _PCB_DRC = (
     "tracks_crossing",
     "unconnected_items",  # KiCad's own array, not a violation entry
     "via_dangling",
-    "zones_intersect",
+    "via_diameter",
+    "via_stitch_overlap",  # KiCad 11
+    "zones_intersect",  # KiCad 10; gone from 11
 )
 
 # Anything that puts ink where it does not belong, or unreadably.
 _PCB_SILK = (
+    # KiCad 11's name for text_thickness, which it also holds silk lines to:
+    # a stroke under the board's minimum (min_silk_line_width, seeded from
+    # min_text_thickness when a KiCad 10 project is opened) may not print.
+    "line_width",
     "mirrored_text_on_front_layer",
     "nonmirrored_text_on_back_layer",
     "silk_edge_clearance",
@@ -82,7 +98,7 @@ _PCB_SILK = (
     "silk_overlap",
     "text_height",
     "text_on_edge_cuts",
-    "text_thickness",
+    "text_thickness",  # KiCad 10; line_width in 11
 )
 
 # The board's footprints against the libraries they came from.
@@ -114,6 +130,13 @@ DEFERRED: dict[str, str] = {
         "an unexpanded ${...} in any field, not specific to one gate's layer"
     ),
     "footprint": "KiCad's generic footprint-error bucket; needs a real case to triage",
+    **{
+        t: (
+            "KiCad's catch-all for a check with no category of its own; its "
+            "text says what it is, and PCB-DRC-OTHER shows that text"
+        )
+        for t in ("generic_error", "generic_warning")
+    },
     # Schematic/board parity. KiCad reports these through its own
     # schematic_parity array, which PCB-PARITY already reads; should any also
     # arrive as violations, PCB-DRC-OTHER says so rather than dropping them.
@@ -144,6 +167,9 @@ DEFERRED: dict[str, str] = {
             "diff_pair_uncoupled_length_too_long",
             "length_out_of_range",
             "missing_tuning_profile",
+            "net_chain_return_path",  # KiCad 11's net chains, with the two below
+            "net_chain_stub_length",
+            "net_chain_tuning_profiles",
             "skew_out_of_range",
             "track_segment_length",
             "tuning_profile_track_geometries",

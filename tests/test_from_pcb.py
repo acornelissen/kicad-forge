@@ -1,4 +1,6 @@
+import dataclasses
 import json
+from pathlib import Path
 
 import pytest
 
@@ -557,7 +559,7 @@ def test_a_board_older_than_kicad_9_is_refused_by_name(tmp_path, version, kicad)
     p.write_text(f'(kicad_pcb (version {version}) (layers (0 "F.Cu" signal)))')
     with pytest.raises(ForgeError, match=rf"file version {version}") as e:
         load_pcb(p)
-    assert "KiCad 9 or 10" in str(e.value)
+    assert "KiCad 9, 10 or 11" in str(e.value)
 
 
 # --- arc tracks
@@ -653,3 +655,62 @@ def test_edge_cuts_drawn_in_a_footprint_are_board_edges(tmp_path):
     assert (slot.x1_mm, slot.y1_mm, slot.x2_mm, slot.y2_mm) == pytest.approx(
         (48, 40, 48, 34)
     )
+
+
+# --- KiCad 11 files
+
+KICAD11 = Path(__file__).parent / "fixtures" / "kicad11"
+
+
+def _same_design(a, b):
+    """Two Designs, field for field, except where each was read from. A
+    courtyard is a set of lines: KiCad 11 saves a footprint's drawings in
+    another order."""
+    da, db = dataclasses.asdict(a), dataclasses.asdict(b)
+    for d in (da, db):
+        d.pop("source")
+        for part in d["parts"].values():
+            part["courtyard"] = sorted(part["courtyard"])
+    return da, db
+
+
+def test_a_kicad_11_board_reads_as_the_kicad_10_board_it_was_saved_from():
+    """KiCad 11 writes a footprint's place as (transform (translate X Y)
+    (rotate R) (scale 1 1)), not (at X Y R). Read as before, every part of
+    an 11 board sat at (0, 0), unturned: PCB-OUTLINE, PCB-BODY, FAB-PANEL and
+    PCB-ESCAPE all failed the worked example on it. placed-10 is a board
+    pcbnew 10 saved (mkfix.py); placed-11 is the same board after
+    `kicad-cli pcb upgrade` of 11.0.0-rc1. One part is on the back and
+    turned 30 degrees, and draws on Edge.Cuts."""
+    old = load_pcb(KICAD11 / "placed-10.kicad_pcb")
+    new = load_pcb(KICAD11 / "placed-11.kicad_pcb")
+    assert (new.parts["J1"].x_mm, new.parts["J1"].y_mm) == (30.5, 12.25)
+    assert new.parts["J1"].rotation_deg == 30.0 and new.parts["J1"].side == "B"
+    assert new.parts["R1"].rotation_deg == 90.0
+    da, db = _same_design(old, new)
+    assert da == db
+
+
+def _scaled(tmp_path, scale: str):
+    p = tmp_path / "b.kicad_pcb"
+    p.write_text(
+        '(kicad_pcb (version 20261031) (layers (0 "F.Cu" signal))\n'
+        '  (footprint "X" (layer "F.Cu")\n'
+        f"    (transform (translate 5 6) (rotate 45) (scale {scale}))\n"
+        '    (property "Reference" "R1")\n'
+        '    (pad "1" smd rect (at 0 0) (size 1 1) (net "GND"))))\n'
+    )
+    return p
+
+
+def test_a_kicad_11_transform_places_the_part(tmp_path):
+    part = load_pcb(_scaled(tmp_path, "1 1")).parts["R1"]
+    assert (part.x_mm, part.y_mm, part.rotation_deg) == (5.0, 6.0, 45.0)
+
+
+def test_a_footprint_scaled_by_kicad_11_is_refused(tmp_path):
+    """Every footprint KiCad 11 saved for these boards carries (scale 1 1).
+    One scaled any other way is drawn at a size kforge does not compute,
+    so the board is refused rather than measured wrong."""
+    with pytest.raises(ForgeError, match=r"R1.*scale"):
+        load_pcb(_scaled(tmp_path, "1 -1"))

@@ -11,7 +11,8 @@ NAME=PATH] [--build build/]` runs a SKiDL circuit and draws what it
 describes. The script runs with kforge's own Python (install
 `kicad-forge[skidl]`) in a new empty folder, so SKiDL's log files never
 land in the repo, and `KICAD10_SYMBOL_DIR` is set for it when nothing
-else has. End the script with a plain `generate_netlist()`: it leaves
+else has (SKiDL's KiCad 10 tool reads it, on KiCad 11 too, where kforge
+fills it from `KICAD11_SYMBOL_DIR`). End the script with a plain `generate_netlist()`: it leaves
 `<script>.net` in that folder, and the one netlist there is what gets
 drawn. A file name of your own puts the netlist where kforge cannot see
 it, and the render refuses. A script that exits non-zero (an open-pin
@@ -35,5 +36,6 @@ out of the round trip; any other power symbol is refused.
 Allowed, and validated by SCH-SUBUNIT. The one rule: parent is
 `(symbol "Lib:Name")`, sub-units are `(symbol "Name_0_1")` with no
 library prefix. Prefixed sub-units fail to load with no diagnostic; a
-bare parent loads with silent pin loss - and ERC still passes. ERC
+bare parent loads with silent pin loss (on KiCad 11 the whole part leaves
+the netlist) - and ERC still passes. ERC
 passing does not prove connectivity: SCH-NETCHECK asserts the netlist.

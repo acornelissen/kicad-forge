@@ -193,10 +193,11 @@ def courtyard_text(text: str, margin: float = COURTYARD_MARGIN_MM) -> str | None
         _courtyard_box,
         _courtyard_outlines,
         _pad_boxes,
+        footprint_node,
         pad_covered,
     )
 
-    root = parse(text)
+    root = footprint_node(parse(text))
     box = _courtyard_box(root)
     pads = [b for _, b in _pad_boxes(root)]
     if box is None or not pads:

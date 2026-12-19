@@ -1,10 +1,13 @@
 """Standalone .kicad_mod footprint LIBRARY files (a .pretty/ directory's
 contents) - distinct from a placed footprint instance on a board
-(kforge.model.from_pcb). Modern files root on (footprint ...); anything
-pre-KiCad-6 roots on (module ...) instead, with the same child node
-shapes underneath (fp_line, pad, model, ...) - so a single tree walk
+(kforge.model.from_pcb). KiCad 6 to 10 files root on (footprint ...);
+anything pre-KiCad-6 roots on (module ...) instead, with the same child
+node shapes underneath (fp_line, pad, model, ...) - so a single tree walk
 handles both, and legacy_format is a separate flag rather than a reason
-to skip the rest of the checks.
+to skip the rest of the checks. KiCad 11 saves the (footprint ...) inside
+a (kicad_footprint_lib (version ...) (generator ...) ...) that carries the
+file's version; it still reads the bare form, which its own stock library
+ships in, and KiCad 10 reads only the bare form.
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ from kforge.model.from_pcb import _arc_extremes
 from kforge.sexpr import Node, parse_file
 
 _ROOTS = ("footprint", "module")
+_CONTAINER = "kicad_footprint_lib"  # KiCad 11's wrapper round the footprint
 _COURTYARD_LAYERS = {"F.CrtYd", "B.CrtYd"}
 
 # .history/: editor/backup snapshots. -bak, .autosave: manual/editor
@@ -274,10 +278,24 @@ def _pad_boxes(root: Node):
     return tuple(out)
 
 
-def load_footprint(path: Path) -> LibraryFootprint:
-    root = parse_file(path)
+def footprint_node(root: Node, where: object = "footprint file") -> Node:
+    """The (footprint ...) or (module ...) node of a parsed .kicad_mod,
+    bare or inside KiCad 11's (kicad_footprint_lib ...)."""
+    if root.head == _CONTAINER:
+        inner = [n for n in root.items if isinstance(n, Node) and n.head in _ROOTS]
+        if len(inner) != 1:
+            raise ForgeError(
+                f"{where}: a {_CONTAINER} holding {len(inner)} footprints; "
+                "kforge reads one footprint to a file"
+            )
+        return inner[0]
     if root.head not in _ROOTS:
-        raise ForgeError(f"{path}: not a footprint file (root is {root.head!r})")
+        raise ForgeError(f"{where}: not a footprint file (root is {root.head!r})")
+    return root
+
+
+def load_footprint(path: Path) -> LibraryFootprint:
+    root = footprint_node(parse_file(path), path)
 
     model_paths = tuple(m.atom() for m in root.all("model"))
     has_courtyard = bool(_layers(root) & _COURTYARD_LAYERS)

@@ -11,7 +11,8 @@ class SchSubunit:
     stages = frozenset({"sch", "layout", "fab"})
     origin = (
         "2026-08-14: prefixed sub-units hard-fail; a bare parent "
-        "loads with silent pin loss that no KiCad tool reports"
+        "loads with silent pin loss that no KiCad tool reports "
+        "(KiCad 11 drops the whole part from the netlist, still silently)"
     )
 
     def run(self, ctx: Context):

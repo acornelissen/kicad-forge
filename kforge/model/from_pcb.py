@@ -36,6 +36,30 @@ _COPPER_TYPES = ("signal", "power", "mixed")
 _EDGE_CUTS_GRAPHICS = ("gr_line", "gr_rect", "gr_arc", "gr_poly", "gr_circle")
 
 
+# Design rules KiCad 11 renamed, by their KiCad 10 name. KiCad 11 moves the
+# value across when it first opens an older project (design settings schema
+# 3 to 4) and then holds every silk line to it, not only text strokes.
+# kforge names the rule as KiCad 10 did, so a finding keyed on it keeps
+# its key when a board moves to 11.
+RENAMED_IN_KICAD_11 = {"min_text_thickness": "min_silk_line_width"}
+
+
+def project_rule_name(design_settings: dict, rule: str) -> str:
+    """The name `rule` (kforge's, KiCad 10's) has in this project's design
+    settings: KiCad 11's when the project is saved by it (schema 4 and up)
+    or already uses that name."""
+    new = RENAMED_IN_KICAD_11.get(rule)
+    if new is None:
+        return rule
+    meta = design_settings.get("meta")
+    version = meta.get("version") if isinstance(meta, dict) else None
+    rules = design_settings.get("rules")
+    uses_new = isinstance(rules, dict) and new in rules
+    if uses_new or (isinstance(version, int) and version >= 4):
+        return new
+    return rule
+
+
 def load_project_rules(pro: Path) -> tuple[dict[str, float], dict[str, str]]:
     ds = json.loads(pro.read_text()).get("board", {}).get("design_settings", {})
     rules = {
@@ -43,6 +67,9 @@ def load_project_rules(pro: Path) -> tuple[dict[str, float], dict[str, str]]:
         for k, v in ds.get("rules", {}).items()
         if isinstance(v, (int, float)) and not isinstance(v, bool)
     }
+    for old, new in RENAMED_IN_KICAD_11.items():
+        if new in rules and old not in rules:
+            rules[old] = rules[new]
     sev = {k: str(v) for k, v in ds.get("rule_severities", {}).items()}
     return rules, sev
 
@@ -74,8 +101,8 @@ def _check_version(root: Node, path: Path) -> None:
     if int(node.atom()) < _OLDEST_VERSION:
         raise ForgeError(
             f"{path} was saved by a KiCad older than 9 (file version "
-            f"{node.atom()}). kforge reads KiCad 9 or 10 boards: open it in "
-            "one of those and save it"
+            f"{node.atom()}). kforge reads KiCad 9, 10 or 11 boards: open it "
+            "in one of those and save it"
         )
 
 
@@ -252,12 +279,47 @@ def _marks(fp: Node) -> tuple[tuple[float, float], ...]:
     return tuple(out)
 
 
+def placement(fp: Node) -> tuple[float, float, float] | None:
+    """Where a board's footprint sits: (x, y, rotation in degrees), or None
+    when the file does not say.
+
+    KiCad 9 and 10 write (at X Y R), R left out when it is 0. KiCad 11
+    writes (transform (translate X Y) (rotate R) (scale SX SY)), and the
+    side stays in (layer ...): a part flipped to the back still has
+    (scale 1 1). A footprint scaled any other way is drawn at a size no
+    reader here computes, so it is refused, not measured wrong."""
+    at = fp.first("at")
+    if at is not None:
+        atoms = at.atoms()
+        if len(atoms) < 2:
+            return None
+        rot = float(atoms[2]) if len(atoms) > 2 else 0.0
+        return float(atoms[0]), float(atoms[1]), rot
+    transform = fp.first("transform")
+    if transform is None:
+        return None
+    scale = transform.first("scale")
+    if scale is not None and any(float(a) != 1.0 for a in scale.atoms()):
+        ref = fp.properties().get("Reference") or (fp.atom() if fp.atoms() else "?")
+        raise ForgeError(
+            f"footprint {ref} is scaled ({' '.join(scale.atoms())}); kforge reads "
+            "only footprints at their own size (scale 1 1)"
+        )
+    translate = transform.first("translate")
+    rotate = transform.first("rotate")
+    xy = translate.atoms() if translate is not None else []
+    if len(xy) < 2:
+        return None
+    turn = rotate.atoms() if rotate is not None else []
+    return float(xy[0]), float(xy[1]), float(turn[0]) if turn else 0.0
+
+
 def _part(fp: Node, names: dict[str, str]) -> Part | None:
     props = fp.properties()
     ref = props.get("Reference")
     if not ref:
         return None
-    at = fp.first("at")
+    at = placement(fp)
     layer = fp.first("layer")
     attr = fp.first("attr")
     attrs = attr.atoms() if attr else []
@@ -268,9 +330,9 @@ def _part(fp: Node, names: dict[str, str]) -> Part | None:
         lcsc=lcsc_number(pick(props, LCSC_KEYS), ref),
         manufacturer=pick(props, MANUFACTURER_KEYS),
         footprint=fp.atom() if fp.atoms() else None,
-        x_mm=float(at.atom(0)) if at else 0.0,
-        y_mm=float(at.atom(1)) if at else 0.0,
-        rotation_deg=float(at.atom(2)) if at and len(at.atoms()) > 2 else 0.0,
+        x_mm=at[0] if at else 0.0,
+        y_mm=at[1] if at else 0.0,
+        rotation_deg=at[2] if at else 0.0,
         side={"F.Cu": "F", "B.Cu": "B"}.get(layer.atom() if layer else ""),
         in_bom="exclude_from_bom" not in attrs and "board_only" not in attrs,
         exclude_from_pos="exclude_from_pos_files" in attrs,
@@ -309,8 +371,8 @@ def _parts(root: Node, path: Path) -> dict[str, Part]:
         if part is None:
             if fp.first("pad") is None:
                 continue  # a drawing: nothing to buy, place or measure
-            at = fp.first("at")
-            where = f"({at.atom(0)}, {at.atom(1)})" if at else "an unknown place"
+            at = placement(fp)
+            where = f"({at[0]:g}, {at[1]:g})" if at else "an unknown place"
             raise ForgeError(
                 f"{path}: footprint {fp.atom() if fp.atoms() else '?'} at {where} "
                 "has pads and no reference; give it one in KiCad"
@@ -441,11 +503,8 @@ def _is_edge_cuts(node: Node) -> bool:
 def _to_board(fp: Node, x: float, y: float) -> Node:
     """A point of a footprint's own frame as a board-frame (xy X Y) node,
     moved the way kforge.model.vias.absolute_point moves a pad."""
-    at = fp.first("at")
-    atoms = at.atoms() if at else []
-    x0 = float(atoms[0]) if len(atoms) > 1 else 0.0
-    y0 = float(atoms[1]) if len(atoms) > 1 else 0.0
-    rad = math.radians(-(float(atoms[2]) if len(atoms) > 2 else 0.0))
+    x0, y0, rot = placement(fp) or (0.0, 0.0, 0.0)
+    rad = math.radians(-rot)
     cos_r, sin_r = math.cos(rad), math.sin(rad)
     return Node(
         "xy",
