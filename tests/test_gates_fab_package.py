@@ -145,8 +145,11 @@ def test_a_package_from_another_kforge_is_noted_not_refused(tmp_path):
     (folder / MANIFEST).write_text(json.dumps(manifest))
     result = _run(tmp_path, pcb)
     assert result.status == "pass"
-    (note,) = result.notes
-    assert "written by kforge 0.1.0" in note and __version__ in note
+    # A warning about the run, kept apart from the notes that explain
+    # findings (changed from notes when warnings got a field of their own).
+    assert result.notes == []
+    (warning,) = result.warnings
+    assert "written by kforge 0.1.0" in warning and __version__ in warning
 
 
 def test_the_record_of_an_order_already_placed_can_be_accepted(tmp_path):
@@ -449,3 +452,28 @@ def test_a_record_naming_a_path_for_its_house_is_not_trusted(tmp_path):
     (folder / MANIFEST).write_text(json.dumps(manifest))
     (f,) = _run(tmp_path, pcb).findings
     assert f.key == "legacy:fab"
+
+
+def test_the_version_warning_has_its_own_json_key(tmp_path, capsys):
+    """An agent reading --json finds the warning under "warnings", not mixed
+    into the notes that explain findings."""
+    from kforge.cli import main
+
+    pcb = _other_kforge(tmp_path)
+    main(
+        ["gate", "--stage", "fab", "--repo", str(tmp_path), "--pcb", str(pcb), "--json"]
+    )
+    report = json.loads(capsys.readouterr().out)
+    (gate,) = [g for g in report["gates"] if g["gate"] == "FAB-PACKAGE"]
+    assert "notes" not in gate
+    assert any("written by kforge 0.1.0" in w for w in gate["warnings"])
+
+
+def test_the_version_warning_is_printed_as_a_warning(tmp_path, capsys):
+    from kforge.cli import main
+
+    pcb = _other_kforge(tmp_path)
+    main(["gate", "--stage", "fab", "--repo", str(tmp_path), "--pcb", str(pcb)])
+    assert "warning: the package in fab was written by kforge 0.1.0" in (
+        capsys.readouterr().out
+    )

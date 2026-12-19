@@ -37,11 +37,6 @@ class Finding:
     at: tuple[tuple[float, float], ...] = ()
 
 
-class Warning_(str):
-    """A note that stands on its own: it says something about the run, not
-    about a finding, so it is printed whether the gate passes or fails."""
-
-
 @dataclass
 class CheckResult:
     gate_id: str
@@ -53,6 +48,9 @@ class CheckResult:
     # What a reader needs once to make sense of several findings. Said on
     # every finding it buried them; said here it is one line.
     notes: list[str] = field(default_factory=list)
+    # What a reader must hear whether the gate passes or fails: something
+    # about the run itself, such as a package from another kforge version.
+    warnings: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -199,6 +197,7 @@ def finish(
     findings: list[Finding],
     evidence: str,
     notes: Sequence[str] = (),
+    warnings: Sequence[str] = (),
 ) -> CheckResult:
     """Split findings into accepted/unaccepted against ctx.overrides.
 
@@ -218,6 +217,7 @@ def finish(
         findings=open_,
         accepted=accepted,
         notes=list(notes),
+        warnings=list(warnings),
     )
 
 

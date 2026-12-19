@@ -39,7 +39,7 @@ import shlex
 
 from kforge import ForgeError, __version__
 from kforge.board.package import packages
-from kforge.gates.base import Context, Finding, Warning_, finish, na, unchecked
+from kforge.gates.base import Context, Finding, finish, na, unchecked
 
 
 class FabPackage:
@@ -68,7 +68,7 @@ class FabPackage:
                 return str(folder)
 
         again = "Write it again: kforge board fab --pcb {pcb} --out {out}"
-        findings, notes = [], []
+        findings, notes, warnings = [], [], []
         # Several boards in one folder share whatever unrecorded packages
         # lie under it: none can be told to be this board's, and saying so
         # once is enough.
@@ -94,13 +94,11 @@ class FabPackage:
             folder = where(p.folder)
             if p.state == "current":
                 if p.kforge and p.kforge != __version__:
-                    notes.append(
-                        Warning_(
-                            f"the package in {folder} was written by kforge "
-                            f"{p.kforge}; this is {__version__}. Write it again "
-                            "before ordering if the release notes between them "
-                            "touch the fab output"
-                        )
+                    warnings.append(
+                        f"the package in {folder} was written by kforge "
+                        f"{p.kforge}; this is {__version__}. Write it again "
+                        "before ordering if the release notes between them "
+                        "touch the fab output"
                     )
                 continue
             pcb = shlex.quote(where(ctx.pcb.resolve()))
@@ -150,4 +148,5 @@ class FabPackage:
             f"{len(found)} package(s) for this board, {current} written from it "
             "as it is now",
             notes=notes,
+            warnings=warnings,
         )

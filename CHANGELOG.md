@@ -26,8 +26,9 @@ sync` and then the gates.
   `kforge gate` printed a note only beside findings it explained, so the
   FAB-PACKAGE note that a package was written by another kforge version
   showed in `--json` and vanished from the text when the gate passed. It is
-  printed whether the gate passes or fails. Notes on accepted findings
-  stay hidden.
+  now a warning, printed as `warning:` whether the gate passes or fails,
+  and under its gate's own `"warnings"` key in `--json` (it was in
+  `"notes"`). Notes on accepted findings stay hidden.
 - **Two boards in one folder no longer share a fab package.** `kforge
   next` told both `--out fab`, so the second package written replaced
   the first. A board alone in its folder still gets `fab/`; each of

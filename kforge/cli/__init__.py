@@ -12,7 +12,7 @@ from kforge.gates import STAGES
 def _cmd_gate(args: argparse.Namespace) -> int:
     from kforge import gates
     from kforge.config import board_names, shared_board_names
-    from kforge.gates.base import Context, Warning_
+    from kforge.gates.base import Context
     from kforge.gates.fab_layers import EXPORT_CMD_KEY
     from kforge.gates.overrides import for_board, load_overrides, record_override
 
@@ -134,10 +134,10 @@ def _cmd_gate(args: argparse.Namespace) -> int:
         # A note explains findings, so one with nothing left to explain
         # (every finding accepted, or none) is not printed. A warning about
         # the run itself, such as a package from another kforge, always is.
-        for note in r.notes:
-            if not r.findings and not isinstance(note, Warning_):
-                continue
+        for note in r.notes if r.findings else ():
             print(f"        note: {note}")
+        for warning in r.warnings:
+            print(f"        warning: {warning}")
         if r.accepted:
             print(f"        {_accepted_line(r.accepted)}")
         if r.status == "fail":
@@ -274,6 +274,7 @@ def _gate_json(stage, repo, board, sch, pcb, results, skipped, notes, warnings, 
                     "accepted": listed(r.accepted),
                 }
                 | ({"notes": r.notes} if r.notes else {})
+                | ({"warnings": r.warnings} if r.warnings else {})
                 for r in results
             ],
             "not_applied": skipped,
