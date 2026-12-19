@@ -42,7 +42,9 @@ sub-table such as `stackup` is replaced whole, not merged.
 
 Name the fab house. Without `fab`, `kforge board fab` writes a JLCPCB
 package and SRC-LIVE checks stock at JLCPCB, but FAB-DFM does not apply
-and `kforge board rules` asks for one (or its `--fab` flag).
+and `kforge board rules` asks for one (or its `--fab` flag). A package
+`board fab` wrote records the house and the settings below it was written
+for, and FAB-PACKAGE fails it once either changes: write it again.
 
 A repo with one KiCad project per folder needs no paths: kforge finds
 each board by its project. Set `sch` and `pcb` under `[board]` when the

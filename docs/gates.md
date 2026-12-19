@@ -115,7 +115,7 @@ FAB-DFM, FAB-FLEX and FAB-PANEL already run at layout.
 | FAB-STACKUP | | | yes | the board declares its copper finish, and has the layers and thickness the repo says |
 | FAB-LAND | | | yes | each part's pads match its measured land pattern, where one is on record |
 | FAB-GOLDEN | | | yes | every net in the golden netlist is complete |
-| FAB-PACKAGE | | | yes | the fab package on disk was written from the board as it is now |
+| FAB-PACKAGE | | | yes | the fab package on disk is whole, and was written from the board and its fab settings as they are now |
 | FAB-ERC | | | yes | KiCad's electrical rules check passes, with every net's other end drawn |
 | SRC-LIVE | | | yes | every part to be bought is in stock at JLCPCB right now; for a NextPCB or PCBWay board, only that each part has an MPN |
 | HARNESS-SYNC | | | yes | the rules kforge generated into CLAUDE.md and mise.toml are this version's |

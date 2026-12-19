@@ -139,7 +139,9 @@ def test_export_fab_plots_every_layer_and_writes_bom_and_cpl(tmp_path):
         "os._exit(0)\n"
     )
     subprocess.run([kicad_python(), str(script)], check=True, capture_output=True)
-    repo = tmp_path / "repo"
+    # The facts are the repo's own, in the repo the gate reads: the package
+    # records them, as its CPL is made from them.
+    repo = tmp_path
     from kforge.model.from_pcb import load_pcb
 
     for part in load_pcb(pcb).parts.values():
@@ -883,3 +885,121 @@ def test_a_stiffener_layer_that_did_not_plot_is_named(tmp_path):
         stiffener_plot(tmp_path, "User.3")
     (tmp_path / "b-User_3.gbr").write_text("")
     assert stiffener_plot(tmp_path, "User.3") == tmp_path / "b-User_3.gbr"
+
+
+# Every file of a package comes from one state of the board, and a run that
+# does not finish leaves the last package as it was.
+
+_BARE = '(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (2 "B.Cu" signal)))'
+
+
+def _fake_kicad_cli(monkeypatch, during=None):
+    """kicad-cli as board fab calls it, plotting one file per call; `during`
+    runs in the middle, as an editor saving the board would."""
+    from kforge.board import fab
+
+    def run(args):
+        out = Path(args[args.index("-o") + 1])
+        kind = args[2]
+        (out / f"b-{kind}.{'drl' if kind == 'drill' else 'gbr'}").write_text(kind)
+        if during is not None and kind == "drill":
+            during()
+
+    monkeypatch.setattr(fab, "_run", run)
+
+
+def _snapshot(folder: Path) -> dict[str, bytes]:
+    return {p.name: p.read_bytes() for p in sorted(folder.iterdir())}
+
+
+def test_a_board_saved_while_its_package_is_written_is_refused(tmp_path, monkeypatch):
+    """The BOM and CPL were read from the board before kicad-cli plotted
+    it, and the record digested it after: a save in between gave a BOM of
+    one state beside gerbers and a record of another, and FAB-PACKAGE
+    passed it. The run is refused and the last package is kept."""
+    from kforge.board.fab import export_fab
+    from kforge.board.package import packages
+
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(_BARE)
+    out = tmp_path / "fab"
+    _fake_kicad_cli(monkeypatch)
+    export_fab(pcb, out, tmp_path)
+    before = _snapshot(out)
+
+    _fake_kicad_cli(monkeypatch, during=lambda: pcb.write_text(_BARE + " "))
+    with pytest.raises(ForgeError, match="changed while"):
+        export_fab(pcb, out, tmp_path)
+    assert _snapshot(out) == before
+    # The board did change, so the kept package is now stale, and says so.
+    assert [p.state for p in packages(tmp_path, pcb)] == ["stale"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["b.kicad_pcb", "fab"]
+
+
+def test_a_project_saved_while_its_package_is_written_is_refused(tmp_path, monkeypatch):
+    from kforge.board.fab import export_fab
+
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(_BARE)
+    pro = tmp_path / "b.kicad_pro"
+    pro.write_text("{}")
+    _fake_kicad_cli(monkeypatch, during=lambda: pro.write_text('{"x": 1}'))
+    with pytest.raises(ForgeError, match="b.kicad_pro changed while"):
+        export_fab(pcb, tmp_path / "fab", tmp_path)
+    assert not (tmp_path / "fab").exists()
+
+
+def test_a_run_that_fails_part_way_leaves_the_last_package_whole(tmp_path, monkeypatch):
+    """gerbers.zip was written into the package before the BOM: a failure
+    in between left new gerbers beside the old BOM and the old record."""
+    from kforge.board import fab
+
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(
+        _BARE[:-1] + ' (footprint "R_0603" (layer "F.Cu") (at 1 1)'
+        ' (property "Reference" "R1") (property "MPN" "RC0603")'
+        ' (pad "1" smd rect (at 0 0) (size 1 1))))'
+    )
+    out = tmp_path / "fab"
+    _fake_kicad_cli(monkeypatch)
+    fab.export_fab(pcb, out, tmp_path, house="pcbway")
+    before = _snapshot(out)
+    assert {"gerbers.zip", "bom.csv", "cpl.csv"} <= set(before)
+
+    # The same board, plotted differently this time, then the disk fills.
+    def run(args):
+        o = Path(args[args.index("-o") + 1])
+        (o / f"b-{args[2]}.gbr").write_text("a different plot")
+
+    def full(path, rows):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(fab, "_run", run)
+    monkeypatch.setattr(fab, "_write_csv", full)
+    with pytest.raises(OSError):
+        fab.export_fab(pcb, out, tmp_path, house="pcbway")
+    assert _snapshot(out) == before
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["b.kicad_pcb", "fab"]
+
+
+def test_a_package_written_again_keeps_files_that_are_not_its_own(
+    tmp_path, monkeypatch
+):
+    """The package folder is replaced file by file, never wholesale: a note
+    kept beside the package survives, and the record lists only what was
+    written."""
+    import json
+
+    from kforge.board.fab import export_fab
+
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(_BARE)
+    out = tmp_path / "fab"
+    out.mkdir()
+    (out / "order.txt").write_text("order 1234")
+    _fake_kicad_cli(monkeypatch)
+    export_fab(pcb, out, tmp_path)
+    assert (out / "order.txt").read_text() == "order 1234"
+    record = json.loads((out / "kforge.package.json").read_text())
+    assert set(record["files"]) == {"gerbers.zip"}
+    assert record["fab"]["vendor"] == "JLCPCB"

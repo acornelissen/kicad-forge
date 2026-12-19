@@ -201,12 +201,11 @@ def test_boards_sharing_a_folder_say_once_what_none_can_claim(tmp_path):
     assert "2 package(s)" in f.detail
     assert "production/a, production/b" in f.detail
     # Once this board's package is written again, it is known by its record,
-    # and what is left unrecorded is still said.
-    write_manifest(
-        tmp_path / "production" / "a",
-        pcb,
-        [tmp_path / "production" / "a" / "gerbers.zip"],
-    )
+    # and what is left unrecorded is still said. Its record lists every file
+    # in it, as `board fab` writes one: a file it left out would be a
+    # leftover of its own.
+    a = tmp_path / "production" / "a"
+    write_manifest(a, pcb, [a / n for n in ("gerbers.zip", "bom.csv", "cpl.csv")])
     (f,) = _run(tmp_path, pcb).findings
     assert "1 package(s)" in f.detail and "production/b" in f.detail
 
@@ -239,3 +238,214 @@ def test_a_note_that_explains_no_finding_is_still_not_printed(tmp_path, capsys):
     main(["gate", "--stage", "fab", "--repo", str(tmp_path), "--pcb", str(pcb)])
     out = capsys.readouterr().out
     assert "kforge board rules" not in out
+
+
+# A package is found by any of its files, and an incomplete one is never n/a.
+
+
+def test_a_package_whose_gerbers_are_gone_fails_not_na(tmp_path):
+    """Deleting gerbers.zip left the manifest, BOM and CPL behind, and the
+    gate said there was no package at all."""
+    pcb, folder = _repo(tmp_path)
+    (folder / "gerbers.zip").unlink()
+    result = _run(tmp_path, pcb)
+    assert result.status == "fail"
+    (f,) = result.findings
+    assert f.key == "changed:fab"
+    assert "gerbers.zip" in f.detail and "gone" in f.detail
+
+
+def test_assembly_files_with_no_gerbers_and_no_record_are_a_package(tmp_path):
+    pcb, folder = _repo(tmp_path, write=False)
+    (folder / "gerbers.zip").unlink()
+    result = _run(tmp_path, pcb)
+    assert result.status == "fail"
+    (f,) = result.findings
+    assert f.key == "no-record:fab"
+
+
+def test_a_record_with_nothing_beside_it_is_still_a_package(tmp_path):
+    pcb, folder = _repo(tmp_path)
+    for name in ("gerbers.zip", "bom.csv", "cpl.csv"):
+        (folder / name).unlink()
+    (f,) = _run(tmp_path, pcb).findings
+    assert f.key == "changed:fab"
+    assert all(n in f.detail for n in ("gerbers.zip", "bom.csv", "cpl.csv"))
+
+
+def test_an_assembly_file_the_record_does_not_list_is_a_leftover(tmp_path):
+    """A board with nothing to assemble gets no BOM or CPL; a CPL from
+    another house or an earlier run left beside it would be uploaded too."""
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(BOARD)
+    folder = tmp_path / "fab"
+    folder.mkdir()
+    (folder / "gerbers.zip").write_text("x")
+    write_manifest(folder, pcb, [folder / "gerbers.zip"])
+    assert _run(tmp_path, pcb).status == "pass"
+    (folder / "cpl.csv").write_text("from another run")
+    (folder / "CPL_PCBWay.xlsx").write_text("from another house")
+    (folder / "notes.txt").write_text("the order number")
+    result = _run(tmp_path, pcb)
+    assert result.status == "fail"
+    # One finding for each file, so an accepted one does not wave through
+    # the next file left there.
+    assert [f.key for f in result.findings] == [
+        "leftover:fab/CPL_PCBWay.xlsx",
+        "leftover:fab/cpl.csv",
+    ]
+    assert "not in its kforge.package.json" in result.findings[0].detail
+
+
+# The record says what the package was written for, not only from.
+
+
+def _toml(tmp_path, body):
+    (tmp_path / "kforge.toml").write_text(body)
+
+
+def test_a_package_for_another_house_than_kforge_toml_names_fails(tmp_path):
+    """Switching the board from JLCPCB to PCBWay left JLCPCB's package
+    passing: nothing in it said which house it was for."""
+    pcb, _ = _repo(tmp_path)
+    assert (
+        json.loads((tmp_path / "fab" / MANIFEST).read_text())["fab"]["vendor"]
+        == "JLCPCB"
+    )
+    _toml(tmp_path, '[board]\nfab = "pcbway"\n')
+    result = _run(tmp_path, pcb)
+    assert result.status == "fail"
+    (f,) = result.findings
+    assert f.key == "house:fab"
+    assert "JLCPCB" in f.detail and "PCBWay" in f.detail
+
+
+def test_a_package_for_the_flex_process_is_not_the_rigid_ones(tmp_path):
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(BOARD)
+    folder = tmp_path / "fab"
+    folder.mkdir()
+    (folder / "gerbers.zip").write_text("x")
+    _toml(tmp_path, '[board]\nfab = "jlcpcb-flex"\n')
+    write_manifest(folder, pcb, [folder / "gerbers.zip"], repo=tmp_path)
+    assert _run(tmp_path, pcb).status == "pass"
+    _toml(tmp_path, '[board]\nfab = "jlcpcb"\n')
+    (f,) = _run(tmp_path, pcb).findings
+    assert f.key == "house:fab"
+
+
+def test_naming_the_default_house_changes_nothing(tmp_path):
+    pcb, _ = _repo(tmp_path)
+    _toml(tmp_path, '[board]\nfab = "jlcpcb"\n')
+    assert _run(tmp_path, pcb).status == "pass"
+
+
+@pytest.mark.parametrize(
+    "setting",
+    ['silkscreen = ["B"]', "layers = 1", 'stiffener_layer = "User.3"'],
+)
+def test_a_changed_fab_setting_makes_the_package_stale(tmp_path, setting):
+    pcb, _ = _repo(tmp_path)
+    _toml(tmp_path, f"[board]\n{setting}\n")
+    (f,) = _run(tmp_path, pcb).findings
+    assert f.key == "stale:fab"
+    assert setting.split(" ")[0] in f.detail
+
+
+def test_a_setting_that_does_not_shape_the_package_changes_nothing(tmp_path):
+    pcb, _ = _repo(tmp_path)
+    _toml(tmp_path, '[nets."+3V3"]\nvolts = 3.3\n')
+    assert _run(tmp_path, pcb).status == "pass"
+
+
+def test_a_changed_project_file_makes_the_package_stale(tmp_path):
+    """The project holds the text variables the silkscreen is plotted with."""
+    pro = tmp_path / "b.kicad_pro"
+    pro.write_text('{"text_variables": {"REV": "A"}}')
+    pcb, _ = _repo(tmp_path)
+    assert _run(tmp_path, pcb).status == "pass"
+    pro.write_text('{"text_variables": {"REV": "B"}}')
+    (f,) = _run(tmp_path, pcb).findings
+    assert f.key == "stale:fab" and "b.kicad_pro" in f.detail
+
+
+def test_a_changed_rotation_fact_makes_a_jlcpcb_package_stale(tmp_path):
+    facts = tmp_path / "kforge.facts" / "rotations"
+    facts.mkdir(parents=True)
+    (facts / "C1.toml").write_text("rotation = 90\n")
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(BOARD)
+    folder = tmp_path / "fab"
+    folder.mkdir()
+    (folder / "gerbers.zip").write_text("x")
+    write_manifest(folder, pcb, [folder / "gerbers.zip"], repo=tmp_path)
+    assert _run(tmp_path, pcb).status == "pass"
+    (facts / "C1.toml").write_text("rotation = 180\n")
+    (f,) = _run(tmp_path, pcb).findings
+    assert f.key == "stale:fab" and "rotation facts" in f.detail
+
+
+def test_a_record_from_before_kforge_kept_the_settings_is_not_current(tmp_path):
+    """A 0.4.2 record names the board and its files, not the house or the
+    settings: it cannot say the package is the one kforge.toml asks for."""
+    pcb, folder = _repo(tmp_path)
+    manifest = json.loads((folder / MANIFEST).read_text())
+    for key in ("fab", "inputs"):
+        manifest.pop(key, None)
+    manifest["kforge"] = "0.4.2"
+    (folder / MANIFEST).write_text(json.dumps(manifest))
+    result = _run(tmp_path, pcb)
+    assert result.status == "fail"
+    (f,) = result.findings
+    assert f.key == "legacy:fab"
+    assert "kforge 0.4.2" in f.detail
+    assert f.detail.endswith("kforge board fab --pcb b.kicad_pcb --out fab")
+
+
+def test_a_package_written_for_another_house_on_purpose_is_rewritten_for_it(
+    tmp_path,
+):
+    """A second package for PCBWay, kept beside the JLCPCB one kforge.toml
+    names, is told apart and can be accepted; written again, it is written
+    for PCBWay."""
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(BOARD)
+    folder = tmp_path / "fab" / "pcbway"
+    folder.mkdir(parents=True)
+    (folder / "gerbers.zip").write_text("x")
+    write_manifest(folder, pcb, [folder / "gerbers.zip"], house="pcbway")
+    (f,) = _run(tmp_path, pcb).findings
+    assert f.key == "house:fab/pcbway"
+    kept = Override(
+        gate="FAB-PACKAGE",
+        key="house:fab/pcbway",
+        because="a second quote from PCBWay",
+        date="2026-12-19",
+    )
+    assert _run(tmp_path, pcb, [kept]).status == "pass"
+    pcb.write_text(BOARD + " ")
+    (f,) = _run(tmp_path, pcb, [kept]).findings
+    assert f.key == "stale:fab/pcbway"
+    assert f.detail.endswith(
+        "kforge board fab --pcb b.kicad_pcb --out fab/pcbway --fab pcbway"
+    )
+
+
+def test_a_house_kforge_toml_names_that_kforge_does_not_know_is_refused(tmp_path):
+    pcb, _ = _repo(tmp_path)
+    _toml(tmp_path, '[board]\nfab = "nosuchfab"\n')
+    result = _run(tmp_path, pcb)
+    assert result.status == "fail"
+    (f,) = result.findings
+    assert f.key == "unchecked" and "nosuchfab" in f.detail
+
+
+def test_a_record_naming_a_path_for_its_house_is_not_trusted(tmp_path):
+    """The record is the repo's file: its house names a facts file, and is
+    never followed as a path."""
+    pcb, folder = _repo(tmp_path)
+    manifest = json.loads((folder / MANIFEST).read_text())
+    manifest["fab"].update(house="../../../etc/x", vendor="PCBWay")
+    (folder / MANIFEST).write_text(json.dumps(manifest))
+    (f,) = _run(tmp_path, pcb).findings
+    assert f.key == "legacy:fab"

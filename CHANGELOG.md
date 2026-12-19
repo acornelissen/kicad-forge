@@ -39,6 +39,31 @@ sync` and then the gates.
   and the table's name becomes the board's, ahead of its folder's: two
   boards in one folder take their own settings. A table that names one
   file alone, or two tables that name one file, are refused.
+- **`board fab` writes every file of a package from one state of the
+  board.** The BOM and CPL were read from the board before kicad-cli
+  plotted it, and the record digested it after, so a save in between gave
+  a BOM of one state beside gerbers of another under a record that
+  vouched for both. The board, its KiCad project, the kforge.toml
+  settings and the repo's rotation facts are now digested before and
+  after, and a run that saw one change is refused. The package is
+  written to a staging folder beside `--out` and moved in only once it is
+  whole, so a refused or failed run leaves the last package as it was.
+  Files of your own kept in the package folder are left alone.
+- **FAB-PACKAGE fails a package written for another house or other
+  settings.** Switching kforge.toml's `fab` from JLCPCB to PCBWay left the
+  JLCPCB package passing. `kforge.package.json` now records the house,
+  the kforge.toml settings `board fab` reads (`layers`, `silkscreen`, the
+  stiffener keys) and digests of the KiCad project and, for JLCPCB, the
+  repo's rotation facts. Another house is `house:<folder>`, which a
+  second package kept for that house on purpose can accept; a changed
+  setting, project or fact is `stale:<folder>`. A record written by 0.4.2
+  or earlier says none of this and fails as `legacy:<folder>`: run `kforge
+  board fab` again for each package.
+- **FAB-PACKAGE finds a package by any of its files.** Deleting
+  gerbers.zip made the gate n/a while the record, BOM and CPL stayed; it
+  now fails, naming what is gone. A BOM, CPL, zip or plot in a package
+  folder that its record does not list, such as a CPL from another
+  house, fails as `leftover:<folder>/<file>`.
 
 ## 0.4.2 (2026-12-18)
 

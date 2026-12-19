@@ -35,6 +35,7 @@ from __future__ import annotations
 import csv
 import json
 import math
+import os
 import re
 import tempfile
 import zipfile
@@ -43,7 +44,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from kforge import ForgeError
-from kforge.board.package import write_manifest
+from kforge.board.package import (
+    ARTIFACTS,
+    MANIFEST,
+    MARKER,
+    changes,
+    record,
+    write_manifest,
+)
 from kforge.config import board_config, board_names
 from kforge.facts import (
     load_fab_profile,
@@ -145,7 +153,7 @@ def cpl_rows(design: Design, repo: Path | None) -> list[dict[str, str]]:
         if placed.status != "ok":
             refused.setdefault(placed.status, []).append(
                 f"{p.ref} (measured on {fact.footprint})"
-                if placed.status == "elsewhere"
+                if placed.status == "elsewhere" and fact is not None
                 else p.ref
             )
             continue
@@ -625,6 +633,27 @@ def stiffener_plot(plots: Path, layer: str) -> Path:
     return found[0]
 
 
+def _replace(out: Path, staged: Path, pcb: Path, before: dict) -> None:
+    """Move a whole package from `staged` into `out`, in place of the one
+    there. Only `board fab`'s own files are touched: anything else kept in
+    `out` stays. The record goes first and comes back last, so a run cut
+    off in between leaves a package with no record, which FAB-PACKAGE
+    refuses, never one whose record vouches for files it did not list."""
+    out.mkdir(parents=True, exist_ok=True)
+    (out / MANIFEST).unlink(missing_ok=True)
+    written = []
+    for name in ARTIFACTS:
+        if (staged / name).is_file():
+            os.replace(staged / name, out / name)
+            written.append(out / name)
+        else:
+            # Never leave a previous run's file to be uploaded with this one.
+            (out / name).unlink(missing_ok=True)
+    # What this package was written from, so that a later change to the
+    # board is seen (FAB-PACKAGE, kforge next).
+    write_manifest(out, pcb, written, before=before)
+
+
 def export_fab(
     pcb: Path,
     out: Path,
@@ -638,8 +667,20 @@ def export_fab(
     package behind. A board with nothing to assemble, such as a flex tail,
     gets no BOM or CPL. A NextPCB package also gets them as spreadsheets,
     and looks up on LCSC the maker of any part whose schematic names none
-    (`fetch` is the lookup's test seam)."""
+    (`fetch` is the lookup's test seam).
+
+    Every file of a package comes from one state of the board. The BOM and
+    CPL are read from the board before kicad-cli plots it, so a save in
+    between would pair them with gerbers of another state; the board and
+    everything else the package depends on (kforge.board.package.record) is
+    digested before and after, and a run that saw them change is refused.
+    The package is written into a staging folder beside `out` and moved in
+    only once it is whole, so a refused or failed run leaves the last
+    package as it was."""
     pcb = Path(pcb).resolve()
+    # Before anything reads the board: the record must describe what the
+    # package is made from, and no earlier state of it.
+    before = record(repo, pcb, house)
     design = load_pcb(pcb)
     cfg = board_config(repo, board_names(repo, pcb)) if repo else {}
     vendor = package_vendor(house or cfg.get("fab"))
@@ -660,9 +701,15 @@ def export_fab(
     notes += unplaced_notes(design)
     layers = plot_layers(design, cfg)
     out = Path(out)
-    out.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory() as td:
-        plots = Path(td)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    # Beside `out`, so that moving a file in is a rename on one filesystem.
+    with (
+        tempfile.TemporaryDirectory() as td,
+        tempfile.TemporaryDirectory(
+            dir=out.resolve().parent, prefix=f".{out.name}.kforge-"
+        ) as sd,
+    ):
+        plots, staged = Path(td), Path(sd)
         _run(
             [
                 "pcb", "export", "gerbers", "--layers", ",".join(layers),
@@ -698,33 +745,23 @@ def export_fab(
             plotted = job_as_plotted(job, renamed, copper, flex, spec)
             job_file.write_text(json.dumps(plotted, indent=2) + "\n")
         files = sorted(f for f in plots.iterdir() if f.is_file())
-        with zipfile.ZipFile(out / "gerbers.zip", "w", zipfile.ZIP_DEFLATED) as z:
+        with zipfile.ZipFile(staged / MARKER, "w", zipfile.ZIP_DEFLATED) as z:
             for f in files:
                 z.write(f, f.name)
-    for name, rows in (("bom", bom), ("cpl", cpl)):
-        if rows:
-            _write_csv(out / f"{name}.csv", rows)
-        else:
-            # Never leave a previous run's file to be uploaded with this one.
-            (out / f"{name}.csv").unlink(missing_ok=True)
-        if rows and vendor == "NextPCB":
-            _write_xlsx(out / f"{name}.xlsx", rows, name.upper())
-        else:
-            (out / f"{name}.xlsx").unlink(missing_ok=True)
-    # What this package was written from, so that a later change to the
-    # board is seen (FAB-PACKAGE, kforge next).
-    write_manifest(
-        out,
-        pcb,
-        [
-            p
-            for p in (
-                out / "gerbers.zip", out / "bom.csv", out / "cpl.csv",
-                out / "bom.xlsx", out / "cpl.xlsx",
+        for name, rows in (("bom", bom), ("cpl", cpl)):
+            if rows:
+                _write_csv(staged / f"{name}.csv", rows)
+            if rows and vendor == "NextPCB":
+                _write_xlsx(staged / f"{name}.xlsx", rows, name.upper())
+        moved = changes(before, record(repo, pcb, house), pcb.name)
+        if moved:
+            raise ForgeError(
+                f"{', '.join(moved)} changed while the package was being "
+                f"written, so its files would not all come from one state of "
+                f"the board; {out} was left as it was. Run kforge board fab "
+                "again"
             )
-            if p.exists()
-        ],
-    )  # fmt: skip
+        _replace(out, staged, pcb, before)
     return FabReport(
         out=out, layers=layers, bom_lines=len(bom), placed=len(cpl),
         vendor=vendor, drills=drills, notes=notes,

@@ -2,9 +2,19 @@
   "kforge": "0.4.2",
   "board": "../qwiic-power.kicad_pcb",
   "board_sha256": "3b0c4073b931d79e51afa82e2e3e332a4d5787361ad36221544649efadab70ce",
+  "fab": {
+    "house": "jlcpcb",
+    "vendor": "JLCPCB",
+    "flex": false,
+    "settings": {}
+  },
+  "inputs": {
+    "qwiic-power.kicad_pro": "243cb1659cb578699f2b3302908100a6b7e6883770c10c0ec6fc323445eacafc",
+    "rotation facts": null
+  },
   "files": {
     "bom.csv": "817f34e55892e86002d7577164be9f1615ac84b890c3a1166105ead2be317897",
     "cpl.csv": "f6192367906dfc73407e615c60037eeec4c986b1a49624c2124dc654c29606d1",
-    "gerbers.zip": "0b7d06d84afe4a67a18be7d659372b484518c8c8c05f561880f6ddf11e94d759"
+    "gerbers.zip": "5cf67da1f84bf7cfd3065bc3a3d37df90a462fcea7a8334e1b0263f21d34ffec"
   }
 }

@@ -26,17 +26,31 @@ is held to the house's `[hdi]` process by FAB-DFM automatically, and fails
 at a house that declares none.
 
 Beside those files it writes `kforge.package.json`: the SHA-256 of the
-board file the package was written from, the kforge that wrote it, and
-the SHA-256 of each file. It is not uploaded. **FAB-PACKAGE** reads it
-at the fab gate and refuses a package that was written from another
-state of the board (`stale:<folder>`), one with a file changed or gone
-since (`changed:<folder>`), and one with no record at all
-(`no-record:<folder>`): each is fixed by writing the package again,
-which is always safe. `kforge next` says the same at the fab stage. A
-package kept as the record of an order already placed is accepted with
-that reason, or moved out of the repo's board folders. Write the package
-on order day, after the last change, and upload it only when the fab
-gate has passed since.
+board file the package was written from, the kforge that wrote it, the
+house and kforge.toml settings it was written for (`layers`,
+`silkscreen`, the stiffener keys), the SHA-256 of the KiCad project and,
+for JLCPCB, of the repo's own rotation facts, and the SHA-256 of each
+file. It is not uploaded. The package is written into a staging folder
+and moved in whole; a board, project, setting or fact that changes while
+it is written refuses the run and leaves the last package as it was.
+
+**FAB-PACKAGE** reads the record at the fab gate. A folder is a package
+when it holds the record or any file `board fab` writes, so a package
+with its gerbers deleted fails, it is not n/a. It refuses a package
+written from another state of the board or its inputs
+(`stale:<folder>`), one with a file changed or gone since
+(`changed:<folder>`), one written for another house than kforge.toml
+names (`house:<folder>`), one whose record is from before kforge kept the
+house and settings (`legacy:<folder>`), one with no record at all
+(`no-record:<folder>`), and each BOM, CPL, zip or plot in the folder the
+record does not list (`leftover:<folder>/<file>`). Writing the package
+again fixes each, and is always safe. A second package kept for another
+house on purpose (`--fab pcbway --out fab/pcbway`) is accepted on its
+`house:` key; written again, it is told to keep its `--fab`. `kforge next`
+says the same at the fab stage. A package kept as the record of an order
+already placed is accepted with that reason, or moved out of the repo's
+board folders. Write the package on order day, after the last change, and
+upload it only when the fab gate has passed since.
 
 One folder, one board's package. `board fab` refuses a folder whose
 `kforge.package.json` names another board, or cannot be read, unless
