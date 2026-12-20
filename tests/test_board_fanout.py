@@ -36,7 +36,7 @@ _CLASSES = [
 ]  # fmt: skip
 
 
-def _board(tmp_path: Path, body: str, classes=None, assign=None) -> Path:
+def _board(tmp_path: Path, body: str, classes=None, assign=None, rules=None) -> Path:
     pcb = tmp_path / "b.kicad_pcb"
     pcb.write_text(
         '(kicad_pcb (version 20260206) (generator "pcbnew")\n'
@@ -44,7 +44,11 @@ def _board(tmp_path: Path, body: str, classes=None, assign=None) -> Path:
         '  (net 0 "") (net 1 "VBUS") (net 2 "GND")\n' + body + ")\n"
     )
     pro = {
-        "board": {"design_settings": {"rules": {"min_clearance": 0.1}}},
+        "board": {
+            "design_settings": {
+                "rules": rules or {"min_clearance": 0.1, "min_track_width": 0.1}
+            }
+        },
         "net_settings": {
             "classes": _CLASSES if classes is None else classes,
             "netclass_assignments": assign or {},
@@ -97,6 +101,22 @@ def test_fanout_takes_a_given_width_and_via_for_every_net(tmp_path):
     vias = {(e.width, e.drill) for e in plan.edits if isinstance(e, AddVia)}
     # The drill not given is each net's class's.
     assert vias == {(500_000, 400_000), (500_000, 300_000)}
+
+
+def test_fanout_refuses_a_width_below_the_board_s_minimum(tmp_path):
+    """A stub narrower than the board setup's minimum track width is one
+    KiCad's DRC flags (drc_engine.cpp's board setup track_width
+    constraint): refused up front, naming the minimum. A project that sets
+    none has KiCad's default, 0.2 mm (board_design_settings_defaults.h)."""
+    pcb = _board(tmp_path, _EDGE + _R2, rules={"min_track_width": 0.18})
+    with pytest.raises(
+        ForgeError, match=r"--width 0.15 mm.*minimum track width.*0.18 mm"
+    ):
+        plan_fanout(pcb, ["R2"], [], width=150_000)
+    assert plan_fanout(pcb, ["R2"], [], width=180_000).unplaced == []
+    pcb = _board(tmp_path, _EDGE + _R2, rules={"min_clearance": 0.1})
+    with pytest.raises(ForgeError, match=r"0.2 mm"):
+        plan_fanout(pcb, ["R2"], [], width=150_000)
 
 
 def test_fanout_without_vias_only_on_the_nets_asked(tmp_path):

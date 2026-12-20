@@ -1622,7 +1622,12 @@ def _add_board_subcommand(subparsers) -> None:
     bjoin.add_argument(
         "--lead", type=float, default=1.0, help="straight out of each pad, mm"
     )
-    bjoin.add_argument("--width", type=float, default=0.25, help="track width, mm")
+    bjoin.add_argument(
+        "--width",
+        type=float,
+        default=None,
+        help="mm, the width of every track; default: each net's class track width",
+    )
     bjoin.add_argument(
         "--layer", default="F.Cu", help="the copper layer to draw on (default: F.Cu)"
     )

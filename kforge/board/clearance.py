@@ -87,6 +87,7 @@ Point = tuple[int, int]
 Box = tuple[int, int, int, int]
 
 DRC_EPSILON = 500  # nm: ADVANCED_CFG m_DRCEpsilon, 0.0005 mm
+MASK_NM = 50_000  # a via's hole keeps this much more than its radius off an SMD pad
 POUR_PREFIX = "kforge:pour:"
 
 # BOARD_DESIGN_SETTINGS' defaults (board_design_settings.h), for a project
@@ -96,6 +97,7 @@ _DEFAULTS_MM = {
     "min_hole_clearance": 0.25,
     "min_copper_edge_clearance": 0.5,
     "min_hole_to_hole": 0.25,
+    "min_track_width": 0.2,  # DEFAULT_TRACKMINWIDTH, board_design_settings_defaults.h
 }
 
 # The type a custom rule's A.Type names each item by (eda_item.cpp).
@@ -796,6 +798,8 @@ class Rules:
         self.min_hole = nm("min_hole_clearance")
         self.min_edge = nm("min_copper_edge_clearance")
         self.min_hole_to_hole = nm("min_hole_to_hole")
+        # The board setup's track width constraint (drc_engine.cpp).
+        self.min_track = nm("min_track_width")
         # Each class's clearance (None where it sets none) and priority.
         self.classes: dict[str, tuple[int | None, int]] = {}
         # Each class's via (diameter, drill), None where it sets none.
@@ -1434,6 +1438,31 @@ class Copper:
                 crossings += _ray_arc(s, p)
         return crossings % 2 == 1
 
+    def smd_pads_near(self, box: Box) -> list[Item]:
+        """The SMD pads (pads with no hole) whose box comes near box, in the
+        board's order."""
+        found: dict[int, Item] = {}
+        for layer in ("F.Cu", "B.Cu"):
+            for i in self.near(box, layer):
+                if i.kind == "pad" and i.hole is None:
+                    found.setdefault(id(i), i)
+        return sorted(found.values(), key=lambda i: self._seq[id(i)])
+
+    def smd_pad_at_via(
+        self, at: Point, width: int, drill: int, own_net: str | None = None
+    ) -> Item | None:
+        """The first SMD pad, in the board's order, that a via at `at` would
+        reach with its ring, or with its hole and MASK_NM round it, or None.
+        kforge keeps a via off every SMD pad, own net included, which KiCad's
+        DRC does not ask: a via in a pad's mask opening wicks paste, and a
+        ring lapping into one leaves the hole under a sliver of mask
+        (PCB-VIAPAD). Pads of own_net may be reached: via-in-pad."""
+        reach = max(width // 2, drill // 2 + MASK_NM)
+        for p in self.smd_pads_near(Circle(at, reach).box()):
+            if pad_reaches(p, at, reach) and not (own_net and p.net == own_net):
+                return p
+        return None
+
     def via_blocker(self, v: Via, floor: int = 0, skip=()) -> str | None:
         """What KiCad's DRC would flag the via for, named as blocker names
         it, or None when it would flag nothing: copper and hole clearance
@@ -1825,3 +1854,8 @@ def _effective(node: Node, move, owner: str, edge: bool) -> list[Shape]:
         f"{owner}: {what}, which kforge cannot measure as KiCad does; draw it "
         "with straight lines, arcs or a polygon"
     )
+
+
+def pad_reaches(pad: Item, p: Point, reach: int) -> bool:
+    """Whether the pad's copper comes within reach of p."""
+    return any(collide_circle(Circle(p, 0), s, reach) for s in pad.shapes)

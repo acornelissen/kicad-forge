@@ -40,6 +40,7 @@ COMMANDS = (
     "board fixvias",
     "board stitch",
     "board fanout",
+    "board join",
 )
 
 # A headless server loads KiCad's libraries before it answers.

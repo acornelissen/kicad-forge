@@ -38,7 +38,6 @@ from kforge import ForgeError
 from kforge.board.clearance import (
     POUR_PREFIX,
     Area,
-    Circle,
     Copper,
     Item,
     Seg,
@@ -47,7 +46,7 @@ from kforge.board.clearance import (
 )
 from kforge.board.copper import _moved, _rot
 from kforge.board.edits import AddTrack, AddVia, Edit
-from kforge.board.fixvias_plan import MASK_NM, _centre, _pad_layer, _reaches, _smd_near
+from kforge.board.fixvias_plan import _centre, _pad_layer
 
 Point = tuple[int, int]
 
@@ -79,6 +78,11 @@ class _Fanout:
         floor: int,
     ) -> None:
         self.copper = copper
+        if width is not None and width < copper.rules.min_track:
+            raise ForgeError(
+                f"fanout: --width {width / 1e6:g} mm is below the board's minimum"
+                f" track width, {copper.rules.min_track / 1e6:g} mm"
+            )
         # A given size holds for every net; None takes each net's class's.
         self.width = width
         self.via = via
@@ -125,10 +129,9 @@ class _Fanout:
         mask opening wicks paste, and a ring lapping into one leaves the
         hole under a sliver of mask (PCB-VIAPAD)."""
         width, drill = self.via_of(net)
-        reach = max(width // 2, drill // 2 + MASK_NM)
-        for p in _smd_near(self.copper, Circle(at, reach).box()):
-            if _reaches(p, at, reach):
-                return p.name
+        pad = self.copper.smd_pad_at_via(at, width, drill)
+        if pad is not None:
+            return pad.name
         cand = self.copper.via_candidate(at, width, drill, net)
         return self.copper.via_blocker(cand, floor=self.floor)
 

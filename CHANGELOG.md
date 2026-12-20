@@ -80,6 +80,26 @@ sync` and then the gates.
     net.
   - A pad with no copper layer, such as a paste-only aperture, no longer
     counts as copper, where it pushed a via off its spot.
+  - A `--width` under the board setup's minimum track width (KiCad's
+    0.2 mm where the project sets none) is refused, naming the minimum:
+    every such stub was a `track_width` finding.
+
+- **`kforge board join` decides in kforge and runs on KiCad 11.**
+  `kforge.board.join_plan` picks the tracks from the board file, with the
+  old step's leads along each part's own axis and its mirror pairing; the
+  backend only adds them, with `AddTrack`. The SWIG join mode is gone,
+  and `board join` joins the commands `kforge doctor` lists for KiCad 11.
+  On dyad.ink's seven hinge-flex boards the result is byte for byte the
+  old one. What changed for a board:
+  - `--width` defaults to each net's class track width (it was 0.25
+    mm), refuses a class of 0 mm, and refuses a width under the board's
+    minimum track width. On the dyad.ink boards the class widths are the
+    widths their build passes.
+  - The pours are refilled after the tracks go in. The old step saved the
+    board with its fill from before, so DRC found the new track inside
+    another net's pour until the next refill (dyad.ink's antenna relay:
+    3 clearance findings, now none).
+  - A layer the board does not have is refused, naming it.
 
 - **A custom `physical_clearance` rule is held whole.** KiCad's physical
   clearance test takes no epsilon off the rule, where its copper

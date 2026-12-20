@@ -267,23 +267,6 @@ def import_ses(plan_path, report_path):
         json.dump({}, f)
 
 
-def _around(center, start, stop):
-    """Spots round center, nearest first: rings 0.05 mm apart, each tried
-    every 0.05 mm of its length, so no spot is more than about 0.035 mm
-    from one tried. Sixteen angles a ring, 0.1 mm apart, stepped over a
-    clear pocket 0.2 by 0.14 mm beside a pad (dyad.ink, 2026-12-13)."""
-    step = MM(0.05)
-    d = start
-    while d <= stop:
-        n = max(16, math.ceil(2 * math.pi * d / step))
-        for k in range(n):
-            a = 2 * math.pi * k / n
-            yield pcbnew.VECTOR2I(
-                int(center.x + d * math.cos(a)), int(center.y + d * math.sin(a))
-            )
-        d += step
-
-
 def apply(plan_path, report_path):
     """Carry out kforge.board.edits' primitives, in order, in one save.
     Every item an edit names is looked up before any is changed, so a
@@ -674,95 +657,11 @@ def labels(plan_path, report_path):
         json.dump({"placed": placed, "fab": sorted(fab)}, f)
 
 
-def _nearest_axis(fp, ux, uy):
-    """The unit vector along one of fp's own four axis directions that
-    points most nearly along (ux, uy)."""
-    a = math.radians(fp.GetOrientationDegrees())
-    # KiCad's y runs down, so a part turned by +a has its x axis at -a.
-    c, s = math.cos(a), -math.sin(a)
-    axes = [(c, s), (-s, c), (-c, -s), (s, -c)]
-    best = max(axes, key=lambda v: v[0] * ux + v[1] * uy)
-    return (round(best[0], 12), round(best[1], 12))
-
-
-def join(plan_path, report_path):
-    """Pad n of src to pad n (or N+1-n) of dst: out, across, in."""
-    with open(plan_path) as f:
-        plan = json.load(f)
-    board = _open(plan["pcb"])
-    src = board.FindFootprintByReference(plan["src"])
-    dst = board.FindFootprintByReference(plan["dst"])
-    report = {"vias": 0, "tracks": 0, "unplaced": [], "error": ""}
-
-    def numbered(fp):
-        return {int(p.GetNumber()): p for p in fp.Pads() if p.GetNumber().isdigit()}
-
-    a, b = numbered(src), numbered(dst)
-    if sorted(a) != sorted(b):
-        report["error"] = (
-            f"{plan['src']} and {plan['dst']} have different numbered pads"
-        )
-    wanted = sorted(a)
-    if plan.get("pads") and not report["error"]:
-        wanted = [int(n) for n in plan["pads"]]
-        missing = [n for n in wanted if n not in a]
-        if missing:
-            report["error"] = f"{plan['src']} has no pad {missing[0]}"
-    pairs = []
-    for n in wanted:
-        if report["error"]:
-            break
-        m = max(a) + 1 - n if plan["mirror"] else n
-        pa, pb = a[n], b[m]
-        if pa.GetNetname() != pb.GetNetname():
-            report["error"] = (
-                f"{plan['src']}:{n} is on {pa.GetNetname()} but "
-                f"{plan['dst']}:{m} is on {pb.GetNetname()}"
-            )
-        pairs.append((pa, pb))
-    if not report["error"]:
-        layer = board.GetLayerID(plan["layer"])
-        lead, width = MM(plan["lead_mm"]), MM(plan["width_mm"])
-        sa, sb = src.GetPosition(), dst.GetPosition()
-        dx, dy = sb.x - sa.x, sb.y - sa.y
-        d = math.hypot(dx, dy)
-        if d == 0:
-            raise SystemExit(
-                plan["src"] + " and " + plan["dst"] + " are on the same spot,"
-                " so there is no way from one to the other. Place them first"
-            )
-        ux, uy = dx / d, dy / d
-        # Each lead leaves along its own part's axis nearest the way to the
-        # other part, so it runs straight out of the pad; only the middle
-        # run crosses any offset. Aimed at the other part's origin, a lead
-        # sloped with any offset between the two (dyad.ink Rev B's hinge
-        # flex, a 1.5 mm jog, 2026-12-14).
-        ax, ay = _nearest_axis(src, ux, uy)
-        bx, by = _nearest_axis(dst, -ux, -uy)
-        for pa, pb in pairs:
-            ca, cb = pa.GetPosition(), pb.GetPosition()
-            la = pcbnew.VECTOR2I(round(ca.x + ax * lead), round(ca.y + ay * lead))
-            lb = pcbnew.VECTOR2I(round(cb.x + bx * lead), round(cb.y + by * lead))
-            for start, end in ((ca, la), (la, lb), (lb, cb)):
-                t = pcbnew.PCB_TRACK(board)
-                t.SetStart(start)
-                t.SetEnd(end)
-                t.SetWidth(width)
-                t.SetLayer(layer)
-                t.SetNet(pa.GetNet())
-                board.Add(t)
-                report["tracks"] += 1
-        pcbnew.SaveBoard(plan["pcb"], board)
-    with open(report_path, "w") as f:
-        json.dump(report, f)
-
-
 MODES = {
     "export_dsn": export_dsn,
     "import_ses": import_ses,
     "apply": apply,
     "labels": labels,
-    "join": join,
     "copper": copper,
     "layer_copper": layer_copper,
 }

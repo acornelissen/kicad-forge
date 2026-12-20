@@ -32,13 +32,10 @@ from kforge.board.clearance import Circle, Copper, Item, Seg, _inside, collide_c
 from kforge.board.copper import _on
 from kforge.board.edits import AddTrack, AddVia, Edit
 from kforge.board.fixvias_plan import (
-    MASK_NM,
     STEP_NM,
     _centre,
     _half,
     _pad_layer,
-    _reaches,
-    _smd_near,
     around,
 )
 from kforge.model.from_pcb import _via_protection_declared
@@ -159,12 +156,11 @@ class _Stitcher:
         opening wicks paste, and a ring lapping into one leaves the hole
         under a sliver of mask (PCB-VIAPAD). in_pad lets it sit in a pad of
         its own net, on a board declared for via-in-pad."""
-        own = in_pad and self.in_pad_ok
+        own = net if in_pad and self.in_pad_ok else None
         width, drill = self.via_of(net)
-        reach = max(width // 2, drill // 2 + MASK_NM)
-        for p in _smd_near(self.copper, Circle(at, reach).box()):
-            if _reaches(p, at, reach) and not (own and p.net == net):
-                return p.name
+        pad = self.copper.smd_pad_at_via(at, width, drill, own)
+        if pad is not None:
+            return pad.name
         cand = self.copper.via_candidate(at, width, drill, net)
         return self.copper.via_blocker(cand, floor=self.floor)
 

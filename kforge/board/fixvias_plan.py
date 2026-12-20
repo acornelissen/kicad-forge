@@ -19,14 +19,20 @@ import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from kforge.board.clearance import Circle, Copper, Item, Seg, collide_circle
+from kforge.board.clearance import (
+    MASK_NM,
+    Circle,
+    Copper,
+    Item,
+    Seg,
+    pad_reaches,
+)
 from kforge.board.copper import _moved, _rot
 from kforge.board.edits import AddTrack, Edit, Remove, SetVia
 from kforge.model.from_pcb import _via_protection_declared
 
 Point = tuple[int, int]
 
-MASK_NM = 50_000  # a hole keeps this much more than its radius off an SMD pad
 STEP_NM = 50_000  # the search's rings, and its spots along each
 JOIN_NM = 250_000  # a track joining a pad the via sat in or touched
 
@@ -49,22 +55,6 @@ def around(centre: Point, start: int, stop: int):
             a = 2 * math.pi * k / n
             yield int(centre[0] + d * math.cos(a)), int(centre[1] + d * math.sin(a))
         d += STEP_NM
-
-
-def _reaches(pad: Item, p: Point, reach: int) -> bool:
-    """Whether the pad's copper comes within reach of p."""
-    return any(collide_circle(Circle(p, 0), s, reach) for s in pad.shapes)
-
-
-def _smd_near(copper: Copper, box) -> list[Item]:
-    """The SMD pads (pads with no hole) whose box comes near box, in the
-    board's order."""
-    found: dict[int, Item] = {}
-    for layer in ("F.Cu", "B.Cu"):
-        for i in copper.near(box, layer):
-            if i.kind == "pad" and i.hole is None:
-                found.setdefault(id(i), i)
-    return sorted(found.values(), key=lambda i: copper._seq[id(i)])
 
 
 def _half(pad: Item) -> int:
@@ -107,12 +97,12 @@ def plan_fixvias(
         resized = width != _width(node) or drill != via.hole.width
         # A via grown where it is is checked as a new one would be.
         grows = not resized or _fits(copper, via, old, width, drill, floor_nm)
-        here = _smd_near(copper, Circle(old, width // 2).box())
-        host = [p for p in here if _reaches(p, old, 0)]
+        here = copper.smd_pads_near(Circle(old, width // 2).box())
+        host = [p for p in here if pad_reaches(p, old, 0)]
         touch = (
             []
             if in_pad_ok
-            else [p for p in here if p not in host and _reaches(p, old, width // 2)]
+            else [p for p in here if p not in host and pad_reaches(p, old, width // 2)]
         )
         flag = any(
             abs(old[0] - x) <= 1000 and abs(old[1] - y) <= 1000 for x, y in flagged
@@ -138,11 +128,9 @@ def plan_fixvias(
         # from its centre joins it to the via's new spot.
         joins = [p for p in touch if p.net == net]
         start = max((_half(p) for p in host), default=0)
-        reach = max(width // 2, drill // 2 + MASK_NM)
         spot = None
         for pos in around(old, start + drill // 2 + MASK_NM, start + search_nm):
-            near = _smd_near(copper, Circle(pos, reach).box())
-            if any(_reaches(p, pos, reach) for p in near):
+            if copper.smd_pad_at_via(pos, width, drill) is not None:
                 continue
             # A moved via that drops copper on layers nothing connects to is
             # taken to keep it on every layer, as what will reach it at its

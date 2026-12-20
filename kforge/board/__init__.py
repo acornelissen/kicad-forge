@@ -1515,7 +1515,7 @@ def join(
     *,
     mirror: bool = False,
     lead_mm: float = 1.0,
-    width_mm: float = 0.25,
+    width_mm: float | None = None,
     layer: str = "F.Cu",
     pads: list[str] | None = None,
 ) -> StitchReport:
@@ -1527,27 +1527,25 @@ def join(
     Raises ForgeError if the two parts' numbered pads differ in count or a
     pair's pads are on different nets. pads limits it to those numbers of
     src, for a part whose other pads belong to a pour (a coaxial
-    receptacle's ground)."""
+    receptacle's ground). Each track takes its net's class track width
+    unless width_mm is given, which may not be under the board's minimum.
+    kforge decides the tracks (kforge.board.join_plan); the backend only
+    adds them."""
+    from kforge.board.edits import to_json
+    from kforge.board.join_plan import plan_join
+
     pcb = Path(pcb).resolve()
     if src == dst:
         raise ForgeError(f"join needs two parts; {src} was given as both")
     _require(pcb, refs=(src, dst))
-    plan = {
-        "pcb": str(pcb),
-        "src": src,
-        "dst": dst,
-        "mirror": mirror,
-        "lead_mm": lead_mm,
-        "width_mm": width_mm,
-        "layer": layer,
-        "pads": pads or [],
-    }
-    result = _run(plan, "join")
-    if result.get("error"):
-        raise ForgeError(result["error"])
-    result.pop("added", None)
-    result.pop("error", None)
-    return StitchReport(**result)
+    edits = plan_join(
+        pcb, src, dst, mirror=mirror, lead=round(lead_mm * 1e6),
+        width=None if width_mm is None else round(width_mm * 1e6),
+        layer=layer, pads=pads,
+    )  # fmt: skip
+    # The new tracks get ids that follow from the board and the step.
+    _run({"pcb": str(pcb), "edits": to_json(edits), "seed_step": "join"}, "apply")
+    return StitchReport(vias=0, tracks=len(edits), unplaced=[])
 
 
 @dataclass

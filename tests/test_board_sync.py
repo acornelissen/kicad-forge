@@ -910,41 +910,6 @@ def test_fixvias_leaves_a_microvia_alone(tmp_path):
     assert out[-4:] == [str(x), str(y), "300000", "100000"]
 
 
-@pytest.mark.kicad
-@pytest.mark.pcbnew
-def test_stitch_search_leaves_no_gap_a_via_spot_fits_in(tmp_path):
-    """dyad.ink Rev B main, 2026-12-13: stitch --pad C2:2 found no clear
-    spot, but a via fitted 0.3 mm off the pad's edge, in a pocket about
-    0.2 by 0.14 mm. The search stepped 0.1 mm out and 16 angles round,
-    0.3 mm apart there, and stepped over it. Every point of the searched
-    ring must lie within 0.04 mm of a spot tried."""
-    import subprocess
-
-    import kforge.board
-    from kforge.board import kicad_python
-
-    script = tmp_path / "probe.py"
-    script.write_text(
-        "import math, os, sys, pcbnew\n"
-        f"sys.path.insert(0, {str(Path(kforge.board.__file__).parent)!r})\n"
-        "import _swig39\n"
-        "M = pcbnew.FromMM\n"
-        "pts = [(p.x, p.y) for p in _swig39._around(pcbnew.VECTOR2I(0, 0), M(0.75), M(2.5))]\n"
-        "worst = 0\n"
-        "for i in range(60):\n"
-        "    for j in range(90):\n"
-        "        d, a = M(0.75 + i * 0.029), 2 * math.pi * (j + 0.37) / 90\n"
-        "        x, y = d * math.cos(a), d * math.sin(a)\n"
-        "        worst = max(worst, min(math.hypot(x - px, y - py) for px, py in pts))\n"
-        "print(pcbnew.ToMM(int(worst)))\n"
-        "sys.stdout.flush(); os._exit(0)\n"
-    )
-    out = subprocess.run(
-        [kicad_python(), str(script)], check=True, capture_output=True, text=True
-    ).stdout
-    assert float(out.split()[-1]) <= 0.04
-
-
 def _freerouting() -> Path:
     from kforge.board import freerouting_jar
 
@@ -1345,7 +1310,7 @@ def test_fanout_gives_each_pad_a_locked_stub_and_via_and_unroute_keeps_them(tmp_
     from kforge.kicad import drc_json
 
     pcb = _small_4layer(tmp_path)
-    report = fanout(pcb, ["R1", "R2"], width_mm=0.15, length_mm=0.4, via=True)
+    report = fanout(pcb, ["R1", "R2"], width_mm=0.2, length_mm=0.4, via=True)
     assert report.vias == 4 and report.unplaced == []
     text = pcb.read_text()
     assert text.count("(locked yes)") >= 8  # 4 stubs + 4 vias
@@ -1376,7 +1341,7 @@ def test_fanout_names_what_blocks_a_pad_it_cannot_fan_out(tmp_path):
         SMALL, pcb, outline=OUTLINE, placements=placements, copper_layers=4,
         zones={"GND": "In1.Cu"}, power_layers=["In1.Cu"],
     )  # fmt: skip
-    report = fanout(pcb, ["R1"], width_mm=0.15, length_mm=1.0, via=True)
+    report = fanout(pcb, ["R1"], width_mm=0.2, length_mm=1.0, via=True)
     assert report.unplaced == ["R1:2 (blocked by U1:1)"]
 
 
@@ -1422,7 +1387,7 @@ def test_fanout_takes_a_pad_with_no_copper_as_no_copper(tmp_path):
             {"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}]}}
         )
     )
-    report = fanout(pcb, ["R1"], nets=["GND"], width_mm=0.15, length_mm=0.4,
+    report = fanout(pcb, ["R1"], nets=["GND"], width_mm=0.2, length_mm=0.4,
                     via_pad_mm=0.4, via_drill_mm=0.2)  # fmt: skip
     assert report.vias == 1 and report.unplaced == []
     (via,) = load_pcb(pcb).vias
@@ -2124,7 +2089,6 @@ def test_stitch_searches_the_whole_stranded_island(tmp_path):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_join_draws_each_pad_pair_straight_out_then_across(tmp_path):
     """join connects pad n of one part to pad n of another (or pad N+1-n
     with mirror) with three tracks: out of each pad towards the other part
@@ -2152,7 +2116,6 @@ def test_join_draws_each_pad_pair_straight_out_then_across(tmp_path):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_join_leads_leave_each_pad_along_its_part_not_towards_the_other(tmp_path):
     """The lead runs straight out along the part's own axis; only the middle
     run crosses over. A lead aimed at the other part's origin sloped with
@@ -2187,7 +2150,6 @@ def test_join_leads_leave_each_pad_along_its_part_not_towards_the_other(tmp_path
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_join_with_pads_draws_only_those_pairs(tmp_path):
     """A coaxial receptacle's centre pin is the one track to draw; its
     ground pads share one number and belong to the pour. pads limits join
@@ -2212,7 +2174,6 @@ def test_join_with_pads_draws_only_those_pairs(tmp_path):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_join_refuses_a_pad_the_part_does_not_have(tmp_path):
     from kforge.board import join
 
@@ -2227,7 +2188,6 @@ def test_join_refuses_a_pad_the_part_does_not_have(tmp_path):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_join_refuses_a_pair_on_two_nets(tmp_path):
     """Pairing the wrong pads would short two nets; join says which."""
     from kforge.board import join
@@ -2290,12 +2250,12 @@ def test_widen_widens_a_net_s_tracks_and_leaves_other_nets_alone(tmp_path):
     from kforge.kicad import drc_json
 
     pcb = _small_4layer(tmp_path)
-    fanout(pcb, ["R3"], width_mm=0.15, length_mm=1.0, via=False)
-    assert _widths(pcb, "/OUT") == [0.15]
+    fanout(pcb, ["R3"], width_mm=0.2, length_mm=1.0, via=False)
+    assert _widths(pcb, "/OUT") == [0.2]
     report = widen(pcb, ["/OUT"], width_mm=0.3)
     assert report.tracks >= 1 and report.unplaced == []
     assert _widths(pcb, "/OUT") == [0.3]
-    assert _widths(pcb, "/Net-(D1-A)") == [0.15]
+    assert _widths(pcb, "/Net-(D1-A)") == [0.2]
     assert [v for v in drc_json(pcb)["violations"] if v["type"] in SPACING] == []
 
 
@@ -2316,11 +2276,11 @@ def test_widen_stops_short_of_another_net_s_copper(tmp_path):
     pcb = tmp_path / "small.kicad_pcb"
     sync(SMALL, pcb, outline=OUTLINE, placements=placements, copper_layers=4)
     # R3's stub on its D1 side runs along R2's pads.
-    fanout(pcb, ["R3"], width_mm=0.15, length_mm=3.0, via=False)
+    fanout(pcb, ["R3"], width_mm=0.2, length_mm=3.0, via=False)
     report = widen(pcb, ["/Net-(D1-A)"], width_mm=3.0)
     assert report.unplaced == []
-    assert 0.15 < max(_widths(pcb, "/Net-(D1-A)")) < 3.0
-    assert _widths(pcb, "/OUT") == [0.15]
+    assert 0.2 < max(_widths(pcb, "/Net-(D1-A)")) < 3.0
+    assert _widths(pcb, "/OUT") == [0.2]
     assert [v for v in drc_json(pcb)["violations"] if v["type"] in SPACING] == []
 
 
@@ -2332,7 +2292,7 @@ def test_widen_necks_down_to_the_pad_a_track_enters(tmp_path):
     from kforge.board import fanout, widen
 
     pcb = _small_4layer(tmp_path)
-    fanout(pcb, ["R3"], width_mm=0.15, length_mm=3.0, via=False)
+    fanout(pcb, ["R3"], width_mm=0.2, length_mm=3.0, via=False)
     widen(pcb, ["/OUT"], width_mm=2.0)
     design = load_pcb(pcb)
     (land,) = [x for x in design.parts["R3"].lands if x.net == "/OUT"]
@@ -2932,7 +2892,6 @@ def test_join_needs_two_parts(tmp_path, capsys):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_join_between_parts_on_one_spot_says_so(tmp_path):
     """Two parts a sync has just added sit on the same spot. join divided
     by the distance between them and ended in a ZeroDivisionError."""
