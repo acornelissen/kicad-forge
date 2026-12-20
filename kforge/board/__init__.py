@@ -318,7 +318,8 @@ def sync(
     the component side. pours draws a net's copper over an outline of its
     own, given as points in the outline drawing's frame ({"net", "layers",
     "outline"}): above the planes, pads joined solidly, for a path the
-    router's tracks are too thin for. All four are redrawn each sync.
+    router's tracks are too thin for. All four are redrawn whenever they
+    are not what the sync asks for, as is the outline.
     power_layers are typed power, which KiCad's Specctra export marks as
     planes, so Freerouting routes no tracks on them.
     no_model names parts whose footprint keeps no 3D model on the board:
@@ -452,28 +453,42 @@ def sync(
         "areas": areas,
         "power_layers": list(power_layers or []),
     }
+    from kforge.board.backend import select
+    from kforge.board.edits import to_json
+    from kforge.board.sync_plan import plan_sync
+
+    # Decided here, from kforge's own reading of the board and the
+    # libraries, before anything is written; the backend only carries the
+    # edits out. Nothing to change writes nothing.
+    planned = plan_sync(plan)
     # A new board is saved with KiCad's default project settings, over any
-    # .kicad_pro already there: its rules and net classes. Put it back before
-    # the pour, which reads its clearances from it.
+    # .kicad_pro already there: its rules and net classes. Put it back
+    # before the pours are filled, which reads its clearances.
     pro = pcb.with_suffix(".kicad_pro")
     kept = pro.read_bytes() if not pcb.exists() and pro.exists() else None
-    result = _run(plan)
-    frame = result.pop("frame")
-    report = SyncReport(**result)
+    backend = select()
+    # The ids KiCad 10 gives what each pass adds follow from the board it
+    # starts from and the pass, as they did when each was a step of its own
+    # (_swig39._seed); KiCad 11 names them from the same (ipc.named).
+    if planned.edits:
+        backend.run(
+            {"pcb": str(pcb), "edits": to_json(planned.edits), "seed_step": "sync"},
+            "apply",
+        )
     if kept is not None:
         pro.write_bytes(kept)
     # The frame this sync placed by, kept for the next one.
-    keep_frame(pcb, frame)
-    if areas or _has_forge_zones(pcb):
-        _run(plan, "pour")
-    return report
-
-
-def _has_forge_zones(pcb: Path) -> bool:
-    if not pcb.exists():
-        return False
-    text = pcb.read_text()
-    return '(name "kforge:' in text or '(name "forge:' in text
+    keep_frame(pcb, list(planned.frame))
+    # kforge's zones are drawn on the board as saved, in a pass of their
+    # own, then filled by kicad-cli with the project's clearances.
+    if planned.zones:
+        backend.run(
+            {"pcb": str(pcb), "edits": to_json(planned.zones), "seed_step": "pour"},
+            "apply",
+        )
+    if (planned.edits or planned.zones) and "(zone" in pcb.read_text():
+        refill_zones(pcb)
+    return SyncReport(**planned.report)
 
 
 # wxWidgets asserts pcbnew prints on every run outside its own app. They say
@@ -488,12 +503,12 @@ def _what_pcbnew_said(output: str) -> str:
 # The steps whose board is saved with its pours to be filled: kicad-cli
 # fills them once pcbnew has saved (kforge.kicad.refill_zones).
 _REFILLED = {
-    "pour", "stitch", "fanout", "fixvias", "widen",
+    "stitch", "fanout", "fixvias", "widen",
     "apply",
 }  # fmt: skip
 
 
-def _run(plan: dict, mode: str = "sync") -> dict:
+def _run(plan: dict, mode: str) -> dict:
     pcb = Path(plan["pcb"])
     saved = pcb.stat().st_mtime_ns if pcb.exists() else None
     from kforge.board.backend import select

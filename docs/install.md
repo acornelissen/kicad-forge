@@ -202,10 +202,14 @@ time, and keeps every command working on KiCad 10:
   with: `uv pip install -r .github/kicad-python.txt` from a kicad-forge
   checkout.
 - `kforge doctor` names the board commands that run on KiCad 11 (so far
-  `board unroute`, `board clean` and `board route`). The others say so
-  and stop; run them with KiCad 10 by pointing `KFORGE_KICAD_CLI` and
+  `board sync`, `board unroute`, `board clean` and `board route`). The
+  others say so and stop; run them with KiCad 10 by pointing `KFORGE_KICAD_CLI` and
   `KFORGE_KICAD_PYTHON` at it.
 - KiCad 11 saves boards in a format KiCad 10 cannot open.
+- On KiCad 11, `board sync` loads footprints through KiCad's own library
+  tables (the project's `fp-lib-table` and the global one), which must
+  name every library the netlist uses: 11.0's API cannot load a footprint
+  from a path.
 
 What differs on KiCad 11:
 

@@ -12,6 +12,30 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge board sync` decides in kforge and changes only what differs.**
+  It reads the board with kforge's own reader and sends KiCad the edits
+  that make it what the netlist, the outline and the placements ask, so the
+  same steps run on KiCad 10 and 11; `board sync` now runs on KiCad 11
+  (checked on 11.0.0-rc1). On the example, dyad.ink and MRBP, the
+  boards it writes on KiCad 10 carry the same content as before, fresh, on
+  a re-sync and after a netlist change; new items get other ids. What
+  changed:
+  - A sync with nothing to change writes nothing. It used to redraw the
+    outline and every kforge zone with new ids each time.
+  - kforge's zones are redrawn only when they are not what the sync asks.
+  - A plane, pour or keepout on a copper layer the board lacks is refused
+    before anything is written. pcbnew wrote such a board: MRBP's sync onto
+    no board without `--copper-layers 4` made a 2-layer board with a zone
+    on In2.Cu.
+  - A drawing on a user layer a new board leaves off, such as User.5 to
+    User.8, turns that layer on. pcbnew drew dyad.ink's keepouts there
+    without, so they were in the file but did not show.
+  - On KiCad 11, a new board's thickness and a plane layer's power type
+    are written into the board file before KiCad opens it, since 11.0's API
+    sets neither, and read back after it saves: if KiCad did not keep them,
+    the sync fails. Footprints come from KiCad's library tables, which
+    must name every library the netlist uses.
+
 ## 0.5.0 (2026-12-19)
 
 Upgrading from 0.4: run `kforge board fab` again for each package (a

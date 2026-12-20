@@ -37,6 +37,13 @@ class _Board:
     def get_zones(self):
         return self.zones
 
+    # An uuid not among the routing is looked for among these too.
+    def get_footprints(self):
+        return []
+
+    def get_shapes(self):
+        return []
+
     def update_items(self, items):
         self.updated += [(i.id.value, i.locked) for i in items]
 
@@ -75,8 +82,8 @@ def test_apply_locks_and_removes_zones_too():
 
 
 def test_a_step_not_moved_yet_is_refused():
-    with pytest.raises(ForgeError, match="board sync does not run on KiCad 11"):
-        ipc.IpcBackend().run({"pcb": "x.kicad_pcb"}, "sync")
+    with pytest.raises(ForgeError, match="board labels does not run on KiCad 11"):
+        ipc.IpcBackend().run({"pcb": "x.kicad_pcb"}, "labels")
 
 
 @pytest.mark.kicad
@@ -124,3 +131,62 @@ def test_clean_on_kicad_11(tmp_path):
     assert dangling()
     report = clean(pcb)
     assert report.vias > 0 and dangling() == []
+
+
+FIX = Path(__file__).resolve().parent / "fixtures"
+
+
+@pytest.mark.kicad
+@pytest.mark.ipc
+def test_sync_on_kicad_11(tmp_path):
+    """board sync on KiCad 11: a new board with its stackup, parts on their
+    nets, the outline, a plane and a keepout; a sync with nothing to change
+    writes nothing, and the same sync on another copy gives the same bytes."""
+    import re
+
+    from kforge.board import sync
+    from kforge.model.from_pcb import load_pcb
+    from kforge.sch.netlist import load_netlist_file
+
+    small = FIX / "render" / "small.net"
+    kw = {
+        "outline": FIX / "board" / "outline.dxf",
+        "layer_map": {"OUTLINE": "Edge.Cuts"},
+        "placements": {"J1": (5.0, 15.0, 90.0, "F"), "U1": (20.0, 15.0, 0.0, "B")},
+        "copper_layers": 4,
+        "thickness_mm": 0.8,
+        "zones": {"GND": "In1.Cu"},
+        "power_layers": ["In1.Cu"],
+        "keepouts": ["KEEPOUT_TALL"],
+    }
+    boards = []
+    for name in ("a", "b"):
+        pcb = tmp_path / name / "small.kicad_pcb"
+        pcb.parent.mkdir()
+        sync(small, pcb, **kw)
+        boards.append(pcb.read_bytes())
+    assert boards[0] == boards[1]
+    sync(small, pcb, **kw)
+    assert pcb.read_bytes() == boards[1]
+
+    design = load_pcb(pcb)
+    netlist = load_netlist_file(small)
+    assert set(design.parts) == set(netlist.components)
+    want = {node: net.name.lstrip("/") for net in netlist.nets for node in net.nodes}
+    got = {
+        (p.ref, land.number): land.net.lstrip("/")
+        for p in design.parts.values()
+        for land in p.lands
+        if land.net
+    }
+    assert got == want
+    assert design.parts["U1"].side == "B" and design.parts["J1"].rotation_deg == 90
+    assert design.stackup.copper_layers == ("F.Cu", "In1.Cu", "In2.Cu", "B.Cu")
+    assert design.stackup.board_thickness_mm == 0.8
+    text = pcb.read_text()
+    assert '(generator_version "11.' in text
+    assert '"In1.Cu" power)' in text
+    (plane,) = [z for z in design.zone_outlines if z.net == "GND"]
+    assert plane.layers == ("In1.Cu",) and plane.is_filled
+    assert sum(z.is_keepout for z in design.zone_outlines) == 1
+    assert len(re.findall(r'\(layer "Edge.Cuts"\)', text)) >= 4

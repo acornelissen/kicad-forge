@@ -1,6 +1,6 @@
 """The SWIG pcbnew implementation of kforge.board's plans.
 
-Runs under KiCad's bundled Python 3.9 only: python3.9 _swig39.py PLAN REPORT.
+Runs under KiCad's bundled Python 3.9 only: python3.9 _swig39.py PLAN REPORT MODE.
 No modern syntax, no kforge imports; the plan and the report are plain JSON.
 This is the one file in kforge that imports pcbnew.
 """
@@ -23,12 +23,12 @@ def _layer(board, name):
     return lid
 
 
-def _new_board(create):
+def _new_board(e):
     board = pcbnew.CreateEmptyBoard()
-    if create.get("copper_layers"):
-        board.SetCopperLayerCount(int(create["copper_layers"]))
-    if create.get("thickness_mm"):
-        board.GetDesignSettings().SetBoardThickness(MM(float(create["thickness_mm"])))
+    if e.get("copper_layers"):
+        board.SetCopperLayerCount(int(e["copper_layers"]))
+    if e.get("thickness_nm"):
+        board.GetDesignSettings().SetBoardThickness(int(e["thickness_nm"]))
     return board
 
 
@@ -43,52 +43,17 @@ def _frame_origin(board, plan):
     return board.GetDesignSettings().GetAuxOrigin()
 
 
-def _frame(board, plan, created):
-    """The drawing frame's origin in KiCad coordinates.
-
-    It was kept in the Drill/Place origin alone, which is a setting of the
-    person's: fab guides tell them to move it before exporting, and the
-    next sync then redrew the outline and re-placed every part in the new
-    frame while the tracks stayed. The origin is still set when the frame
-    is first made, so drill and placement files start from the drawing's
-    corner; after that it is theirs to move, and the frame is the one
-    recorded."""
-    ds = board.GetDesignSettings()
-    origin = _frame_origin(board, plan)
-    if created or (not plan.get("kept_frame") and origin.x == 0 and origin.y == 0):
-        origin = pcbnew.VECTOR2I(MM(plan["frame"]["x0_mm"]), MM(plan["frame"]["y0_mm"]))
-        ds.SetAuxOrigin(origin)
-        ds.SetGridOrigin(origin)
-    return origin
+def _xy(p):
+    return pcbnew.VECTOR2I(int(p[0]), int(p[1]))
 
 
-def _pt(origin, x, y):
-    return pcbnew.VECTOR2I(origin.x + MM(x), origin.y - MM(y))
-
-
-def _load(comp):
-    nick, name = comp["footprint"].split(":", 1)
-    fp = pcbnew.FootprintLoad(comp["lib_dir"], name)
+def _load(e):
+    nick, name = e["footprint"].split(":", 1)
+    fp = pcbnew.FootprintLoad(e["lib_dir"], name)
     if fp is None:
-        raise SystemExit("cannot load " + comp["footprint"])
+        raise SystemExit("cannot load " + e["footprint"])
     fp.SetFPID(pcbnew.LIB_ID(nick, name))
     return fp
-
-
-def _own_exclusions(comp, cache):
-    """What a part's library footprint says of itself: (out of the BOM, out
-    of the position files). A test pad or a net tie excludes itself.
-
-    Read from the library, not from the footprint on the board: that one
-    carries whatever an earlier sync set, and telling the two apart is the
-    point. One load per footprint name; the loaded footprint is kept alive
-    in the cache because pcbnew misbehaves when one is freed mid-run.
-    """
-    key = comp["footprint"]
-    if key not in cache:
-        fp = _load(comp)
-        cache[key] = (fp.IsExcludedFromBOM(), fp.IsExcludedFromPosFiles(), fp)
-    return cache[key][:2]
 
 
 def _open(path):
@@ -102,35 +67,43 @@ def _open(path):
     return board
 
 
-def _describe(fp, comp, own):
-    fp.SetReference(comp["ref"])
-    fp.SetValue(comp["value"])
+def _describe(board, fp, d):
+    """Set what kforge says of the part (kforge.board.edits.Describe)."""
+    if d["no_model"]:
+        fp.Models().clear()
+    fp.SetReference(d["ref"])
+    fp.SetValue(d["value"])
     # Which schematic symbol this is. KiCad's Update PCB from Schematic
-    # matches on it and cross-probing follows it; without it every footprint
-    # is unlinked. Only a netlist KiCad wrote can say, so any other leaves
-    # the footprint pointing where it did.
-    if comp.get("path"):
-        fp.SetPath(pcbnew.KIID_PATH(comp["path"]))
-        fp.SetSheetname(comp["sheet"])
-        fp.SetSheetfile(comp["sheet_file"])
-    for key, value in sorted(comp["fields"].items()):
+    # matches on it and cross-probing follows it.
+    if d["path"]:
+        fp.SetPath(pcbnew.KIID_PATH(d["path"]))
+        fp.SetSheetname(d["sheet"])
+        fp.SetSheetfile(d["sheet_file"])
+    for key, value in d["fields"]:
         fp.SetField(key, value)
         # pcbnew adds a new field visible on the silkscreen at the origin;
         # netlist fields are data, as KiCad's own Update PCB treats them.
         fp.GetField(key).SetVisible(False)
-    # Each exclusion is the library footprint's own (a test pad, a net tie)
-    # or the netlist's, set both ways on every sync: only ever switching
-    # them on left a part fitted again out of the position files for good.
-    # A DNP part stays in the BOM, marked DNP, as KiCad's parity check
-    # expects, but is not placed, so it is kept out of the position files.
-    # A part out of the BOM is not bought, so it is not placed either:
-    # KiCad's fiducial footprint excludes itself from the BOM alone, which
-    # left it in the position files for PCB-CPL to refuse.
-    own_bom, own_pos = own
-    out_of_bom = bool(own_bom or comp["exclude_from_bom"])
-    fp.SetDNP(bool(comp["dnp"]))
-    fp.SetExcludedFromBOM(out_of_bom)
-    fp.SetExcludedFromPosFiles(bool(own_pos or comp["dnp"] or out_of_bom))
+    fp.SetDNP(bool(d["dnp"]))
+    fp.SetExcludedFromBOM(bool(d["out_of_bom"]))
+    fp.SetExcludedFromPosFiles(bool(d["out_of_pos"]))
+    nets = dict(d["pads"])
+    for pad in fp.Pads():
+        name = nets.get(pad.GetNumber())
+        if name:
+            net = board.FindNet(name)
+            if net is None:
+                raise SystemExit("no net " + name + " for pad " + pad.GetNumber())
+            pad.SetNet(net)
+        else:
+            pad.SetNetCode(0)
+
+
+def _place(fp, p):
+    if fp.IsFlipped() != bool(p["back"]):
+        fp.Flip(fp.GetPosition(), pcbnew.FLIP_DIRECTION_TOP_BOTTOM)
+    fp.SetPosition(_xy((p["x"], p["y"])))
+    fp.SetOrientation(pcbnew.EDA_ANGLE(float(p["rotation"]), pcbnew.DEGREES_T))
 
 
 def _keep_label(fp, old):
@@ -149,236 +122,6 @@ def _keep_label(fp, old):
     ref.SetVertJustify(was.GetVertJustify())
     ref.SetTextAngle(was.GetTextAngle())
     ref.SetPosition(was.GetPosition())
-
-
-def _nets(board, plan):
-    names = sorted({n for pads in plan["pads"].values() for n in pads.values()})
-    nets = {}
-    for name in names:
-        net = board.FindNet(name)
-        if net is None:
-            net = pcbnew.NETINFO_ITEM(board, name)
-            board.Add(net)
-        nets[name] = net
-    return nets
-
-
-def _shapes(board, plan, origin):
-    targets = sorted({s["target"] for s in plan["shapes"]})
-    for d in list(board.GetDrawings()):
-        if d.GetLayerName() in targets:
-            board.Remove(d)
-    for s in plan["shapes"]:
-        shape = pcbnew.PCB_SHAPE(board)
-        shape.SetLayer(_layer(board, s["target"]))
-        shape.SetWidth(MM(0.05) if s["target"] == "Edge.Cuts" else MM(0.1))
-        if s["kind"] == "line":
-            shape.SetShape(pcbnew.SHAPE_T_SEGMENT)
-            shape.SetStart(_pt(origin, s["x1"], s["y1"]))
-            shape.SetEnd(_pt(origin, s["x2"], s["y2"]))
-        elif s["kind"] == "circle":
-            shape.SetShape(pcbnew.SHAPE_T_CIRCLE)
-            shape.SetCenter(_pt(origin, s["cx"], s["cy"]))
-            shape.SetEnd(_pt(origin, s["cx"] + s["r"], s["cy"]))
-        else:
-            a0, a1 = math.radians(s["start_deg"]), math.radians(s["end_deg"])
-            if a1 < a0:
-                a1 += 2 * math.pi
-            am = (a0 + a1) / 2
-            cx, cy, r = s["cx"], s["cy"], s["r"]
-            pts = [
-                _pt(origin, cx + r * math.cos(a), cy + r * math.sin(a))
-                for a in (a0, am, a1)
-            ]
-            shape.SetShape(pcbnew.SHAPE_T_ARC)
-            shape.SetArcGeometry(*pts)
-        board.Add(shape)
-
-
-def _areas(board, plan, origin):
-    """kforge's zones carry a kforge: name, so a re-sync replaces exactly them.
-    Boards synced while the command was `forge` carry forge: names."""
-    for z in list(board.Zones()):
-        if z.GetZoneName().startswith(("kforge:", "forge:")):
-            board.Delete(z)
-    copper = pcbnew.LSET.AllCuMask(board.GetCopperLayerCount())
-    for a in plan["areas"]:
-        x0, y0, x1, y1 = a["box"]
-        zone = pcbnew.ZONE(board)
-        outline = zone.Outline()
-        outline.NewOutline()
-        # A loop drawn as a polygon (a parts keep-out) keeps its shape;
-        # anything else is the box round it.
-        corners = a.get("points") or ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
-        for x, y in corners:
-            p = _pt(origin, x, y)
-            outline.Append(p.x, p.y)
-        if a["kind"] in ("plane", "pour"):
-            zone.SetZoneName("kforge:" + a["kind"] + ":" + a["net"])
-            if a["kind"] == "pour":
-                # Over the planes, and pads joined whole, not by spokes: a
-                # pour is there to carry current.
-                zone.SetAssignedPriority(1)
-                zone.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL)
-            layers = [_layer(board, name) for name in a["layer"].split(",")]
-            if len(layers) == 1:
-                zone.SetLayer(layers[0])
-            else:
-                lset = pcbnew.LSET()
-                for lid in layers:
-                    lset.AddLayer(lid)
-                zone.SetLayerSet(lset)
-            net = board.FindNet(a["net"])
-            if net is None:
-                raise SystemExit("no net " + a["net"] + " for a " + a["kind"])
-            zone.SetNet(net)
-            zone.SetLocalClearance(MM(a["clearance_mm"]))
-            zone.SetThermalReliefGap(MM(a["thermal_gap_mm"]))
-            zone.SetThermalReliefSpokeWidth(MM(a["spoke_mm"]))
-        elif a["kind"] == "parts":
-            # Footprints out, copper in: tracks may run under an FPC.
-            zone.SetZoneName("kforge:parts-keepout:" + a["name"])
-            zone.SetIsRuleArea(True)
-            outer = pcbnew.LSET()
-            outer.AddLayer(pcbnew.F_Cu)
-            outer.AddLayer(pcbnew.B_Cu)
-            zone.SetLayerSet(outer)
-            zone.SetDoNotAllowTracks(False)
-            zone.SetDoNotAllowVias(False)
-            zone.SetDoNotAllowPads(False)
-            zone.SetDoNotAllowZoneFills(False)
-            zone.SetDoNotAllowFootprints(True)
-        else:
-            zone.SetZoneName("kforge:keepout:" + a["name"])
-            zone.SetIsRuleArea(True)
-            zone.SetLayerSet(copper)
-            zone.SetDoNotAllowTracks(True)
-            zone.SetDoNotAllowVias(True)
-            zone.SetDoNotAllowPads(True)
-            zone.SetDoNotAllowZoneFills(True)
-            zone.SetDoNotAllowFootprints(False)
-        board.Add(zone)
-
-
-def main(plan_path, report_path):
-    with open(plan_path) as f:
-        plan = json.load(f)
-    path = plan["pcb"]
-    created = not os.path.exists(path)
-    board = _new_board(plan["create"]) if created else _open(path)
-    origin = _frame(board, plan, created)
-    report = {"added": [], "replaced": [], "removed": [], "placed": [], "parked": []}
-    report["frame"] = [origin.x, origin.y]
-
-    wanted = {c["ref"]: c for c in plan["components"]}
-    on_board = {fp.GetReference(): fp for fp in board.GetFootprints()}
-    # Removing a footprint corrupts SWIG's type registry for the rest of the
-    # process: the next SetText on any field fails. So nothing is removed
-    # until every other change is made; see the end of this function.
-    doomed = []
-    for ref in sorted(set(on_board) - set(wanted)):
-        doomed.append(on_board.pop(ref))
-        report["removed"].append(ref)
-
-    # A lock is someone saying "do not move this". Checked before anything is
-    # changed: a placement that would move a locked part stops the sync. One
-    # that puts it where it already is passes, since the same placement file
-    # is replayed on every sync.
-    held = []
-    for ref, (x, y, rot, side) in sorted(plan["placements"].items()):
-        fp = on_board.get(ref)
-        if fp is None or not fp.IsLocked():
-            continue
-        at, to = fp.GetPosition(), _pt(origin, x, y)
-        turn = (fp.GetOrientationDegrees() - float(rot)) % 360.0
-        stays = (
-            abs(at.x - to.x) <= MM(0.001)
-            and abs(at.y - to.y) <= MM(0.001)
-            and min(turn, 360.0 - turn) < 0.01
-            and fp.IsFlipped() == (side == "B")
-        )
-        if not stays:
-            held.append(ref)
-    if held:
-        raise SystemExit(
-            ", ".join(held)
-            + (" is" if len(held) == 1 else " are")
-            + " locked on the board and the placements would move "
-            + ("it" if len(held) == 1 else "them")
-            + ". Unlock in KiCad, or take the part out of the placement file"
-        )
-
-    nets = _nets(board, plan)
-    current = {}
-    library = {}
-    for ref in sorted(wanted):
-        comp = wanted[ref]
-        old = on_board.get(ref)
-        if (
-            old is not None
-            and old.GetFPIDAsString() == comp["footprint"]
-            and not plan["refresh"]
-        ):
-            fp = old
-        else:
-            fp = _load(comp)
-            # On the board before anything else: pcbnew segfaults flipping a
-            # footprint that belongs to no board. Then flip, then place and
-            # orient, the same order as the placement loop below.
-            board.Add(fp)
-            if old is not None:
-                if old.IsFlipped():
-                    fp.Flip(fp.GetPosition(), pcbnew.FLIP_DIRECTION_TOP_BOTTOM)
-                fp.SetPosition(old.GetPosition())
-                fp.SetOrientation(old.GetOrientation())
-                fp.SetLocked(old.IsLocked())  # a new copy of a part that stays
-                fp.SetPath(old.GetPath())  # and is still the same symbol
-                fp.SetSheetname(old.GetSheetname())
-                fp.SetSheetfile(old.GetSheetfile())
-                _keep_label(fp, old)
-                doomed.append(old)
-                report["replaced"].append(ref)
-            else:
-                fp.SetPosition(origin)
-                report["added"].append(ref)
-        current[ref] = fp
-        if comp.get("no_model"):
-            fp.Models().clear()
-        _describe(fp, comp, _own_exclusions(comp, library))
-        pads = plan["pads"].get(ref, {})
-        for pad in fp.Pads():
-            name = pads.get(pad.GetNumber())
-            if name:
-                pad.SetNet(nets[name])
-            else:
-                pad.SetNetCode(0)
-
-    for ref, (x, y, rot, side) in sorted(plan["placements"].items()):
-        # Not FindFootprintByReference: a replaced part's doomed old footprint
-        # shares its reference until the removals at the end.
-        fp = current[ref]
-        want_back = side == "B"
-        if fp.IsFlipped() != want_back:
-            fp.Flip(fp.GetPosition(), pcbnew.FLIP_DIRECTION_TOP_BOTTOM)
-        fp.SetPosition(_pt(origin, x, y))
-        fp.SetOrientation(pcbnew.EDA_ANGLE(float(rot), pcbnew.DEGREES_T))
-        report["placed"].append(ref)
-
-    report["parked"] = sorted(r for r in report["added"] if r not in plan["placements"])
-    _park(board, [current[r] for r in report["parked"]], origin)
-
-    for name in plan.get("power_layers", []):
-        board.SetLayerType(_layer(board, name), pcbnew.LT_POWER)
-    if plan["shapes"]:
-        _shapes(board, plan, origin)
-
-    for fp in doomed:
-        board.Remove(fp)
-    board.BuildConnectivity()
-    pcbnew.SaveBoard(path, board)
-
-    with open(report_path, "w") as f:
-        json.dump(report, f)
 
 
 def _park(board, footprints, origin):
@@ -410,18 +153,91 @@ def _park(board, footprints, origin):
         row = max(row, h)
 
 
-def pour(plan_path, report_path):
-    """Second pass, in a fresh process: redraw kforge's zones on the board as
-    saved. The filler reads net-class clearances from the project, which a
-    board built in memory lacks (it segfaults), and pcbnew will not load a
-    second board in one process."""
-    with open(plan_path) as f:
-        plan = json.load(f)
-    board = _open(plan["pcb"])
-    _areas(board, plan, _frame(board, plan, False))
-    pcbnew.SaveBoard(plan["pcb"], board)
-    with open(report_path, "w") as f:
-        json.dump({}, f)
+def _add_footprint(board, e, by_uuid, doomed):
+    """Load a footprint and put it on the board. On the board before
+    anything else: pcbnew segfaults flipping a footprint that belongs to
+    no board. Then flip, then place and orient."""
+    fp = _load(e)
+    board.Add(fp)
+    old = by_uuid[e["replaces"]] if e["replaces"] else None
+    if old is not None:
+        if old.IsFlipped():
+            fp.Flip(fp.GetPosition(), pcbnew.FLIP_DIRECTION_TOP_BOTTOM)
+        fp.SetPosition(old.GetPosition())
+        fp.SetOrientation(old.GetOrientation())
+        fp.SetLocked(old.IsLocked())  # a new copy of a part that stays
+        fp.SetPath(old.GetPath())  # and is still the same symbol
+        fp.SetSheetname(old.GetSheetname())
+        fp.SetSheetfile(old.GetSheetfile())
+        _keep_label(fp, old)
+        doomed.append(old)
+    else:
+        fp.SetPosition(_xy(e["at"]))
+    _describe(board, fp, e["describe"])
+    if e["place"]:
+        _place(fp, e["place"])
+    return fp
+
+
+def _add_shape(board, s):
+    shape = pcbnew.PCB_SHAPE(board)
+    shape.SetLayer(_layer(board, s["layer"]))
+    shape.SetWidth(int(s["width"]))
+    pts = [_xy(p) for p in s["points"]]
+    if s["kind"] == "line":
+        shape.SetShape(pcbnew.SHAPE_T_SEGMENT)
+        shape.SetStart(pts[0])
+        shape.SetEnd(pts[1])
+    elif s["kind"] == "circle":
+        shape.SetShape(pcbnew.SHAPE_T_CIRCLE)
+        shape.SetCenter(pts[0])
+        shape.SetEnd(pts[1])
+    else:
+        shape.SetShape(pcbnew.SHAPE_T_ARC)
+        shape.SetArcGeometry(*pts)
+    board.Add(shape)
+
+
+def _layer_set(board, names):
+    lset = pcbnew.LSET()
+    for name in names:
+        lset.AddLayer(_layer(board, name))
+    return lset
+
+
+def _add_zone(board, z):
+    zone = pcbnew.ZONE(board)
+    outline = zone.Outline()
+    outline.NewOutline()
+    for x, y in z["points"]:
+        outline.Append(int(x), int(y))
+    zone.SetZoneName(z["name"])
+    if z["rule_area"]:
+        forbid = set(z["forbid"])
+        zone.SetIsRuleArea(True)
+        zone.SetLayerSet(_layer_set(board, z["layers"]))
+        zone.SetDoNotAllowTracks("tracks" in forbid)
+        zone.SetDoNotAllowVias("vias" in forbid)
+        zone.SetDoNotAllowPads("pads" in forbid)
+        zone.SetDoNotAllowZoneFills("zones" in forbid)
+        zone.SetDoNotAllowFootprints("footprints" in forbid)
+    else:
+        if z["priority"]:
+            zone.SetAssignedPriority(int(z["priority"]))
+        if z["full_pads"]:
+            zone.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL)
+        if len(z["layers"]) == 1:
+            zone.SetLayer(_layer(board, z["layers"][0]))
+        else:
+            zone.SetLayerSet(_layer_set(board, z["layers"]))
+        net = board.FindNet(z["net"])
+        if net is None:
+            raise SystemExit("no net " + z["net"] + " for " + z["name"])
+        zone.SetNet(net)
+        zone.SetLocalClearance(int(z["clearance"]))
+        zone.SetThermalReliefGap(int(z["thermal_gap"]))
+        zone.SetThermalReliefSpokeWidth(int(z["spoke"]))
+    board.Add(zone)
 
 
 def export_dsn(plan_path, report_path):
@@ -1388,32 +1204,98 @@ def widen(plan_path, report_path):
 
 
 def apply(plan_path, report_path):
-    """Carry out kforge.board.edits' primitives in one save. Every item an
-    edit names is looked up before any is changed, so a missing one leaves
-    the board as it was."""
+    """Carry out kforge.board.edits' primitives, in order, in one save.
+    Every item an edit names is looked up before any is changed, so a
+    missing one leaves the board as it was. Footprints are removed last:
+    removing one corrupts SWIG's type registry for the rest of the
+    process, and the next SetText on any field fails."""
     with open(plan_path) as f:
         plan = json.load(f)
-    board = _open(plan["pcb"])
+    edits = plan["edits"]
+    if edits and edits[0]["op"] == "new_board":
+        board, edits = _new_board(edits[0]), edits[1:]
+    else:
+        board = _open(plan["pcb"])
     by_uuid = {}
-    for item in list(board.GetTracks()) + list(board.Zones()):
+    footprints = set()
+    for fp in board.GetFootprints():
+        by_uuid[fp.m_Uuid.AsString()] = fp
+        footprints.add(fp.m_Uuid.AsString())
+    for item in (
+        list(board.GetTracks()) + list(board.Zones()) + list(board.GetDrawings())
+    ):
         by_uuid[item.m_Uuid.AsString()] = item
-    for e in plan["edits"]:
-        if e["op"] not in ("remove", "lock"):
+    for e in edits:
+        if e["op"] not in _APPLY:
             raise SystemExit("kforge cannot apply an edit of kind " + e["op"])
-        for u in e["uuids"]:
+        named = list(e.get("uuids", []))
+        if e["op"] == "update_footprint":
+            named.append(e["uuid"])
+        if e["op"] == "add_footprint" and e["replaces"]:
+            named.append(e["replaces"])
+        for u in named:
             if u not in by_uuid:
                 raise SystemExit("no track, via or zone " + u + " on the board")
-    applied = 0
-    for e in plan["edits"]:
-        for u in e["uuids"]:
-            if e["op"] == "remove":
-                board.Delete(by_uuid.pop(u))
-            else:
+    applied, doomed, made, parts = 0, [], {}, False
+    for e in edits:
+        op = e["op"]
+        if op == "remove":
+            for u in e["uuids"]:
+                item = by_uuid.pop(u)
+                if u in footprints:
+                    doomed.append(item)
+                else:
+                    board.Delete(item)
+        elif op == "lock":
+            for u in e["uuids"]:
                 by_uuid[u].SetLocked(e["locked"])
-            applied += 1
+        elif op == "set_origin":
+            ds = board.GetDesignSettings()
+            ds.SetAuxOrigin(_xy((e["x"], e["y"])))
+            ds.SetGridOrigin(_xy((e["x"], e["y"])))
+        elif op == "set_layer_type":
+            if e["kind"] != "power":
+                raise SystemExit("kforge cannot type a layer " + e["kind"])
+            board.SetLayerType(_layer(board, e["layer"]), pcbnew.LT_POWER)
+        elif op == "enable_layers":
+            on = board.GetEnabledLayers()
+            for name in e["layers"]:
+                on.AddLayer(_layer(board, name))
+            board.SetEnabledLayers(on)
+        elif op == "add_nets":
+            for name in e["names"]:
+                if board.FindNet(name) is None:
+                    board.Add(pcbnew.NETINFO_ITEM(board, name))
+        elif op == "add_footprint":
+            made[e["describe"]["ref"]] = _add_footprint(board, e, by_uuid, doomed)
+            parts = True
+        elif op == "update_footprint":
+            fp = by_uuid[e["uuid"]]
+            _describe(board, fp, e["describe"])
+            if e["place"]:
+                _place(fp, e["place"])
+            parts = True
+        elif op == "park":
+            _park(board, [made[r] for r in e["refs"]], _xy(e["origin"]))
+        elif op == "add_shape":
+            _add_shape(board, e)
+        elif op == "add_zone":
+            _add_zone(board, e)
+        applied += 1
+    for fp in doomed:
+        board.Remove(fp)
+    if parts or doomed:
+        board.BuildConnectivity()
     pcbnew.SaveBoard(plan["pcb"], board)
     with open(report_path, "w") as f:
         json.dump({"applied": applied}, f)
+
+
+_APPLY = (
+    "remove", "lock", "set_origin", "set_layer_type", "enable_layers",
+    "add_nets", "add_footprint", "update_footprint", "park", "add_shape",
+    "add_zone",
+)  # fmt: skip
 
 
 def _label_spots(box, lw, lh, gap):
@@ -1930,8 +1812,6 @@ def join(plan_path, report_path):
 
 
 MODES = {
-    "sync": main,
-    "pour": pour,
     "export_dsn": export_dsn,
     "import_ses": import_ses,
     "stitch": stitch,
@@ -1973,7 +1853,7 @@ def _seed(plan_path, mode):
 
 
 if __name__ == "__main__":
-    _mode = sys.argv[3] if len(sys.argv) > 3 else "sync"
+    _mode = sys.argv[3]
     _seed(sys.argv[1], _mode)
     MODES[_mode](sys.argv[1], sys.argv[2])
     # Everything is saved and reported. pcbnew can segfault destroying a board

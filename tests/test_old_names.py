@@ -131,12 +131,12 @@ def test_render_may_replace_a_sheet_drawn_under_the_old_name(tmp_path):
 
 
 def test_zones_named_under_the_old_prefix_are_still_ours(tmp_path):
-    from kforge.board import _has_forge_zones
+    from kforge.board.sync_plan import read_board
 
     pcb = tmp_path / "b.kicad_pcb"
     pcb.write_text('(kicad_pcb (zone (name "forge:plane:GND")))')
-    assert _has_forge_zones(pcb)
+    assert read_board(pcb).zones
     pcb.write_text('(kicad_pcb (zone (name "kforge:plane:GND")))')
-    assert _has_forge_zones(pcb)
+    assert read_board(pcb).zones
     pcb.write_text('(kicad_pcb (zone (name "GND")))')
-    assert not _has_forge_zones(pcb)
+    assert not read_board(pcb).zones

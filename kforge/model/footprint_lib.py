@@ -312,6 +312,20 @@ def load_footprint(path: Path) -> LibraryFootprint:
     )
 
 
+def own_exclusions(path: Path) -> tuple[bool, bool]:
+    """What a library footprint says of itself: (out of the BOM, out of the
+    position files), as KiCad reads its (attr ...). A test pad or a net tie
+    excludes itself. A file from before KiCad 6 says (attr virtual) for
+    both, which KiCad still reads that way."""
+    attr = footprint_node(parse_file(path), path).first("attr")
+    words = set(attr.atoms()) if attr is not None else set()
+    virtual = "virtual" in words
+    return (
+        virtual or "exclude_from_bom" in words,
+        virtual or "exclude_from_pos_files" in words,
+    )
+
+
 def find_footprint_libraries(repo: Path) -> list[Path]:
     return sorted(
         p

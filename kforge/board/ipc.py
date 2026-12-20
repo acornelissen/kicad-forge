@@ -17,17 +17,19 @@ which KiCad 10 cannot open.
 from __future__ import annotations
 
 import hashlib
+import re
 import uuid
 from pathlib import Path
 
 from kforge import ForgeError
 from kforge.kicad import _run as _cli
 from kforge.kicad import kicad_cli
+from kforge.sexpr import child_span
 
 # Steps this backend carries out. Any other is refused.
 MODES = frozenset({"apply", "export_dsn", "import_ses"})
 # The commands that run on KiCad 11 because of them, for kforge doctor.
-COMMANDS = ("board unroute", "board clean", "board route")
+COMMANDS = ("board sync", "board unroute", "board clean", "board route")
 
 # A headless server loads KiCad's libraries before it answers.
 _TIMEOUT_MS = 120_000
@@ -58,6 +60,15 @@ class IpcBackend:
                 "later, which is not installed; install the version in "
                 "kforge's .github/kicad-python.txt"
             ) from e
+        # What the ids of new items follow from: the board as the step found
+        # it, before anything here writes it.
+        seed = _seed(plan.get("seed_pcb") or pcb, plan.get("seed_step", mode))
+        edits = list(plan.get("edits", []))
+        new = edits[0] if edits and edits[0]["op"] == "new_board" else None
+        if new is not None:
+            _create(KiCad, pcb, new)
+        settings = _Settings.of(edits, new)
+        settings.write(pcb)
         with KiCad(
             headless=True,
             file_path=str(pcb),
@@ -65,24 +76,146 @@ class IpcBackend:
             timeout_ms=_TIMEOUT_MS,
         ) as kicad:
             if mode == "import_ses":
-                seed = _seed(plan.get("seed_pcb") or pcb, plan.get("seed_step", mode))
                 return import_ses(kicad, kicad.get_board(), plan["ses"], seed)
-            return apply(kicad.get_board(), plan["edits"])
+            rest = [e for e in edits if e["op"] not in ("new_board", "set_layer_type")]
+            report = apply(kicad.get_board(), rest, seed, kicad)
+        settings.check(pcb)
+        return report
 
 
-def apply(board, edits: list[dict]) -> dict:
+def _create(KiCad, pcb: Path, e: dict) -> None:
+    """A new board, saved with its copper layer count. KiCad's server needs
+    no file to start; it makes a project for the board when there is none."""
+    from kipy.proto.common.types import base_types_pb2
+
+    with KiCad(
+        headless=True, kicad_cli_path=kicad_cli(), timeout_ms=_TIMEOUT_MS
+    ) as kicad:
+        kicad.create_document(str(pcb), base_types_pb2.DocumentType.DOCTYPE_PCB)
+        board = kicad.get_board()
+        if e.get("copper_layers"):
+            board.set_enabled_layers(
+                int(e["copper_layers"]), board.get_enabled_layers()
+            )
+        board.save()
+
+
+class _Settings:
+    """Board settings KiCad 11's API cannot write: a board's thickness
+    (UpdateBoardStackup has no handler in 11.0.0-rc1) and a layer's type
+    (no message carries it). Each is one token in the board file, written
+    before KiCad opens the board, then read back from the board KiCad
+    saves: if KiCad did not keep it, the step fails."""
+
+    def __init__(self, thickness_nm: int | None, types: dict[str, str]):
+        self.thickness_nm = thickness_nm
+        self.types = types
+
+    @classmethod
+    def of(cls, edits: list[dict], new: dict | None) -> _Settings:
+        return cls(
+            (new or {}).get("thickness_nm"),
+            {e["layer"]: e["kind"] for e in edits if e["op"] == "set_layer_type"},
+        )
+
+    def write(self, pcb: Path) -> None:
+        if self.thickness_nm is None and not self.types:
+            return
+        text = pcb.read_text()
+        if self.thickness_nm is not None:
+            general = child_span(text, 0, len(text), "general")
+            th = child_span(text, *general, "thickness") if general else None
+            if th is None:
+                raise ForgeError(f"{pcb.name} declares no thickness in (general ...)")
+            mm = f"{round(self.thickness_nm / 1e6, 6):g}"
+            text = text[: th[0]] + f"(thickness {mm})" + text[th[1] :]
+        for name, kind in self.types.items():
+            layers = child_span(text, 0, len(text), "layers")
+            if layers is None:
+                raise ForgeError(f"{pcb.name} has no (layers ...) table")
+            block = text[layers[0] : layers[1]]
+            entry = re.compile(r'(\(\d+\s+"' + re.escape(name) + r'"\s+)[a-z_]+')
+            if not entry.search(block):
+                raise ForgeError(f"unknown layer {name}")
+            block = entry.sub(lambda m, kind=kind: m.group(1) + kind, block, count=1)
+            text = text[: layers[0]] + block + text[layers[1] :]
+        pcb.write_text(text)
+
+    def check(self, pcb: Path) -> None:
+        if self.thickness_nm is None and not self.types:
+            return
+        from kforge.board.sync_plan import read_board
+        from kforge.model.from_pcb import load_pcb
+
+        if self.thickness_nm is not None:
+            got = load_pcb(pcb).stackup.board_thickness_mm
+            if got is None or round(got * 1e6) != self.thickness_nm:
+                raise ForgeError(
+                    f"KiCad 11 did not keep the board's thickness: {got} mm"
+                )
+        types = read_board(pcb).layer_types
+        for name, kind in self.types.items():
+            if types.get(name) != kind:
+                raise ForgeError(
+                    f"KiCad 11 did not keep {name} typed {kind}: {types.get(name)}"
+                )
+
+
+def _layer(name: str) -> int:
+    """KiCad's own layer name, such as "In1.Cu" or "User.1", as the API's."""
+    from kipy.proto.board.board_types_pb2 import BoardLayer
+
+    try:
+        return BoardLayer.Value("BL_" + name.replace(".", "_"))
+    except ValueError:
+        raise ForgeError(f"unknown layer {name}") from None
+
+
+def _v(p):
+    from kipy.geometry import Vector2
+
+    return Vector2.from_xy(int(p[0]), int(p[1]))
+
+
+def apply(board, edits: list[dict], seed: str = "", kicad=None) -> dict:
     """Carry out the edits on an open board and save it. Every item an edit
-    names is looked up before any is changed."""
+    names is looked up before any is changed. New items get ids that follow
+    from `seed` and what they are (named), as on KiCad 10 they follow from
+    its seeded generator."""
+    ops = {e["op"] for e in edits}
+    unknown = ops - set(_OPS)
+    if unknown:
+        raise ForgeError(f"kforge cannot apply an edit of kind {min(unknown)}")
     items = {
         item.id.value: item
         for item in [*board.get_tracks(), *board.get_vias(), *board.get_zones()]
     }
+    named_ = []
     for e in edits:
-        if e["op"] not in ("remove", "lock"):
-            raise ForgeError(f"kforge cannot apply an edit of kind {e['op']}")
-        missing = [u for u in e["uuids"] if u not in items]
-        if missing:
-            raise ForgeError(f"no track, via or zone {missing[0]} on the board")
+        named_ += e.get("uuids", [])
+        named_ += [e["uuid"]] if e["op"] == "update_footprint" else []
+        if e["op"] == "add_footprint" and e["replaces"]:
+            named_.append(e["replaces"])
+    # Footprints and drawings only when an edit needs them: board route
+    # applies edits to the routing alone, on boards of hundreds of parts.
+    footprints = {}
+    if ops & {"add_footprint", "update_footprint"} or any(
+        u not in items for u in named_
+    ):
+        footprints = {fp.id.value: fp for fp in board.get_footprints()}
+        items.update({s.id.value: s for s in board.get_shapes()})
+        items.update(footprints)
+    missing = [u for u in named_ if u not in items]
+    if missing:
+        raise ForgeError(f"no track, via or zone {missing[0]} on the board")
+    applied = 0
+    for e in edits:
+        if e["op"] == "set_origin":
+            _set_origin(board, e)
+            applied += 1
+        elif e["op"] == "enable_layers":
+            _enable_layers(board, e["layers"])
+            applied += 1
     locked = []
     for e in edits:
         if e["op"] == "lock":
@@ -91,18 +224,376 @@ def apply(board, edits: list[dict]) -> dict:
                 locked.append(items[u])
     if locked:
         board.update_items(locked)
-    doomed = [items[u] for e in edits if e["op"] == "remove" for u in e["uuids"]]
-    if doomed:
-        board.remove_items(doomed)
+    applied += len(locked)
+    applied += _footprints(board, edits, footprints, seed, kicad)
+    doomed = [u for e in edits if e["op"] == "remove" for u in e["uuids"]]
+    now = [items[u] for u in doomed if u not in footprints]
+    if now:
+        board.remove_items(now)
+    new = [_shape(e) for e in edits if e["op"] == "add_shape"]
+    new += [_zone(e) for e in edits if e["op"] == "add_zone"]
+    if new:
+        board.create_items(named(new, seed))
+    # Footprints go last, as on KiCad 10, once every other edit is made.
+    gone = [items[u] for u in doomed if u in footprints]
+    gone += [footprints[e["replaces"]] for e in edits
+             if e["op"] == "add_footprint" and e["replaces"]]  # fmt: skip
+    if gone:
+        board.remove_items(gone)
     board.save()
-    return {"applied": len(locked) + len(doomed)}
+    return {"applied": applied + len(doomed) + len(new)}
+
+
+_OPS = (
+    "remove", "lock", "set_origin", "enable_layers", "add_nets", "add_footprint",
+    "update_footprint", "park", "add_shape", "add_zone",
+)  # fmt: skip
+
+
+def _enable_layers(board, names: list[str]) -> None:
+    """Turn the named layers on, and keep every layer on that was. Only
+    layers other than copper: a copper layer is one of the board's count."""
+    from kipy.proto.board.board_types_pb2 import BoardLayer
+
+    on = list(board.get_enabled_layers())
+    on += [_layer(n) for n in names if _layer(n) not in on]
+    other = [n for n in on if not BoardLayer.Name(n).endswith("_Cu")]
+    board.set_enabled_layers(board.get_copper_layer_count(), other)
+
+
+def _set_origin(board, e: dict) -> None:
+    from kipy.proto.board.board_commands_pb2 import BoardOriginType
+
+    at = _v((e["x"], e["y"]))
+    board.set_origin(BoardOriginType.BOT_DRILL, at)
+    board.set_origin(BoardOriginType.BOT_GRID, at)
+
+
+def _footprints(board, edits: list[dict], footprints: dict, seed: str, kicad) -> int:
+    """Add, describe, place and park footprints. Nets need no edit of their
+    own here: naming one on a pad makes it."""
+    adds = [e for e in edits if e["op"] == "add_footprint"]
+    updates = [e for e in edits if e["op"] == "update_footprint"]
+    if not adds and not updates:
+        return 0
+    from kipy.board_types import FootprintInstance
+    from kipy.errors import ApiError
+    from kipy.geometry import Angle
+    from kipy.proto.board.board_types_pb2 import BoardLayer
+
+    if adds:
+        if kicad is None:
+            raise ForgeError("adding footprints needs KiCad's libraries")
+        # A headless server has no library loaded until asked.
+        kicad.load_all_libraries()
+        kicad.wait_for_libraries(timeout_s=_TIMEOUT_MS / 1000)
+    made = {}
+    for e in adds:
+        old = footprints.get(e["replaces"]) if e["replaces"] else None
+        if e["place"]:
+            at = (e["place"]["x"], e["place"]["y"])
+            back, turn = e["place"]["back"], e["place"]["rotation"]
+        elif old is not None:
+            at = (old.position.x, old.position.y)
+            back, turn = old.layer == BoardLayer.BL_B_Cu, old.orientation.degrees
+        else:
+            at, back, turn = e["at"], False, 0.0
+        try:
+            # KiCad 11 turns it, then flips it to the back, which leaves it
+            # turned 180 less the turn: given 180 less the turn wanted, it
+            # ends there (measured on 11.0.0-rc1 at 0, 30, 90 and 180).
+            fp = board.place_footprint_from_library(
+                e["footprint"],
+                _v(at),
+                Angle.from_degrees(180.0 - turn if back else turn),
+                BoardLayer.BL_B_Cu if back else BoardLayer.BL_F_Cu,
+            )
+        except ApiError as err:
+            raise ForgeError(
+                f"{e['describe']['ref']}: KiCad 11 could not place {e['footprint']} "
+                f"from its library tables ({err}); kforge found it in {e['lib_dir']}, "
+                "so add that library to KiCad's footprint library table"
+            ) from None
+        if _off(fp.orientation.degrees, turn):
+            raise ForgeError(
+                f"{e['describe']['ref']}: KiCad turned it {fp.orientation.degrees:g} "
+                f"degrees where kforge asked {turn:g}; this KiCad flips a "
+                "footprint other than 11.0.0-rc1 did, so kforge stops"
+            )
+        proto = fp.proto
+        if old is not None:
+            proto.locked = old.proto.locked
+            proto.symbol_path.CopyFrom(old.proto.symbol_path)
+            proto.symbol_sheet_name = old.proto.symbol_sheet_name
+            proto.symbol_sheet_filename = old.proto.symbol_sheet_filename
+            _keep_label(proto, old.proto)
+        _describe(proto, e["describe"])
+        made[e["describe"]["ref"]] = FootprintInstance(proto)
+    changed = []
+    for e in updates:
+        fp = footprints[e["uuid"]]
+        place = e["place"]
+        if place and (fp.layer == BoardLayer.BL_B_Cu) != place["back"]:
+            from kipy.proto.board.board_commands_pb2 import BoardFlipDirection
+
+            board.flip_items([fp], BoardFlipDirection.BFD_TOP_BOTTOM)
+            fp = next(f for f in board.get_footprints() if f.id.value == e["uuid"])
+        if place:
+            fp.position = _v((place["x"], place["y"]))
+            fp.orientation = Angle.from_degrees(place["rotation"])
+        proto = fp.proto
+        _describe(proto, e["describe"])
+        changed.append(FootprintInstance(proto))
+    for e in edits:
+        if e["op"] == "park":
+            _park(board, [made[r] for r in e["refs"]], e["origin"])
+    if made:
+        # KiCad gives a placed footprint and everything in it new random
+        # ids, and keeps the ids a client names only on an update: so the
+        # footprint goes back in under a named id, and its contents are
+        # named by an update.
+        placed = list(made.values())
+        board.remove_items(placed)
+        for fp in placed:
+            fp.proto.id.value = _name(
+                seed, "footprint", fp.proto.reference_field.text.text.text
+            )
+        created = board.create_items(placed)
+        changed += [_name_contents(fp, seed) for fp in created]
+    if changed:
+        board.update_items(changed)
+    return len(adds) + len(updates)
+
+
+def _off(a: float, b: float) -> bool:
+    """Whether two turns differ, in degrees, any way round."""
+    d = (a - b) % 360.0
+    return min(d, 360.0 - d) > 1e-6
+
+
+def _name(seed: str, *parts: str) -> str:
+    digest = hashlib.sha256("\0".join((seed, *parts)).encode()).digest()
+    return str(uuid.UUID(bytes=digest[:16], version=4))
+
+
+def _name_contents(fp, seed: str):
+    """The footprint with each item in it named from its own id and place:
+    every kind KiCad 11 serialises with an id, so a kind added later (11's
+    reference points were) is named too, not left random."""
+    from kipy.board_types import FootprintInstance
+    from kipy.proto.board import board_types_pb2 as bt
+
+    proto = fp.proto
+    own = proto.id.value
+    for key in (
+        "reference_field",
+        "value_field",
+        "datasheet_field",
+        "description_field",
+    ):
+        getattr(proto, key).text.id.value = _name(own, key)
+    for n, any_ in enumerate(proto.definition.items):
+        kind = getattr(bt, any_.TypeName().rpartition(".")[2], None)
+        if kind is None:
+            raise ForgeError(
+                f"KiCad put a {any_.TypeName()} in a footprint, which kforge "
+                "cannot name; the board would not be the same twice"
+            )
+        item = kind()
+        any_.Unpack(item)
+        # A field's own id is its number; its item id is on its text.
+        holder = item.text if kind is bt.Field else item
+        field = holder.DESCRIPTOR.fields_by_name.get("id")
+        if field is not None and field.message_type.name == "KIID":
+            holder.id.value = _name(own, str(n))
+            any_.Pack(item)
+    return FootprintInstance(proto)
+
+
+def _describe(proto, d: dict) -> None:
+    """Set what kforge says of the part (kforge.board.edits.Describe) on a
+    footprint's message."""
+    from kipy.proto.board import board_types_pb2 as bt
+    from kipy.proto.common.types import enums_pb2 as enums
+
+    proto.reference_field.text.text.text = d["ref"]
+    proto.value_field.text.text.text = d["value"]
+    if d["path"]:
+        del proto.symbol_path.path[:]
+        for part in d["path"].strip("/").split("/"):
+            proto.symbol_path.path.add().value = part
+        proto.symbol_sheet_name = d["sheet"]
+        proto.symbol_sheet_filename = d["sheet_file"]
+    own = {
+        "Reference": proto.reference_field,
+        "Value": proto.value_field,
+        "Datasheet": proto.datasheet_field,
+        "Description": proto.description_field,
+    }
+    items = proto.definition.items
+    fields = {}
+    for any_ in items:
+        if any_.Is(bt.Field.DESCRIPTOR):
+            f = bt.Field()
+            any_.Unpack(f)
+            fields[f.name] = (any_, f)
+    for key, value in d["fields"]:
+        if key in own:
+            own[key].text.text.text = value
+            own[key].visible = False
+            continue
+        any_, f = fields.get(key, (None, None))
+        if f is None:
+            # Where KiCad 10's pcbnew puts a field it adds: on the
+            # footprint's own spot, on the silkscreen of its side.
+            f = bt.Field()
+            f.name = key
+            f.text.layer = (
+                bt.BoardLayer.BL_B_SilkS
+                if proto.layer == bt.BoardLayer.BL_B_Cu
+                else bt.BoardLayer.BL_F_SilkS
+            )
+            f.text.text.position.CopyFrom(proto.position)
+            # A message's defaults are not a new field's: say KiCad's own
+            # (1.27 mm, upright, centred, single-spaced) as pcbnew makes it.
+            a = f.text.text.attributes
+            a.angle.value_degrees = proto.orientation.value_degrees
+            a.size.x_nm = a.size.y_nm = 1_270_000
+            a.keep_upright = True
+            a.line_spacing = 1.0
+            a.horizontal_alignment = enums.HorizontalAlignment.HA_CENTER
+            a.vertical_alignment = enums.VerticalAlignment.VA_CENTER
+            any_ = items.add()
+        f.text.text.text = value
+        f.visible = False
+        any_.Pack(f)
+    attrs = proto.attributes
+    attrs.do_not_populate = bool(d["dnp"])
+    attrs.exclude_from_bill_of_materials = bool(d["out_of_bom"])
+    attrs.exclude_from_position_files = bool(d["out_of_pos"])
+    nets = dict(d["pads"])
+    keep = []
+    for any_ in items:
+        if any_.Is(bt.Pad.DESCRIPTOR):
+            pad = bt.Pad()
+            any_.Unpack(pad)
+            pad.net.name = nets.get(pad.number, "")
+            any_.Pack(pad)
+        if d["no_model"] and any_.Is(bt.Footprint3DModel.DESCRIPTOR):
+            continue
+        keep.append(any_)
+    if len(keep) != len(items):
+        del items[:]
+        items.extend(keep)
+
+
+def _keep_label(proto, old) -> None:
+    """Put the new copy's reference label where the old one's was, as KiCad
+    10's sync does (_swig39._keep_label)."""
+    new, was = proto.reference_field, old.reference_field
+    new.text.layer = was.text.layer
+    new.visible = was.visible
+    a, b = new.text.text.attributes, was.text.text.attributes
+    a.size.CopyFrom(b.size)
+    a.stroke_width.CopyFrom(b.stroke_width)
+    a.horizontal_alignment = b.horizontal_alignment
+    a.vertical_alignment = b.vertical_alignment
+    a.angle.CopyFrom(b.angle)
+    new.text.text.position.CopyFrom(was.text.text.position)
+
+
+def _park(board, footprints: list, origin) -> None:
+    """New parts with no placement, in rows below the board's edges, as
+    KiCad 10's sync lays them (_swig39._park)."""
+    from kipy.proto.board import board_commands_pb2 as bc
+
+    if not footprints:
+        return
+    cmd = bc.GetBoardBoundingBox()
+    cmd.board.CopyFrom(board.document)
+    cmd.mode = bc.BoardBoundingBoxMode.BBBM_BOARD_EDGES_ONLY
+    edges = board._kicad.send(cmd, bc.BoardBoundingBoxResponse).box
+    if edges.size.x_nm > 0:
+        left = edges.position.x_nm
+        top = edges.position.y_nm + edges.size.y_nm + 5_000_000
+        width = edges.size.x_nm
+    else:
+        left, top, width = int(origin[0]), int(origin[1]) + 5_000_000, 0
+    width = max(width, 50_000_000)
+    gap = 1_000_000
+    x, y, row = left, top, 0
+    boxes = board.get_item_bounding_box(footprints, include_text=False)
+    for fp, box in zip(footprints, boxes, strict=True):
+        w, h = box.size.x, box.size.y
+        if x > left and x + w > left + width:
+            x, y, row = left, y + row + gap, 0
+        at = fp.position
+        fp.position = _v((x + at.x - box.pos.x, y + at.y - box.pos.y))
+        x += w + gap
+        row = max(row, h)
+
+
+def _shape(e: dict):
+    from kipy.board_types import BoardArc, BoardCircle, BoardSegment
+
+    pts = [_v(p) for p in e["points"]]
+    if e["kind"] == "line":
+        s = BoardSegment()
+        s.start, s.end = pts
+    elif e["kind"] == "circle":
+        s = BoardCircle()
+        s.center, s.radius_point = pts
+    else:
+        s = BoardArc()
+        s.start, s.mid, s.end = pts
+    s.layer = _layer(e["layer"])
+    s.attributes.stroke.width = int(e["width"])
+    return s
+
+
+def _zone(e: dict):
+    from kipy.board_types import Zone
+    from kipy.proto.board import board_types_pb2 as bt
+
+    z = Zone()
+    p = z.proto
+    p.name = e["name"]
+    p.layers.extend(_layer(name) for name in e["layers"])
+    poly = p.outline.polygons.add()
+    for x, y in e["points"]:
+        poly.outline.nodes.add().point.CopyFrom(_v((x, y)).proto)
+    poly.outline.closed = True
+    if e["rule_area"]:
+        p.type = bt.ZoneType.ZT_RULE_AREA
+        forbid = set(e["forbid"])
+        r = p.rule_area_settings
+        r.keepout_tracks = "tracks" in forbid
+        r.keepout_vias = "vias" in forbid
+        r.keepout_pads = "pads" in forbid
+        r.keepout_copper = "zones" in forbid
+        r.keepout_footprints = "footprints" in forbid
+        return Zone(p)
+    p.type = bt.ZoneType.ZT_COPPER
+    p.priority = int(e["priority"])
+    c = p.copper_settings
+    c.net.name = e["net"]
+    c.clearance.value_nm = int(e["clearance"])
+    c.connection.zone_connection = (
+        bt.ZoneConnectionStyle.ZCS_FULL
+        if e["full_pads"]
+        else bt.ZoneConnectionStyle.ZCS_THERMAL
+    )
+    c.connection.thermal_spokes.gap.value_nm = int(e["thermal_gap"])
+    c.connection.thermal_spokes.width.value_nm = int(e["spoke"])
+    return Zone(p)
 
 
 def _seed(pcb, step: str) -> str:
     """What the ids of a step's new items follow from: the board it starts
     from and the step, as KiCad 10's seeded run (_swig39._seed)."""
     digest = hashlib.sha256(step.encode())
-    digest.update(Path(pcb).read_bytes())
+    if Path(pcb).exists():  # a board sync is about to make
+        digest.update(Path(pcb).read_bytes())
     return digest.hexdigest()
 
 
