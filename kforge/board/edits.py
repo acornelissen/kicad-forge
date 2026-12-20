@@ -180,9 +180,32 @@ class AddZone:
     forbid: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class AddTrack:
+    """A straight track from start to end on one copper layer and net."""
+
+    start: tuple[int, int]
+    end: tuple[int, int]
+    width: int
+    layer: str
+    net: str
+
+
+@dataclass(frozen=True)
+class SetTrack:
+    """Give the straight track with this uuid these ends and this width.
+    It must be on the board."""
+
+    uuid: str
+    start: tuple[int, int]
+    end: tuple[int, int]
+    width: int
+
+
 Edit = (
     Remove | Lock | NewBoard | SetOrigin | SetLayerType | EnableLayers | AddNets
-    | AddFootprint | UpdateFootprint | Park | AddShape | AddZone
+    | AddFootprint | UpdateFootprint | Park | AddShape | AddZone | AddTrack
+    | SetTrack
 )  # fmt: skip
 
 _OPS: dict[type, str] = {
@@ -191,7 +214,7 @@ _OPS: dict[type, str] = {
     EnableLayers: "enable_layers",
     AddNets: "add_nets", AddFootprint: "add_footprint",
     UpdateFootprint: "update_footprint", Park: "park", AddShape: "add_shape",
-    AddZone: "add_zone",
+    AddZone: "add_zone", AddTrack: "add_track", SetTrack: "set_track",
 }  # fmt: skip
 
 

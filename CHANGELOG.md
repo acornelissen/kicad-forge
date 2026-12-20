@@ -12,6 +12,49 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge board widen` decides in kforge, as KiCad's DRC would, and
+  runs on KiCad 11.** A new module, `kforge.board.clearance`, works out
+  from the board file the clearance KiCad's DRC applies between two items
+  (board minimum, net classes, local pad, footprint and zone clearances,
+  and the custom rules it can evaluate) and whether new copper collides,
+  with KiCad's own shapes, rounding and epsilon. On 50,370 probe pairs
+  across the example, dyad.ink, MRBP, ICARUS and IDEN45 boards its answer
+  is pcbnew's `SHAPE::Collide` to the nanometre. On 452 tracks set to the
+  widest width it allows, kicad-cli's DRC flags none for clearance and
+  451 of them a nanometre wider. The other is held off a kforge pour's
+  outline, which the refill moves away from. One refilled pour necked
+  beside a widened track, which widen's own DRC passes still catch.
+  widen now picks each width with it and has the backend set the widths
+  and add the stubs into narrow pads (two new edits, `AddTrack` and
+  `SetTrack`). What changed:
+  - A track may now come as near other copper as DRC passes. The old
+    step counted copper exactly at the clearance as in the way, held
+    every pair to the widened nets' own class clearance and every edge to
+    0.5 mm whatever the board's setting, and tested the track at points
+    0.05 mm apart. Over 47 widen runs on those boards, 243 tracks came
+    out wider than before, most by one 0.05 mm step, up to 0.45 mm on
+    ICARUS (whose edge clearance is 0.3 mm) and IDEN45's timer (whose
+    clearances are 0), and 1 a step narrower, where the old step had left
+    a DRC finding. No run left a clearance finding the old
+    one did not.
+  - A hole keeps the board's hole clearance, a no-track rule area keeps
+    the whole width of the track out (the old step kept only its centre
+    line out), and a footprint's own keepout counts too.
+  - `--clearance` is a floor on every copper clearance; KiCad's rules
+    always apply. It was the one clearance used.
+  - A custom rule kforge cannot settle for a track (`intersectsCourtyard`
+    where the track is near the courtyard) counts as in the way, and one
+    it cannot read at all is refused before anything is written.
+  - Copper never touches another net's, even where the board's clearances
+    are all 0 and KiCad's DRC tests nothing (IDEN45's timer).
+  - A widen with nothing to change writes nothing.
+  - When the refill loses a connection, the widened tracks near what it
+    cut off that leave another net's pour a channel narrower than it
+    fills step back until the channel opens. On MRBP, VBUS at 0.8 and
+    1.0 mm cut a GND pad off its pour this way; widen now holds that one
+    track at 0.5 mm (the old step held it at 0.55) and the pad stays
+    connected.
+
 - **`kforge board sync` decides in kforge and changes only what differs.**
   It reads the board with kforge's own reader and sends KiCad the edits
   that make it what the netlist, the outline and the placements ask, so the

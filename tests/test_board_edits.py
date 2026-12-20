@@ -84,3 +84,68 @@ def test_apply_locks_and_unlocks_and_removes_a_zone(tmp_path):
     assert load_pcb(pcb).zone_outlines == ()
     _run({"pcb": str(pcb), "edits": to_json([Lock((a.uuid,), locked=False)])}, "apply")
     assert not {i.uuid: i.locked for i in routed_items(pcb)}[a.uuid]
+
+
+def test_a_track_edit_travels_as_json():
+    from kforge.board.edits import AddTrack, SetTrack
+
+    assert to_json([AddTrack((0, 0), (1, 0), 200, "F.Cu", "GND")]) == [
+        {"op": "add_track", "start": [0, 0], "end": [1, 0], "width": 200,
+         "layer": "F.Cu", "net": "GND"},
+    ]  # fmt: skip
+    assert to_json([SetTrack("a", (0, 0), (2, 0), 300)]) == [
+        {"op": "set_track", "uuid": "a", "start": [0, 0], "end": [2, 0], "width": 300},
+    ]
+
+
+def _tracks(pcb):
+    from kforge.sexpr import parse_file
+
+    out = {}
+    for n in parse_file(pcb).all("segment"):
+        start, end = n.first("start").atoms(), n.first("end").atoms()
+        out[(*start, *end, n.first("layer").atom())] = (
+            n.first("width").atom(),
+            n.first("net").atom(),
+        )
+    return out
+
+
+def _check_track_edits(pcb, run):
+    """Set one track's ends and width and add another, on any backend."""
+    from kforge.board.edits import AddTrack, SetTrack
+
+    first = next(i for i in routed_items(pcb) if i.kind == "segment" and i.net)
+    ax, ay, bx, by = first.ends
+    edits = [
+        SetTrack(first.uuid, (ax, ay), (bx, by), 777_000),
+        AddTrack((1_000_000, 2_000_000), (3_000_000, 2_000_000), 333_000, "B.Cu",
+                 first.net),
+    ]  # fmt: skip
+    run(edits)
+    got = _tracks(pcb)
+    mm = [f"{v / 1e6:g}" for v in (ax, ay, bx, by)]
+    assert got[(*mm, _layer_of(pcb, first.uuid))][0] == "0.777"
+    assert got[("1", "2", "3", "2", "B.Cu")] == ("0.333", first.net)
+
+
+def _layer_of(pcb, uuid):
+    from kforge.sexpr import parse_file
+
+    for n in parse_file(pcb).all("segment"):
+        if n.first("uuid").atom() == uuid:
+            return n.first("layer").atom()
+    raise AssertionError(uuid)
+
+
+@pytest.mark.kicad
+@pytest.mark.pcbnew
+def test_apply_sets_and_adds_tracks(tmp_path):
+    from kforge.board import _run
+
+    src = __import__("pathlib").Path(__file__).parent.parent / "examples/qwiic-power"
+    pcb = tmp_path / "qwiic-power.kicad_pcb"
+    pcb.write_bytes((src / "qwiic-power.kicad_pcb").read_bytes())
+    _check_track_edits(
+        pcb, lambda edits: _run({"pcb": str(pcb), "edits": to_json(edits)}, "apply")
+    )

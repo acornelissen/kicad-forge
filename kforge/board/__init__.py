@@ -518,7 +518,7 @@ def _what_pcbnew_said(output: str) -> str:
 # The steps whose board is saved with its pours to be filled: kicad-cli
 # fills them once pcbnew has saved (kforge.kicad.refill_zones).
 _REFILLED = {
-    "stitch", "fanout", "fixvias", "widen",
+    "stitch", "fanout", "fixvias",
     "apply",
 }  # fmt: skip
 
@@ -1204,6 +1204,20 @@ def _remove(pcb: Path, groups: list[dict], *, keep_ties: bool = False) -> dict:
     return {"kept": kept}
 
 
+def _cut_off(pcb: Path) -> set[tuple[int, int]]:
+    """Where, in nm, the pads and tracks are that DRC finds unconnected:
+    each end of a missing connection but a zone, whose position is any
+    point of it."""
+    from kforge.kicad import drc_json
+
+    return {
+        (round(item["pos"]["x"] * 1e6), round(item["pos"]["y"] * 1e6))
+        for v in drc_json(pcb).get("unconnected_items", [])
+        for item in v["items"]
+        if "pos" in item and not item.get("description", "").startswith("Zone")
+    }
+
+
 def _spacing_spots(pcb: Path) -> set[tuple[float, float]]:
     from kforge.kicad import drc_json
 
@@ -1500,47 +1514,82 @@ def widen(
     passes: int = 8,
 ) -> StitchReport:
     """Widen every straight track on `nets` to width_mm, or as near as it
-    fits: each track gets the widest step below width_mm that clears other
-    nets' copper by clearance_mm (the nets' own class clearance unless
-    given), the board edge and no-track rule areas, and never less than it
-    had. A router leaves power nets at their class width; this gives a
-    battery or supply path the copper its current needs without a re-route.
+    fits: each track gets the widest step below width_mm that KiCad's DRC
+    would pass against the copper, holes, board edge and no-track rule
+    areas around it (kforge.board.clearance: the clearances KiCad applies,
+    from the board, its net classes, local overrides and custom rules), and
+    never less than it had. clearance_mm, when given, is a floor on every
+    copper clearance. A router leaves power nets at their class width; this
+    gives a battery or supply path the copper its current needs without a
+    re-route.
 
-    KiCad's DRC has the last word: a widened track a new spacing finding
-    lands on (a stricter class's clearance, a pour neck) steps down and is
-    checked again, up to `passes` times. Any finding still left, and any
-    connection the refilled pours lost, comes back as unplaced."""
+    kforge decides each width from its own reading of the board, and the
+    backend only sets them (kforge.board.widen_plan); kicad-cli refills the
+    pours. KiCad's DRC has the last word: a widened track a new spacing
+    finding lands on (a pour neck the refill made) steps down and is
+    checked again, and when the refill loses a connection, each widened
+    track that narrowed a pour's channel below what it fills steps back
+    until the channel opens (kforge.board.widen_plan.pour_caps), up to
+    `passes` times. Any finding still left, and any connection the
+    refilled pours lost, comes back as unplaced."""
+    from kforge.board.edits import to_json
+    from kforge.board.widen_plan import plan_widen, pour_caps
     from kforge.kicad import drc_json
 
     pcb = Path(pcb).resolve()
     _require(pcb, nets=nets)
-    if clearance_mm is None:
-        clearance_mm = net_clearance(pcb, nets)
     before = _spacing_spots(pcb)
     open_before = len(drc_json(pcb).get("unconnected_items", []))
+    cut_before = _cut_off(pcb)
+    width_nm = round(width_mm * 1e6)
     step_nm = round(step_mm * 1e6)
-    plan = {
-        "pcb": str(pcb),
-        "nets": list(nets),
-        "width_mm": width_mm,
-        "step_mm": step_mm,
-        "clearance_mm": clearance_mm,
-        "via_drill_mm": 0.2,
-        "via_pad_mm": 0.4,
-    }
-    result = _run(plan, "widen")
-    widened = {g["key"]: g for g in result["added"]}
-    caps: dict[str, dict] = {}
+    floor_nm = round(clearance_mm * 1e6) if clearance_mm is not None else 0
+
+    def run(caps: dict[str, dict] | None) -> list[dict]:
+        edits, changed = plan_widen(pcb, nets, width_nm, step_nm, floor_nm, caps)
+        if edits:
+            # The stubs get the ids the old pcbnew step gave them
+            # (_swig39._seed): the board it starts from, and "widen".
+            _run(
+                {"pcb": str(pcb), "edits": to_json(edits), "seed_step": "widen"},
+                "apply",
+            )
+        return changed
+
+    widened = {g["key"]: g for g in run(None)}
+    # How far from a pad or track the refill cut off to look for the track
+    # that cut it: twice as far each pass that wins none back, and the
+    # whole board (None) once that finds nothing, or when only a pour lost
+    # a piece of itself (DRC places a zone at any point of it).
+    radius_nm: int | None = 2_000_000
+    was_open = None
     for _ in range(passes):
         spots = [s for s in _spacing_spots(pcb) if s not in before]
         bad = [g for g in widened.values() if any(_near(x, y, g) for x, y in spots)]
-        if not bad:
-            break
         caps = {g["key"]: {"max": g["width"] - step_nm, "orig": g["orig"]} for g in bad}
-        again = _run({**plan, "caps": caps}, "widen")
-        for g in bad:
-            widened.pop(g["key"])
-        widened.update({g["key"]: g for g in again["added"] if g["width"] > g["orig"]})
+        # A pour the refill cut in two: step back what narrowed its channel.
+        now_open = len(drc_json(pcb).get("unconnected_items", []))
+        if now_open > open_before:
+            if radius_nm is not None and was_open is not None and now_open >= was_open:
+                radius_nm *= 2
+            was_open = now_open
+            lost = [p for p in _cut_off(pcb) if p not in cut_before]
+            if not lost:
+                radius_nm = None
+            while True:
+                found = pour_caps(pcb, list(widened.values()), step_nm, lost, radius_nm)
+                if found or radius_nm is None:
+                    break
+                radius_nm = radius_nm * 2 if radius_nm < 64_000_000 else None
+            for key, cap in found.items():
+                if key not in caps or cap["max"] < caps[key]["max"]:
+                    caps[key] = cap
+        if not caps:
+            break
+        again = run(caps)
+        for key in caps:
+            widened.pop(key, None)
+        widened.update({g["key"]: g for g in again if g["width"] > g["orig"]})
     unplaced = [
         f"DRC finding at {x:.2f},{y:.2f} after widening"
         for x, y in _spacing_spots(pcb)

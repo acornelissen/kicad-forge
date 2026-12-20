@@ -1061,148 +1061,6 @@ def fixvias(plan_path, report_path):
         json.dump({"vias": changed, "tracks": 0, "unplaced": unplaced, "added": []}, f)
 
 
-def _track_key(t):
-    a, b = t.GetStart(), t.GetEnd()
-    return f"{a.x},{a.y},{b.x},{b.y},{t.GetLayer()}"
-
-
-def _entered(t, pads):
-    """The pads of t's net on t's layer that hold one of its ends, each with
-    whether it is the start."""
-    found = []
-    for at_start, end in ((True, t.GetStart()), (False, t.GetEnd())):
-        for p in pads:
-            if (
-                p.GetNetname() == t.GetNetname()
-                and p.IsOnLayer(t.GetLayer())
-                and p.HitTest(end)
-            ):
-                found.append((at_start, p))
-    return found
-
-
-def _narrow(p):
-    s = p.GetSize()
-    return min(s.x, s.y)
-
-
-def _neck(board, t, pads, target):
-    """Split off the last stretch of t into each pad it enters that is
-    narrower than target: the pad's half-length plus 0.25 mm, so widen can
-    keep that stretch at the pad's width and widen the rest."""
-    for at_start, p in _entered(t, pads):
-        if _narrow(p) >= target:
-            continue
-        s = p.GetSize()
-        neck = max(s.x, s.y) // 2 + MM(0.25)
-        a, b = t.GetStart(), t.GetEnd()
-        length = math.hypot(b.x - a.x, b.y - a.y)
-        if length <= neck + MM(0.05):
-            continue
-        pad_end, far_end = (a, b) if at_start else (b, a)
-        f = neck / length
-        cut = pcbnew.VECTOR2I(
-            int(pad_end.x + (far_end.x - pad_end.x) * f),
-            int(pad_end.y + (far_end.y - pad_end.y) * f),
-        )
-        stub = pcbnew.PCB_TRACK(board)
-        stub.SetStart(pad_end)
-        stub.SetEnd(cut)
-        stub.SetWidth(t.GetWidth())
-        stub.SetLayer(t.GetLayer())
-        stub.SetNet(t.GetNet())
-        board.Add(stub)
-        if at_start:
-            t.SetStart(cut)
-        else:
-            t.SetEnd(cut)
-
-
-def widen(plan_path, report_path):
-    """Take each straight track on the plan's nets to width_mm, or the widest
-    step_mm below it that clears every other net's copper on its layer, the
-    board edge and no-track rule areas; a track that fits nothing wider keeps
-    its width. The last stretch into a pad stays no wider than the pad's
-    narrow side: a wide track on one end of a two-pad part heats that end
-    faster in reflow and can tombstone it. Pours are refilled around the
-    result.
-
-    caps ("start,end,layer" key -> {max, orig} in nm) narrows a track DRC
-    refused on an earlier pass back towards its original width; when caps
-    are given, only those tracks are touched."""
-    with open(plan_path) as f:
-        plan = json.load(f)
-    board = _open(plan["pcb"])
-    nets = set(plan["nets"])
-    target = MM(plan["width_mm"])
-    step = MM(plan["step_mm"])
-    caps = plan.get("caps") or {}
-    pads = [
-        p for fp in board.GetFootprints() for p in fp.Pads() if p.GetNetname() in nets
-    ]
-    if not caps:
-        for t in list(board.GetTracks()):
-            if t.GetClass() == "PCB_TRACK" and t.GetNetname() in nets:
-                _neck(board, t, pads, target)
-    pl = _Placer(board, plan)
-    rules = [z for z in board.Zones() if z.GetIsRuleArea() and z.GetDoNotAllowTracks()]
-    changed = []
-    for t in list(board.GetTracks()):
-        if t.GetClass() != "PCB_TRACK" or t.GetNetname() not in nets:
-            continue
-        key = _track_key(t)
-        if caps and key not in caps:
-            continue
-        orig = caps[key]["orig"] if key in caps else t.GetWidth()
-        top = min(target, caps[key]["max"]) if key in caps else target
-        for _, p in _entered(t, pads):
-            top = min(top, _narrow(p))
-        a, b, layer = t.GetStart(), t.GetEnd(), t.GetLayer()
-        # Only copper near the track can stop it; checking the rest is slow.
-        box = t.GetBoundingBox()
-        box.Inflate(top // 2 + pl.clr)
-        near = [
-            it for it in pl.items
-            if it.GetNetname() != t.GetNetname() and it.IsOnLayer(layer)
-            and box.Intersects(it.GetBoundingBox())
-        ]  # fmt: skip
-        length = math.hypot(b.x - a.x, b.y - a.y)
-        steps = max(1, int(length / MM(0.05)))
-        points = [
-            pcbnew.VECTOR2I(
-                int(a.x + (b.x - a.x) * i / steps), int(a.y + (b.y - a.y) * i / steps)
-            )
-            for i in range(steps + 1)
-        ]
-        w = top
-        while w > orig:
-            if all(
-                pl.ok(p, w // 2, t.GetNetname(), [layer], rules=rules, items=near)
-                for p in points
-            ):
-                break
-            w -= step
-        w = max(w, orig)
-        if w == t.GetWidth():
-            continue
-        t.SetWidth(w)
-        changed.append(
-            {
-                "label": f"{t.GetNetname()} track at {a.x / 1e6:.2f},{a.y / 1e6:.2f}",
-                "via": None,
-                "track": [a.x, a.y, b.x, b.y],
-                "key": key,
-                "width": w,
-                "orig": orig,
-            }
-        )
-    pcbnew.SaveBoard(plan["pcb"], board)
-    with open(report_path, "w") as f:
-        json.dump(
-            {"vias": 0, "tracks": len(changed), "unplaced": [], "added": changed}, f
-        )
-
-
 def apply(plan_path, report_path):
     """Carry out kforge.board.edits' primitives, in order, in one save.
     Every item an edit names is looked up before any is changed, so a
@@ -1229,7 +1087,7 @@ def apply(plan_path, report_path):
         if e["op"] not in _APPLY:
             raise SystemExit("kforge cannot apply an edit of kind " + e["op"])
         named = list(e.get("uuids", []))
-        if e["op"] == "update_footprint":
+        if e["op"] in ("update_footprint", "set_track"):
             named.append(e["uuid"])
         if e["op"] == "add_footprint" and e["replaces"]:
             named.append(e["replaces"])
@@ -1281,6 +1139,15 @@ def apply(plan_path, report_path):
             _add_shape(board, e)
         elif op == "add_zone":
             _add_zone(board, e)
+        elif op == "add_track":
+            _add_track(board, e)
+        elif op == "set_track":
+            t = by_uuid[e["uuid"]]
+            if t.GetClass() != "PCB_TRACK":
+                raise SystemExit(e["uuid"] + " is not a straight track")
+            t.SetStart(_xy(e["start"]))
+            t.SetEnd(_xy(e["end"]))
+            t.SetWidth(int(e["width"]))
         applied += 1
     for fp in doomed:
         board.Remove(fp)
@@ -1294,8 +1161,23 @@ def apply(plan_path, report_path):
 _APPLY = (
     "remove", "lock", "set_origin", "set_layer_type", "enable_layers",
     "add_nets", "add_footprint", "update_footprint", "park", "add_shape",
-    "add_zone",
+    "add_zone", "add_track", "set_track",
 )  # fmt: skip
+
+
+def _add_track(board, e):
+    """A straight track. board.Add puts it first among the tracks, as every
+    step that added tracks did, so the ids it is given follow as they did."""
+    net = board.FindNet(e["net"])
+    if net is None:
+        raise SystemExit("no net " + e["net"] + " on the board")
+    t = pcbnew.PCB_TRACK(board)
+    t.SetStart(_xy(e["start"]))
+    t.SetEnd(_xy(e["end"]))
+    t.SetWidth(int(e["width"]))
+    t.SetLayer(_layer(board, e["layer"]))
+    t.SetNet(net)
+    board.Add(t)
 
 
 def _label_spots(box, lw, lh, gap):
@@ -1633,7 +1515,6 @@ MODES = {
     "fanout": fanout,
     "apply": apply,
     "fixvias": fixvias,
-    "widen": widen,
     "labels": labels,
     "join": join,
     "copper": copper,

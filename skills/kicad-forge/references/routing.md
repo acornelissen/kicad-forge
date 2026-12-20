@@ -33,10 +33,15 @@ end straight to nearby same-net copper before placing a new via.
 
 `kforge board widen --pcb board.kicad_pcb --net VBAT --width 1.0` takes a
 routed power net's tracks as wide as they fit, up to the width asked: each
-track gets the widest 0.05 mm step that clears other nets, the edge and
-no-track areas, and the stretch into each pad stays no wider than the pad.
-KiCad's DRC has the last word (a track it flags steps down again), pours are
-refilled, and it exits non-zero on any finding or lost connection left.
+track gets the widest 0.05 mm step KiCad's DRC would pass against other
+nets' copper, holes, the edge and no-track areas, with the clearances KiCad
+applies (net classes, local clearances, custom rules), and the stretch into
+each pad stays no wider than the pad. kforge decides the widths from the
+board file, so it runs on KiCad 10 and 11. A custom rule kforge cannot
+settle for a track (whether it crosses a courtyard) counts as in the way.
+KiCad's DRC has the last word (a track it flags, such as one whose refilled
+pour necks, steps down again), pours are refilled, and it exits non-zero on
+any finding or lost connection left.
 
 `kforge board clean --pcb board.kicad_pcb` deletes every via DRC reports as
 dangling, locked fanout vias included (KiCad's own cleanup skips locked ones).

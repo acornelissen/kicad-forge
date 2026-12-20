@@ -36,6 +36,7 @@ COMMANDS = (
     "board clean",
     "board route",
     "board place",
+    "board widen",
 )
 
 # A headless server loads KiCad's libraries before it answers.
@@ -200,7 +201,7 @@ def apply(board, edits: list[dict], seed: str = "", kicad=None) -> dict:
     named_ = []
     for e in edits:
         named_ += e.get("uuids", [])
-        named_ += [e["uuid"]] if e["op"] == "update_footprint" else []
+        named_ += [e["uuid"]] if e["op"] in ("update_footprint", "set_track") else []
         if e["op"] == "add_footprint" and e["replaces"]:
             named_.append(e["replaces"])
     # Footprints and drawings only when an edit needs them: board route
@@ -232,6 +233,10 @@ def apply(board, edits: list[dict], seed: str = "", kicad=None) -> dict:
     if locked:
         board.update_items(locked)
     applied += len(locked)
+    moved = [_set_track(items[e["uuid"]], e) for e in edits if e["op"] == "set_track"]
+    if moved:
+        board.update_items(moved)
+    applied += len(moved)
     applied += _footprints(board, edits, footprints, seed, kicad)
     doomed = [u for e in edits if e["op"] == "remove" for u in e["uuids"]]
     now = [items[u] for u in doomed if u not in footprints]
@@ -239,6 +244,7 @@ def apply(board, edits: list[dict], seed: str = "", kicad=None) -> dict:
         board.remove_items(now)
     new = [_shape(e) for e in edits if e["op"] == "add_shape"]
     new += [_zone(e) for e in edits if e["op"] == "add_zone"]
+    new += [_track(e) for e in edits if e["op"] == "add_track"]
     if new:
         board.create_items(named(new, seed))
     # Footprints go last, as on KiCad 10, once every other edit is made.
@@ -253,7 +259,7 @@ def apply(board, edits: list[dict], seed: str = "", kicad=None) -> dict:
 
 _OPS = (
     "remove", "lock", "set_origin", "enable_layers", "add_nets", "add_footprint",
-    "update_footprint", "park", "add_shape", "add_zone",
+    "update_footprint", "park", "add_shape", "add_zone", "add_track", "set_track",
 )  # fmt: skip
 
 
@@ -556,6 +562,27 @@ def _shape(e: dict):
     s.layer = _layer(e["layer"])
     s.attributes.stroke.width = int(e["width"])
     return s
+
+
+def _track(e: dict):
+    from kipy.board_types import Net, Track
+
+    t = Track()
+    t.start, t.end = _v(e["start"]), _v(e["end"])
+    t.width = int(e["width"])
+    t.layer = _layer(e["layer"])
+    t.net = Net(name=e["net"])
+    return t
+
+
+def _set_track(track, e: dict):
+    from kipy.board_types import Track
+
+    if not isinstance(track, Track):
+        raise ForgeError(f"{e['uuid']} is not a straight track")
+    track.start, track.end = _v(e["start"]), _v(e["end"])
+    track.width = int(e["width"])
+    return track
 
 
 def _zone(e: dict):

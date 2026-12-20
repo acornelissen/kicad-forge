@@ -229,3 +229,37 @@ def test_sync_on_kicad_11_keeps_every_field_where_it_was(tmp_path):
     for ref in ("J1", "R1", "U1"):
         kept = {k: v for k, v in was[ref].labels.items() if k != "LCSC"}
         assert {k: now[ref].labels[k] for k in kept} == kept
+
+
+@pytest.mark.kicad
+@pytest.mark.ipc
+def test_widen_on_kicad_11(tmp_path):
+    """board widen on KiCad 11: kforge decides each width from the file,
+    the api-server sets them and adds the stubs into narrow pads, and the
+    same widen on another copy gives the same bytes."""
+    from kforge.board import widen
+    from kforge.board.edits import AddTrack, SetTrack
+    from kforge.board.widen_plan import plan_widen
+    from kforge.sexpr import parse_file
+
+    boards = []
+    for name in ("a", "b"):
+        d = tmp_path / name
+        d.mkdir()
+        for f in EXAMPLE.glob("qwiic-power.kicad_*"):
+            shutil.copy(f, d / f.name)
+        boards.append(d / "qwiic-power.kicad_pcb")
+    edits, _ = plan_widen(boards[0], ["VBUS", "3V3"], 800_000, 50_000)
+    assert any(isinstance(e, AddTrack) for e in edits)
+    for pcb in boards:
+        widen(pcb, ["VBUS", "3V3"], width_mm=0.8)
+    got = {}
+    for n in parse_file(boards[0]).all("segment"):
+        start, end = n.first("start").atoms(), n.first("end").atoms()
+        nm = tuple(round(float(v) * 1e6) for v in (*start, *end))
+        got[nm] = round(float(n.first("width").atom()) * 1e6)
+    for e in edits:
+        assert got[(*e.start, *e.end)] == e.width, e
+    assert sum(isinstance(e, SetTrack) for e in edits) > 0
+    assert '(generator_version "11.' in boards[0].read_text()
+    assert boards[0].read_bytes() == boards[1].read_bytes()

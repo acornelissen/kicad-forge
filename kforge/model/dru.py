@@ -37,6 +37,9 @@ _PROPS = {
     "type": "type",
     "reference": "footprint",
 }
+# What the wider reader (read_constraints) reads besides: a pad's type as
+# KiCad names it ("SMD", "Through-hole", "NPTH, mechanical", ...).
+_WIDE_PROPS = {**_PROPS, "pad_type": "pad_type"}
 
 
 @dataclass(frozen=True)
@@ -165,9 +168,12 @@ _TOKEN = re.compile(
 class _Parser:
     """A recursive-descent parser for the part of the condition language
     kforge reads. The tree: ("or", l, r), ("and", l, r), ("not", x),
-    ("cmp", side, prop, op, pattern), ("member", side, pattern)."""
+    ("cmp", side, prop, op, pattern), ("member", side, pattern), and with
+    `wide` also A.Pad_Type and ("courtyard", side, pattern) for
+    A.intersectsCourtyard('U3')."""
 
-    def __init__(self, text: str):
+    def __init__(self, text: str, wide: bool = False):
+        self.wide = wide
         self.tokens = []
         pos = 0
         text = text.strip()
@@ -243,7 +249,15 @@ class _Parser:
                 raise _Unsupported(f"memberOfFootprint({arg})")
             self._take(")")
             return ("member", side, pattern)
-        if prop.lower() not in _PROPS:
+        if self.wide and prop.lower() == "intersectscourtyard":
+            self._take("(")
+            kind, arg = self._take()
+            if kind != "str" or ":" in arg or "$" in arg:
+                raise _Unsupported(f"intersectsCourtyard({arg})")
+            self._take(")")
+            return ("courtyard", side, arg[1:-1])
+        props = _WIDE_PROPS if self.wide else _PROPS
+        if prop.lower() not in props:
             raise _Unsupported(f"{side}.{prop}")
         kind, op = self._take()
         if op not in ("==", "!="):
@@ -251,7 +265,7 @@ class _Parser:
         kind, value = self._take()
         if kind != "str":
             raise _Unsupported(f"{side}.{prop} {op} {value}")
-        return ("cmp", side, _PROPS[prop.lower()], op, value[1:-1])
+        return ("cmp", side, props[prop.lower()], op, value[1:-1])
 
 
 def _like(value: str | None, pattern: str) -> bool:
@@ -272,6 +286,138 @@ def _eval(tree, a: Item, b: Item) -> bool:
     _, _, prop, cmp, pattern = tree
     same = _like(getattr(item, prop), pattern)
     return same if cmp == "==" else not same
+
+
+# --- every constraint that keeps copper apart, read three-valued
+#
+# KiCad's DRC asks other constraints of a pair than clearance: hole_clearance
+# from a hole, edge_clearance from the board edge, physical_clearance between
+# any two items whatever their nets. kforge.board.clearance reads them all
+# here, with a wider condition language. Where kforge cannot settle a term
+# for a pair (whether a track crosses a courtyard, say), the term is unknown
+# rather than false, and the caller decides what an unknown rule means.
+
+# The constraints kforge.board.clearance evaluates. A rule with any other
+# constraint of these concerns is refused: disallow rules decide where
+# copper may go, which kforge does not read.
+CLEARANCE_KINDS = (
+    "clearance",
+    "hole_clearance",
+    "edge_clearance",
+    "physical_clearance",
+    "physical_hole_clearance",
+)
+
+
+@dataclass(frozen=True)
+class Constraint:
+    """One constraint of one rule: its kind, its minimum, the rule's parsed
+    condition (None for none) and layer clause."""
+
+    rule: str
+    kind: str
+    min_nm: int
+    test: object
+    layers: str | None = None
+
+    def applies_on(self, layer: str | None) -> bool:
+        """On `layer`; None is KiCad's UNDEFINED_LAYER (the edge check),
+        on which a rule's layer clause is not tested."""
+        if layer is None:
+            return True
+        return ClearanceRule(self.rule, 0.0, None, self.layers).applies_on(layer)
+
+
+def read_constraints(text: str) -> list[Constraint]:
+    """Every constraint of CLEARANCE_KINDS in a .kicad_dru, in file order.
+    Raises ForgeError naming a rule kforge cannot read: a condition outside
+    the wider language, a disallow constraint, or a severity of ignore on a
+    constraint it reads (which turns KiCad's check off)."""
+    out = []
+    for rule in _parse(text).all("rule"):
+        name = rule.atom() if rule.atoms() else "(unnamed)"
+        kinds = [c.atom() for c in rule.all("constraint") if c.atoms()]
+        if "disallow" in kinds:
+            raise ForgeError(
+                f".kicad_dru rule {name!r} disallows items, which kforge does "
+                "not read, so it cannot say where copper may go"
+            )
+        mine = [
+            c
+            for c in rule.all("constraint")
+            if c.atoms() and c.atom() in CLEARANCE_KINDS
+        ]
+        if not mine:
+            continue
+        severity = rule.first("severity")
+        if severity is not None and severity.atoms()[:1] == ["ignore"]:
+            raise ForgeError(
+                f".kicad_dru rule {name!r} turns a clearance check off "
+                "(severity ignore), which kforge does not read"
+            )
+        cond = rule.first("condition")
+        test = None
+        if cond is not None and cond.atoms():
+            try:
+                test = _Parser(cond.atom(), wide=True).parse()
+            except _Unsupported as e:
+                raise ForgeError(
+                    f".kicad_dru rule {name!r}: kforge cannot read {e} in its "
+                    f"condition {cond.atom()!r}, so it cannot say what the rule "
+                    "keeps clear"
+                ) from None
+        layers = _layer(rule, name)
+        for c in mine:
+            if c.first("min") is None:
+                continue  # a rule with no minimum sets none
+            mm = _min_mm(c, name)
+            out.append(Constraint(name, c.atom(), round(mm * 1e6), test, layers))
+    return out
+
+
+def evaluate(tree, a, b) -> bool | None:
+    """A condition for a and b as KiCad evaluates it: true or false, or None
+    where kforge cannot tell. a and b answer the condition's properties as
+    attributes (net, netclass, type, footprint, pad_type), and
+    intersectsCourtyard through a method in_courtyard(pattern) that gives
+    True, False or None."""
+    op = tree[0]
+    if op == "or":
+        left, right = evaluate(tree[1], a, b), evaluate(tree[2], a, b)
+        if left is True or right is True:
+            return True
+        return None if left is None or right is None else False
+    if op == "and":
+        left, right = evaluate(tree[1], a, b), evaluate(tree[2], a, b)
+        if left is False or right is False:
+            return False
+        return None if left is None or right is None else True
+    if op == "not":
+        inner = evaluate(tree[1], a, b)
+        return None if inner is None else not inner
+    item = a if tree[1] == "A" else b
+    if op == "member":
+        return _like(getattr(item, "footprint", None), tree[2])
+    if op == "courtyard":
+        ask = getattr(item, "in_courtyard", None)
+        return ask(tree[2]) if ask is not None else False
+    _, _, prop, cmp, pattern = tree
+    same = _like(getattr(item, prop, None), pattern)
+    return same if cmp == "==" else not same
+
+
+def matches(test, a, b) -> bool | None:
+    """Whether a rule's condition holds for the pair, either way round, as
+    KiCad tries it (DRC_RULE_CONDITION::EvaluateFor)."""
+    if test is None:
+        return True
+    first = evaluate(test, a, b)
+    if first is True:
+        return True
+    second = evaluate(test, b, a)
+    if second is True:
+        return True
+    return None if first is None or second is None else False
 
 
 # --- the floor silkscreen text strokes are held to

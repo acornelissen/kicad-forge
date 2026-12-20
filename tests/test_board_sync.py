@@ -2208,6 +2208,31 @@ def test_widen_necks_down_to_the_pad_a_track_enters(tmp_path):
     assert widths[0] <= narrow < widths[1]
 
 
+@pytest.mark.kicad
+def test_widen_never_cuts_a_pour_off_a_pad(tmp_path):
+    """A GND pour reaches TP1 only through a 1 mm gap in a VBUS wall
+    (tests/fixtures/board/widen-pinch.kicad_pcb, drawn and filled with
+    KiCad 10's pcbnew). Widened to 0.5 mm, the wall leaves the pour a
+    channel narrower than it fills, and the refill cut TP1 off, as VBUS
+    did to a GND pad on MRBP. widen steps back the tracks that narrow the
+    channel and keeps every connection; the rest of the wall stays wide."""
+    from kforge.board import widen
+    from kforge.kicad import drc_json
+
+    pcb = tmp_path / "pinch.kicad_pcb"
+    pcb.write_bytes(
+        (Path(__file__).parent / "fixtures/board/widen-pinch.kicad_pcb").read_bytes()
+    )
+    assert drc_json(pcb, refill=True).get("unconnected_items", []) == []
+    report = widen(pcb, ["VBUS"], width_mm=0.5)
+    assert report.unplaced == []
+    after = drc_json(pcb)
+    assert after.get("unconnected_items", []) == []
+    assert [v for v in after["violations"] if v["type"] in SPACING] == []
+    assert max(_widths(pcb, "VBUS")) == 0.5
+    assert min(_widths(pcb, "VBUS")) < 0.5
+
+
 # --- a router that fails must not cost the board its routing
 
 

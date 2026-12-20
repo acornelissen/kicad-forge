@@ -1668,7 +1668,8 @@ def _add_board_subcommand(subparsers) -> None:
     )
     bwide.add_argument(
         "--clearance", type=float, default=None,
-        help="mm, to other nets; the nets' own class clearance by default",
+        help="mm, the least clearance to other nets' copper; KiCad's own rules"
+        " (net classes, local and custom rules) always apply",
     )  # fmt: skip
     _edits_in_place(bwide, _cmd_board_widen)
 
