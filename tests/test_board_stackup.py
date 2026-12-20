@@ -278,7 +278,6 @@ def test_inner_copper_or_dielectrics_need_an_existing_stackup():
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_kicad_reads_back_inner_copper_and_dielectrics(tmp_path):
     from kforge.board import sync
     from kforge.board.stackup import set_stackup
@@ -298,7 +297,6 @@ def test_kicad_reads_back_inner_copper_and_dielectrics(tmp_path):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_kicad_reads_back_what_forge_wrote(tmp_path):
     from kforge.board import sync
     from kforge.board.stackup import set_stackup
@@ -362,7 +360,6 @@ def test_an_er_kforge_cannot_set_is_refused(er, message):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_kicad_reads_back_each_er(tmp_path):
     from kforge.board import sync
     from kforge.board.stackup import set_stackup
@@ -421,7 +418,6 @@ def test_a_type_kforge_cannot_set_is_refused(kind, message):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_kicad_reads_back_each_type(tmp_path):
     from kforge.board import sync
     from kforge.board.stackup import set_stackup

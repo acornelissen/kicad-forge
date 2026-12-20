@@ -39,7 +39,6 @@ def test_an_edit_travels_as_json():
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_an_edit_naming_an_item_not_there_changes_nothing(tmp_path):
     from kforge.board import _run
 
@@ -55,7 +54,6 @@ def test_an_edit_naming_an_item_not_there_changes_nothing(tmp_path):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_apply_locks_and_unlocks_and_removes_a_zone(tmp_path):
     """board route holds other nets' copper by locking it, lets it go
     again, and takes rule areas and pours out of the router's copy."""
@@ -139,7 +137,6 @@ def _layer_of(pcb, uuid):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_apply_sets_and_adds_tracks(tmp_path):
     from kforge.board import _run
 
@@ -190,7 +187,6 @@ def _check_via_edits(pcb, run):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_apply_moves_and_resizes_a_via(tmp_path):
     from kforge.board import _run
 
