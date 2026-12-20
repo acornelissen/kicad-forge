@@ -37,6 +37,7 @@ COMMANDS = (
     "board route",
     "board place",
     "board widen",
+    "board fixvias",
 )
 
 # A headless server loads KiCad's libraries before it answers.
@@ -201,7 +202,8 @@ def apply(board, edits: list[dict], seed: str = "", kicad=None) -> dict:
     named_ = []
     for e in edits:
         named_ += e.get("uuids", [])
-        named_ += [e["uuid"]] if e["op"] in ("update_footprint", "set_track") else []
+        if e["op"] in ("update_footprint", "set_track", "set_via"):
+            named_.append(e["uuid"])
         if e["op"] == "add_footprint" and e["replaces"]:
             named_.append(e["replaces"])
     # Footprints and drawings only when an edit needs them: board route
@@ -234,6 +236,7 @@ def apply(board, edits: list[dict], seed: str = "", kicad=None) -> dict:
         board.update_items(locked)
     applied += len(locked)
     moved = [_set_track(items[e["uuid"]], e) for e in edits if e["op"] == "set_track"]
+    moved += [_set_via(items[e["uuid"]], e) for e in edits if e["op"] == "set_via"]
     if moved:
         board.update_items(moved)
     applied += len(moved)
@@ -260,6 +263,7 @@ def apply(board, edits: list[dict], seed: str = "", kicad=None) -> dict:
 _OPS = (
     "remove", "lock", "set_origin", "enable_layers", "add_nets", "add_footprint",
     "update_footprint", "park", "add_shape", "add_zone", "add_track", "set_track",
+    "set_via",
 )  # fmt: skip
 
 
@@ -583,6 +587,17 @@ def _set_track(track, e: dict):
     track.start, track.end = _v(e["start"]), _v(e["end"])
     track.width = int(e["width"])
     return track
+
+
+def _set_via(via, e: dict):
+    from kipy.board_types import Via
+
+    if not isinstance(via, Via):
+        raise ForgeError(f"{e['uuid']} is not a via")
+    via.position = _v(e["at"])
+    via.diameter = int(e["width"])
+    via.drill_diameter = int(e["drill"])
+    return via
 
 
 def _zone(e: dict):

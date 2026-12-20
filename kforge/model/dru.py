@@ -292,10 +292,11 @@ def _eval(tree, a: Item, b: Item) -> bool:
 #
 # KiCad's DRC asks other constraints of a pair than clearance: hole_clearance
 # from a hole, edge_clearance from the board edge, physical_clearance between
-# any two items whatever their nets. kforge.board.clearance reads them all
-# here, with a wider condition language. Where kforge cannot settle a term
-# for a pair (whether a track crosses a courtyard, say), the term is unknown
-# rather than false, and the caller decides what an unknown rule means.
+# any two items whatever their nets, hole_to_hole between two drilled holes.
+# kforge.board.clearance reads them all here, with a wider condition
+# language. Where kforge cannot settle a term for a pair (whether a track
+# crosses a courtyard, say), the term is unknown rather than false, and the
+# caller decides what an unknown rule means.
 
 # The constraints kforge.board.clearance evaluates. A rule with any other
 # constraint of these concerns is refused: disallow rules decide where
@@ -306,6 +307,7 @@ CLEARANCE_KINDS = (
     "edge_clearance",
     "physical_clearance",
     "physical_hole_clearance",
+    "hole_to_hole",
 )
 
 

@@ -25,10 +25,15 @@ this closes them without moving anything else. It does not go with
 
 `kforge board fixvias --pcb board.kicad_pcb [--plane-net GND]` sizes every via
 to the Default net class and moves any via in an SMD pad, or that DRC names in
-a spacing finding, to the nearest spot clear of other copper whose hole clears
-every SMD pad, re-joining its tracks. DRC decides which vias are wrong, never
-kforge's own single clearance (that moved 83 good vias once). A stuck via on a
-plane net is removed and re-stitched. Stitch also joins a stranded pad or track
+a spacing finding, to the nearest spot whose ring clears every SMD pad and
+that KiCad's DRC would pass, re-joining its tracks. kforge picks the spot from
+the board file with the rules KiCad applies to a via: copper and hole
+clearances (net classes, local and custom rules), hole to hole, the board
+edge and rule areas that forbid vias; `--clearance` (0.2 mm unless given) is
+a floor on the copper clearances. DRC decides which vias are wrong, never
+kforge's own single clearance (that moved 83 good vias once). It runs on
+KiCad 10 and 11. A stuck via on a plane net is removed and re-stitched, which
+needs KiCad 10 for now. Stitch also joins a stranded pad or track
 end straight to nearby same-net copper before placing a new via.
 
 `kforge board widen --pcb board.kicad_pcb --net VBAT --width 1.0` takes a

@@ -1645,7 +1645,8 @@ def _add_board_subcommand(subparsers) -> None:
     bfix.add_argument("--pcb", required=True)
     bfix.add_argument(
         "--clearance", type=float, default=0.2,
-        help="mm, to other nets; the board's strictest net class",
+        help="mm, the least clearance to other nets' copper; KiCad's own rules"
+        " (net classes, hole, edge, local and custom rules) always apply",
     )  # fmt: skip
     bfix.add_argument("--search", type=float, default=3.0, help="mm to look for a spot")
     bfix.add_argument(

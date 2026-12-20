@@ -12,6 +12,34 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge board fixvias` decides in kforge, as KiCad's DRC would, and
+  runs on KiCad 11.** `kforge.board.clearance` now answers for a via too:
+  its ring on each copper layer, its hole against other copper and other
+  holes (hole clearance and hole to hole, from the board setup, net
+  classes and the custom rules kforge can evaluate), the board edge, and
+  rule areas that forbid vias. A back-drilled or post-machined via or pad
+  is refused. fixvias picks each via's change from the board file and has
+  the backend carry it out with a new edit, `SetVia` (move and resize),
+  plus `AddTrack` and `Remove`. The SWIG fixvias mode is gone. What
+  changed for a board:
+  - The old step held every via to a fixed 0.25 mm between holes. On
+    ICARUS a2-main, whose setup asks 0.28 mm, it moved a via 0.2507 mm
+    from another via's hole, and KiCad's DRC flagged it; fixvias now
+    keeps the board's own minimum.
+  - `--clearance` (still 0.2 mm unless given) is now a floor on the
+    copper clearances KiCad's rules give, as it is for widen; it used to
+    replace them.
+  - A pad that has no copper (a paste window over an exposed pad) no
+    longer counts as an SMD pad a via sits in.
+  - A via both resized and taken out on a plane net counts once.
+  - `--plane-net` runs stitch afterwards, which still needs KiCad 10.
+
+- **Track arcs collide as KiCad 10 measures them.** kforge's clearance
+  check took a routed arc's sweep from its midpoint, and the absolute
+  sweep where KiCad's arc-to-segment test uses the signed one; on a test
+  board of arc tracks 32 of 752 answers differed from pcbnew's. They now
+  match, which can change a width widen picks beside an arc.
+
 - **`kforge board widen` gives the same board far more reliably.** KiCad
   10's DRC names different items of one finding from run to run (a
   `connection_width` finding at a pad's neck named either of two track

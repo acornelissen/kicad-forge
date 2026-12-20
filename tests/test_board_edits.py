@@ -149,3 +149,54 @@ def test_apply_sets_and_adds_tracks(tmp_path):
     _check_track_edits(
         pcb, lambda edits: _run({"pcb": str(pcb), "edits": to_json(edits)}, "apply")
     )
+
+
+def test_a_via_edit_travels_as_json():
+    from kforge.board.edits import SetVia
+
+    assert to_json([SetVia("v", (1, 2), 600, 300)]) == [
+        {"op": "set_via", "uuid": "v", "at": [1, 2], "width": 600, "drill": 300},
+    ]
+
+
+def _vias(pcb):
+    from kforge.sexpr import parse_file
+
+    return {
+        n.first("uuid").atom(): (
+            tuple(n.first("at").atoms()[:2]),
+            n.first("size").atom(),
+            n.first("drill").atom(),
+            n.first("net").atom(),
+        )
+        for n in parse_file(pcb).all("via")
+    }
+
+
+def _check_via_edits(pcb, run):
+    """Move one via and give it a new size, on any backend."""
+    from kforge.board.edits import SetVia
+
+    via = next(i for i in routed_items(pcb) if i.kind == "via")
+    before = _vias(pcb)
+    run([SetVia(via.uuid, (via.at[0] + 250_000, via.at[1]), 700_000, 350_000)])
+    after = _vias(pcb)
+    x = f"{(via.at[0] + 250_000) / 1e6:g}"
+    y = f"{via.at[1] / 1e6:g}"
+    assert after[via.uuid] == ((x, y), "0.7", "0.35", before[via.uuid][3])
+    assert {k: v for k, v in after.items() if k != via.uuid} == {
+        k: v for k, v in before.items() if k != via.uuid
+    }
+
+
+@pytest.mark.kicad
+@pytest.mark.pcbnew
+def test_apply_moves_and_resizes_a_via(tmp_path):
+    from kforge.board import _run
+
+    src = __import__("pathlib").Path(__file__).parent.parent / "examples/qwiic-power"
+    pcb = tmp_path / "qwiic-power.kicad_pcb"
+    pcb.write_bytes((src / "qwiic-power.kicad_pcb").read_bytes())
+    _check_via_edits(
+        pcb, lambda edits: _run({"pcb": str(pcb), "edits": to_json(edits)}, "apply")
+    )

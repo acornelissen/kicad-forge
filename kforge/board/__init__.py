@@ -518,7 +518,7 @@ def _what_pcbnew_said(output: str) -> str:
 # The steps whose board is saved with its pours to be filled: kicad-cli
 # fills them once pcbnew has saved (kforge.kicad.refill_zones).
 _REFILLED = {
-    "stitch", "fanout", "fixvias",
+    "stitch", "fanout",
     "apply",
 }  # fmt: skip
 
@@ -1479,44 +1479,67 @@ def labels(
 def fixvias(
     pcb: Path,
     *,
-    clearance_mm: float = 0.2,
+    clearance_mm: float | None = 0.2,
     search_mm: float = 3.0,
     plane_nets: list[str] | None = None,
 ) -> StitchReport:
-    """Bring every via up to its net class's size, and move any via sitting
-    in an SMD pad, or that KiCad's DRC names in a spacing or size finding, to
-    the nearest spot where it clears other copper by clearance_mm and its
-    hole clears every SMD pad; the tracks that met it are joined again.
-    Vias DRC is content with are never moved. A via on one of plane_nets
-    with no clear spot is taken out, and stitch joins what it served to the
-    plane again.
-    Returns how many vias changed and any that found no spot."""
+    """Bring every through via up to the Default net class's via, and move
+    any via sitting in an SMD pad, whose ring reaches one on a board not
+    declared for via-in-pad, or that KiCad's DRC names in a spacing or size
+    finding, to the nearest spot where KiCad's DRC would pass it and its
+    ring clears every SMD pad; the tracks and pads that met it are joined
+    to it again. Vias DRC is content with are never moved. A via on one of
+    plane_nets with no clear spot is taken out, and stitch joins what it
+    served to the plane again.
+
+    kforge decides every change from its own reading of the board
+    (kforge.board.fixvias_plan, on kforge.board.clearance: the clearances,
+    hole and edge rules KiCad applies); clearance_mm, when given, is a
+    floor on every copper clearance. The backend only moves, resizes and
+    removes vias and adds tracks. Returns how many vias changed and any
+    that found no spot."""
+    from kforge.board.backend import SwigBackend, select
+    from kforge.board.edits import to_json
+    from kforge.board.fixvias_plan import plan_fixvias
     from kforge.kicad import drc_json
 
     pcb = Path(pcb).resolve()
+    if plane_nets and not isinstance(select(), SwigBackend):
+        raise ForgeError(
+            "kforge board fixvias --plane-net runs board stitch after it, which "
+            "does not run on KiCad 11 yet; run it without --plane-net, or with "
+            "KiCad 10"
+        )
     pad_mm, drill_mm = _default_via(pcb)
     flagged = [
-        [round(item["pos"]["x"] * 1e6), round(item["pos"]["y"] * 1e6)]
+        (round(item["pos"]["x"] * 1e6), round(item["pos"]["y"] * 1e6))
         for v in drc_json(pcb).get("violations", [])
         if v["type"] in SPACING + ("via_diameter", "annular_width")
         for item in v["items"]
         if item.get("description", "").startswith("Via")
     ]
-    plan = {
-        "pcb": str(pcb),
-        "clearance_mm": clearance_mm,
-        "via_drill_mm": drill_mm,
-        "via_pad_mm": pad_mm,
-        "flagged": flagged,
-        "search_mm": search_mm,
-        "plane_nets": list(plane_nets or []),
-    }
-    result = _run(plan, "fixvias")
-    result.pop("added")
-    report = StitchReport(**result)
+    plan = plan_fixvias(
+        pcb,
+        flagged,
+        round(pad_mm * 1e6),
+        round(drill_mm * 1e6),
+        floor_nm=round(clearance_mm * 1e6) if clearance_mm is not None else 0,
+        search_nm=round(search_mm * 1e6),
+        plane_nets=tuple(plane_nets or ()),
+    )
+    if plan.edits:
+        _run(
+            {"pcb": str(pcb), "edits": to_json(plan.edits), "seed_step": "fixvias"},
+            "apply",
+        )
+    report = StitchReport(vias=plan.changed, tracks=0, unplaced=plan.unplaced)
     if plane_nets:
         # Vias taken out on plane nets leave pads and track ends for stitch.
-        again = stitch(pcb, list(plane_nets), clearance_mm=clearance_mm)
+        again = stitch(
+            pcb,
+            list(plane_nets),
+            clearance_mm=clearance_mm if clearance_mm is not None else 0.2,
+        )
         report.unplaced += again.unplaced
     return report
 

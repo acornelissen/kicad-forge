@@ -927,140 +927,6 @@ def _smd_pads(board):
     ]
 
 
-def fixvias(plan_path, report_path):
-    """Give every via its net class's size, and move any via whose centre is
-    in an SMD pad, whose ring reaches one on a tented build, or that no
-    longer clears other copper, to the nearest spot where it does and its
-    ring clears every SMD pad; the tracks that met it, and the pad it sat
-    in or touched, are joined to it again."""
-    with open(plan_path) as f:
-        plan = json.load(f)
-    board = _open(plan["pcb"])
-    pl = _Placer(board, plan)
-    smd = _smd_pads(board)
-    mask = MM(0.05)
-    changed, unplaced = 0, []
-    for v in [t for t in board.GetTracks() if t.GetClass() == "PCB_VIA"]:
-        if v.GetViaType() != pcbnew.VIATYPE_THROUGH:
-            # A microvia or blind via is sized by its own rule and sits in
-            # its pad on purpose (HDI); the net class's via is a through via.
-            continue
-        net = v.GetNetname()
-        width = max(MM(plan["via_pad_mm"]), v.GetWidth(pcbnew.F_Cu))
-        drill = max(MM(plan["via_drill_mm"]), v.GetDrillValue())
-        resized = width != v.GetWidth(pcbnew.F_Cu) or drill != v.GetDrillValue()
-        old = v.GetPosition()
-        host = [p for p in smd if p.HitTest(old, 0)]
-        # A ring on a pad, hole clear: the pad's mask aperture opens onto it,
-        # which only a plugged, capped build covers. Own-net pads are joined
-        # again after the move; another net's is a short DRC flags anyway.
-        touch = (
-            []
-            if pl.via_in_pad
-            else [
-                p for p in smd if not p.HitTest(old, 0) and _reaches(p, old, width // 2)
-            ]
-        )
-        if resized:
-            v.SetWidth(width)
-            v.SetDrill(drill)
-        # Judge the via with itself out of the picture.
-        me = v.m_Uuid.AsString()
-        pl.items = [it for it in _copper_items(board) if it.m_Uuid.AsString() != me]
-        pl.holes = [h for h in pl.holes if h[0] != old]
-        pl.vr, pl.drill = width // 2, drill
-
-        reach = max(width // 2, drill // 2 + mask)
-
-        def clear(pos, net=net, reach=reach):
-            return pl.via_ok(pos, net) and not any(_reaches(p, pos, reach) for p in smd)
-
-        flagged = any(
-            abs(old.x - x) <= 1000 and abs(old.y - y) <= 1000
-            for x, y in plan["flagged"]
-        )
-        if not host and not touch and not flagged:
-            # Only resizing, or nothing: DRC, which knows every net class,
-            # decides whether a via is crowded, not this module's one clearance.
-            if resized:
-                changed += 1
-            pl.refresh()
-            continue
-        # Tracks that end at the via, by layer, and the pad it sat in.
-        ends = {}
-        for t in board.GetTracks():
-            if (
-                t.GetClass() == "PCB_TRACK"
-                and t.GetNetname() == net
-                and old in (t.GetStart(), t.GetEnd())
-            ):
-                ends.setdefault(t.GetLayer(), t.GetWidth())
-        for pad in host:
-            lid = pcbnew.F_Cu if pad.IsOnLayer(pcbnew.F_Cu) else pcbnew.B_Cu
-            ends.setdefault(lid, MM(0.25))
-        # A pad the ring touched was joined by that overlap alone: a track
-        # from its centre joins it to the via's new spot.
-        joins = [
-            (
-                p.GetPosition(),
-                pcbnew.F_Cu if p.IsOnLayer(pcbnew.F_Cu) else pcbnew.B_Cu,
-                max(p.GetSize().x, p.GetSize().y) // 2,
-            )
-            for p in touch
-            if p.GetNetname() == net
-        ]
-        start = max((max(p.GetSize().x, p.GetSize().y) // 2 for p in host), default=0)
-        moved = False
-        for pos in _around(
-            old, start + drill // 2 + mask, start + MM(plan.get("search_mm", 3.0))
-        ):
-            if not clear(pos):
-                continue
-            if not all(
-                pl.segment_ok(old, pos, w, net, lid, start if host else 0)
-                for lid, w in ends.items()
-            ):
-                continue
-            if not all(
-                pl.segment_ok(c, pos, MM(0.25), net, lid, half)
-                for c, lid, half in joins
-            ):
-                continue
-            v.SetPosition(pos)
-            segs = [(old, lid, w) for lid, w in ends.items()]
-            segs += [(c, lid, MM(0.25)) for c, lid, _ in joins]
-            for a, lid, w in segs:
-                t = pcbnew.PCB_TRACK(board)
-                t.SetStart(a)
-                t.SetEnd(pos)
-                t.SetWidth(w)
-                t.SetLayer(lid)
-                t.SetNet(v.GetNet())
-                board.Add(t)
-            moved = True
-            break
-        if moved or resized:
-            changed += 1
-        own_pad = host and all(p.GetNetname() == net for p in host)
-        if not moved and own_pad and pl.via_in_pad and not flagged:
-            # Nowhere better, and the build allows via-in-pad: keep it.
-            pl.refresh()
-            continue
-        if not moved and net in plan.get("plane_nets", []):
-            # A plane net's via only reaches the plane: take it out, and
-            # stitch joins the pad or track end to the plane again.
-            board.Delete(v)
-            changed += 1
-            pl.refresh()
-            continue
-        if not moved:
-            unplaced.append(f"{net} via at {old.x / 1e6:.2f},{old.y / 1e6:.2f}")
-        pl.refresh()
-    pcbnew.SaveBoard(plan["pcb"], board)
-    with open(report_path, "w") as f:
-        json.dump({"vias": changed, "tracks": 0, "unplaced": unplaced, "added": []}, f)
-
-
 def apply(plan_path, report_path):
     """Carry out kforge.board.edits' primitives, in order, in one save.
     Every item an edit names is looked up before any is changed, so a
@@ -1087,7 +953,7 @@ def apply(plan_path, report_path):
         if e["op"] not in _APPLY:
             raise SystemExit("kforge cannot apply an edit of kind " + e["op"])
         named = list(e.get("uuids", []))
-        if e["op"] in ("update_footprint", "set_track"):
+        if e["op"] in ("update_footprint", "set_track", "set_via"):
             named.append(e["uuid"])
         if e["op"] == "add_footprint" and e["replaces"]:
             named.append(e["replaces"])
@@ -1148,6 +1014,13 @@ def apply(plan_path, report_path):
             t.SetStart(_xy(e["start"]))
             t.SetEnd(_xy(e["end"]))
             t.SetWidth(int(e["width"]))
+        elif op == "set_via":
+            v = by_uuid[e["uuid"]]
+            if v.GetClass() != "PCB_VIA":
+                raise SystemExit(e["uuid"] + " is not a via")
+            v.SetPosition(_xy(e["at"]))
+            v.SetWidth(int(e["width"]))
+            v.SetDrill(int(e["drill"]))
         applied += 1
     for fp in doomed:
         board.Remove(fp)
@@ -1161,7 +1034,7 @@ def apply(plan_path, report_path):
 _APPLY = (
     "remove", "lock", "set_origin", "set_layer_type", "enable_layers",
     "add_nets", "add_footprint", "update_footprint", "park", "add_shape",
-    "add_zone", "add_track", "set_track",
+    "add_zone", "add_track", "set_track", "set_via",
 )  # fmt: skip
 
 
@@ -1514,7 +1387,6 @@ MODES = {
     "stitch": stitch,
     "fanout": fanout,
     "apply": apply,
-    "fixvias": fixvias,
     "labels": labels,
     "join": join,
     "copper": copper,

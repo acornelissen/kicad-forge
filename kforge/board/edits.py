@@ -202,10 +202,22 @@ class SetTrack:
     width: int
 
 
+@dataclass(frozen=True)
+class SetVia:
+    """Put the via with this uuid at `at` and give it this ring width and
+    drill, on every layer; the rest of it (net, layers, padstack mode,
+    tenting) stays. It must be on the board."""
+
+    uuid: str
+    at: tuple[int, int]
+    width: int
+    drill: int
+
+
 Edit = (
     Remove | Lock | NewBoard | SetOrigin | SetLayerType | EnableLayers | AddNets
     | AddFootprint | UpdateFootprint | Park | AddShape | AddZone | AddTrack
-    | SetTrack
+    | SetTrack | SetVia
 )  # fmt: skip
 
 _OPS: dict[type, str] = {
@@ -215,6 +227,7 @@ _OPS: dict[type, str] = {
     AddNets: "add_nets", AddFootprint: "add_footprint",
     UpdateFootprint: "update_footprint", Park: "park", AddShape: "add_shape",
     AddZone: "add_zone", AddTrack: "add_track", SetTrack: "set_track",
+    SetVia: "set_via",
 }  # fmt: skip
 
 

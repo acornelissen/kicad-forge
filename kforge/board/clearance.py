@@ -66,6 +66,7 @@ from kforge.board.copper import (
     _pad_shape,
     _ratio,
     _rescale,
+    _resize,
     _rot,
     _rot_about,
     _round_chamfered,
@@ -76,6 +77,7 @@ from kforge.board.copper import (
     _xy,
     round_half_away,
 )
+from kforge.board.copper import _norm as _euclid
 from kforge.board.layout import _arc_centre, _kiround, _nm, _pts
 from kforge.model.dru import Constraint, matches, read_constraints
 from kforge.model.from_pcb import _zones_in_footprint_frame, load_project_rules
@@ -93,6 +95,7 @@ _DEFAULTS_MM = {
     "min_clearance": 0.0,
     "min_hole_clearance": 0.25,
     "min_copper_edge_clearance": 0.5,
+    "min_hole_to_hole": 0.25,
 }
 
 # The type a custom rule's A.Type names each item by (eda_item.cpp).
@@ -360,6 +363,17 @@ def _drawn_arc(s: Point, m: Point, e: Point, width: int) -> Arc | Seg:
     return _shape_arc(centre, s, sweep(s, e), width)
 
 
+def _track_arc(s: Point, m: Point, e: Point, width: int) -> Arc | Seg:
+    """An arc track as KiCad collides it (PCB_ARC::GetEffectiveShape): the
+    SHAPE_ARC through its three points as they are, or a segment where they
+    lie nearly on a line."""
+    centre = _arc_centre(s, m, e)
+    if centre is None:
+        return Seg(s, e, width)
+    arc = Arc(s, m, e, centre, width)
+    return Seg(s, e, width) if _effective_line(arc) else arc
+
+
 def _arc_point(arc: Arc, p: Point, reach: int) -> bool:
     """SHAPE_ARC::Collide( VECTOR2I ): p within reach plus half the arc's
     width of it."""
@@ -377,18 +391,20 @@ def _arc_point(arc: Arc, p: Point, reach: int) -> bool:
         at = _normalize(_angle(_sub(p, c)) - start)
         end = _normalize(_angle(_sub(arc.end, c)) - start)
         if (sweep > 0 and at > end) or (sweep < 0 and at < end):
-            dist = min(_norm(_sub(p, arc.start)), _norm(_sub(p, arc.end)))
+            dist = min(_euclid(*_sub(p, arc.start)), _euclid(*_sub(p, arc.end)))
     return dist <= min_dist
 
 
 def _sweep(arc: Arc) -> float:
-    """SHAPE_ARC::GetCentralAngle."""
+    """SHAPE_ARC::GetCentralAngle: from the start's angle to the end's, the
+    way round the mid lies (SHAPE_ARC::IsCCW)."""
     if arc.start == arc.end:
         return 360.0
     c = arc.centre
-    first = _vector_angle(*_sub(arc.mid, c)) - _vector_angle(*_sub(arc.start, c))
-    second = _vector_angle(*_sub(arc.end, c)) - _vector_angle(*_sub(arc.mid, c))
-    return _normalize180(first) + _normalize180(second)
+    angle = _vector_angle(*_sub(arc.end, c)) - _vector_angle(*_sub(arc.start, c))
+    if _cross(_sub(arc.end, arc.mid), _sub(arc.start, arc.mid)) > 0:
+        return angle + 360.0 if angle < 0 else angle
+    return angle - 360.0 if angle > 0 else angle
 
 
 def _circle_hits(c: Point, r: int, a: Point, b: Point) -> list[Point]:
@@ -417,7 +433,8 @@ def _arc_seg(arc: Arc, a: Point, b: Point, reach: int) -> bool:
     c = arc.centre
     radius = arc.radius
     r = int(radius)  # SHAPE_CIRCLE keeps its radius as an int
-    if abs(_sweep(arc)) > 180.0 and _sq(_sub(arc.start, arc.end)) < reach * reach:
+    # KiCad asks the signed sweep: only an arc turning one way takes this.
+    if _sweep(arc) > 180.0 and _sq(_sub(arc.start, arc.end)) < reach * reach:
         inner = int(radius - reach) ** 2
         if _sq(_sub(a, c)) < inner and _sq(_sub(b, c)) < inner:
             return False
@@ -485,6 +502,115 @@ def collide(seg: Seg, other: Shape, clearance: int, first: bool = True) -> bool:
             return True
         d = min(
             _seg_sq(p, q, a, b)
+            for poly in other.polys
+            for ring in poly
+            for p, q in _edges(ring)
+        )
+        return d == 0 or d < reach * reach
+    raise TypeError(other)
+
+
+def _slice_contains(arc: Arc, p: Point) -> bool:
+    """SHAPE_ARC::sliceContainsPoint: whether p lies within the arc's
+    sweep, seen from its centre."""
+    c = arc.centre
+    sa = _angle(_sub(arc.start, c))
+    ca = _sweep(arc)
+    ea = sa + ca
+    phi = _angle(_sub(p, c))
+    if ca >= 0:
+        while phi < sa:
+            phi += 360.0
+        return sa <= phi <= ea
+    while phi > sa:
+        phi -= 360.0
+    return ea <= phi <= sa
+
+
+def _circle_nearest(c: Point, r: int, p: Point) -> Point:
+    """CIRCLE::NearestPoint: the point of the circle's rim nearest p."""
+    v = _sub(p, c)
+    if v == (0, 0):
+        v = (1, 0)
+    return _moved(_resize(v, r), c)
+
+
+def _circles_meet(c1: Point, r1: int, c2: Point, r2: int) -> list[Point]:
+    """CIRCLE::Intersect( CIRCLE ): where two rims cross."""
+    v = _sub(c2, c1)
+    d = _euclid(v[0], v[1])
+    if d > r1 + r2 or d < abs(r1 - r2) or d == 0:
+        return []
+    x = _cdiv(d * d + r1 * r1 - r2 * r2, 2 * d)
+    rest = r1 * r1 - x * x
+    if rest < 0:
+        return []
+    y = round_half_away(math.sqrt(rest))
+    turn = -_vector_angle(v[0], v[1])
+    out = [_moved(_rot((x, y), turn), c1)]
+    if y != 0:
+        out.append(_moved(_rot((x, -y), turn), c1))
+    return out
+
+
+def _arc_circle(arc: Arc, circle: Circle, clearance: int) -> bool:
+    """Collide( SHAPE_ARC, SHAPE_CIRCLE ) through SHAPE_ARC::NearestPoints:
+    KiCad measures from the arc to the circle's rim."""
+    if arc.start != arc.end and _effective_line(arc):
+        return collide(Seg(arc.start, arc.end, arc.width), circle, clearance)
+    r = int(arc.radius)  # CIRCLE keeps its radius as an int
+    if arc.centre == circle.c and arc.radius == circle.r:
+        return True
+    for p in _circles_meet(arc.centre, r, circle.c, circle.r):
+        if _slice_contains(arc, p):
+            return True
+    best = None
+    for p in (arc.start, arc.end, _circle_nearest(arc.centre, r, circle.c)):
+        if _slice_contains(arc, p):
+            q = _circle_nearest(circle.c, circle.r, p)
+            d = _sq(_sub(p, q))
+            if best is None or d < best[0]:
+                best = (d, p, q)
+    if best is None:
+        return False
+    d, p, q = best
+    half = arc.width // 2
+    p = _moved(p, _resize(_sub(q, p), half))
+    d = 0 if d < half * half else _sq(_sub(p, q))
+    return d == 0 or d < clearance * clearance
+
+
+def collide_circle(circle: Circle, other: Shape, clearance: int) -> bool:
+    """Whether `other` comes nearer the circle than `clearance`, as KiCad's
+    SHAPE::Collide answers for a SHAPE_CIRCLE against it
+    (shape_collisions.cpp, shape_poly_set.cpp). Every case is the same
+    asked either way round."""
+    c, r = circle.c, circle.r
+    reach = clearance + r
+    if isinstance(other, Seg):
+        return collide(other, circle, clearance)
+    if isinstance(other, Circle):
+        d = _sq(_sub(other.c, c))
+        return d == 0 or d < (reach + other.r) ** 2
+    if isinstance(other, Rect):
+        x0, y0, x1, y1 = other.box()
+        if x0 <= c[0] <= x1 and y0 <= c[1] <= y1:
+            return True
+        corners = [(x0, y0), (x0, y1), (x1, y1), (x1, y0)]
+        d = min(_sq(_sub(_nearest(p, q, c), c)) for p, q in _edges(corners))
+        return d == 0 or d < reach * reach
+    if isinstance(other, Poly):
+        if _inside(list(other.pts), c):
+            return True
+        d = min(_sq(_sub(_nearest(p, q, c), c)) for p, q in _edges(other.pts))
+        return d == 0 or d < reach * reach
+    if isinstance(other, Arc):
+        return _arc_circle(other, circle, clearance)
+    if isinstance(other, Area):
+        if _area_contains(other, c):
+            return True
+        d = min(
+            _point_sq(p, q, c)
             for poly in other.polys
             for ring in poly
             for p, q in _edges(ring)
@@ -583,6 +709,61 @@ class Track:
         return False
 
 
+@dataclass
+class Via:
+    """A candidate: a through via of `net` at `at`, `width` across its
+    ring and `drill` across its hole, on the copper layers `layers`, with
+    copper on those of `flashes` (PCB_VIA::FlashLayer) and only its hole on
+    the rest."""
+
+    at: Point
+    width: int
+    drill: int
+    net: str
+    layers: tuple[str, ...]
+    flashes: frozenset[str]
+    netclass: str | None = None
+    courtyards: dict[str, Box] = field(default_factory=dict, repr=False)
+    uuid: str | None = None
+
+    kind = "via"
+    connected = True
+    footprint = None
+    pad_type = None
+    override = None
+    local = None
+
+    @property
+    def type(self) -> str:
+        return "Via"
+
+    @property
+    def hole(self) -> Seg:
+        """PCB_VIA::GetEffectiveHoleShape."""
+        return Seg(self.at, self.at, self.drill)
+
+    def shape(self, layer: str) -> Circle:
+        """PCB_VIA::GetEffectiveShape on a layer: the ring where it
+        flashes, else its hole as a circle."""
+        if layer in self.flashes:
+            return Circle(self.at, self.width // 2)
+        return Circle(self.at, self.drill // 2)
+
+    def box(self) -> Box:
+        return Circle(self.at, max(self.width, self.drill) // 2).box()
+
+    def in_courtyard(self, pattern: str) -> bool | None:
+        """As Track.in_courtyard: False when no matching part's courtyard
+        box comes near the via; otherwise kforge does not tell."""
+        box = self.box()
+        for ref, crt in self.courtyards.items():
+            if fnmatch.fnmatchcase(ref.lower(), pattern.lower()) and _boxes_meet(
+                box, crt
+            ):
+                return None
+        return False
+
+
 @dataclass(frozen=True)
 class Gap:
     """A clearance KiCad would require: least and most, equal unless a rule
@@ -614,6 +795,7 @@ class Rules:
         self.min_clearance = nm("min_clearance")
         self.min_hole = nm("min_hole_clearance")
         self.min_edge = nm("min_copper_edge_clearance")
+        self.min_hole_to_hole = nm("min_hole_to_hole")
         # Each class's clearance (None where it sets none) and priority.
         self.classes: dict[str, tuple[int | None, int]] = {}
         self._assigned: dict[str, list[str]] = {}
@@ -710,7 +892,7 @@ class Rules:
             values.add(gap)
         return _gap(values, ", ".join(names) or "net classes")
 
-    def hole_clearance(self, owner: Item, a, layer: str) -> Gap:
+    def hole_clearance(self, owner: Item | Via, a, layer: str) -> Gap:
         """The clearance KiCad requires between owner's hole and a."""
         over = [
             x.override for x in (owner, a) if x.connected and x.override is not None
@@ -727,6 +909,13 @@ class Rules:
         values = {self.min_edge if o is None else o for o in outcomes}
         return _gap(values, ", ".join(names) or "board setup")
 
+    def hole_to_hole(self, a, b) -> Gap:
+        """The web KiCad requires between a's drilled hole and b's
+        (DRC_TEST_PROVIDER_HOLE_TO_HOLE): holes pierce every layer."""
+        outcomes, names = self._custom("hole_to_hole", a, b, None)
+        values = {self.min_hole_to_hole if o is None else o for o in outcomes}
+        return _gap(values, ", ".join(names) or "board setup")
+
     def physical(self, kind: str, a, b, layer: str) -> Gap | None:
         """A physical clearance a custom rule may set, or None."""
         outcomes, names = self._custom(kind, a, b, layer)
@@ -738,7 +927,7 @@ class Rules:
 
     def reach(self) -> int:
         """The most any rule asks, for how far to look."""
-        most = [self.min_clearance, self.min_hole, self.min_edge]
+        most = [self.min_clearance, self.min_hole, self.min_edge, self.min_hole_to_hole]
         most += [g for g, _ in self.classes.values() if g is not None]
         most += [c.min_nm for c in self.custom]
         return max(most)
@@ -762,7 +951,12 @@ class Copper:
         self.rules = Rules(self.pcb)
         self.items: list[Item] = []
         self.edges: list[Item] = []
-        self.keepouts: list[tuple[frozenset[str], Area, str]] = []
+        # Rule areas: their layers, outline, name, and what they forbid
+        # ("tracks", "vias").
+        self.keepouts: list[tuple[frozenset[str], Area, str, frozenset[str]]] = []
+        # The board's outline as drawn on Edge.Cuts, for whether a point is
+        # on the board.
+        self.outline: list[Shape] = []
         self.pours: list[Item] = []
         # Every copper zone, with the narrowest fill it keeps (min_thickness).
         self.fills: list[tuple[Item, int]] = []
@@ -813,6 +1007,7 @@ class Copper:
         net = b.net(node)
         uuid = _uuid(node)
         if node.head == "via":
+            _refuse_machined(node, f"{self.pcb}: the via at {b.where(node)}")
             at = _xy(node, "at") or (0, 0)
             size, drill = node.first("size"), node.first("drill")
             width = _nm(size.atom()) if size is not None and size.atoms() else 0
@@ -837,7 +1032,7 @@ class Copper:
         w = node.first("width")
         width = _nm(w.atom()) if w is not None and w.atoms() else 0
         if node.head == "arc":
-            shape: Shape = _drawn_arc(s, _xy(node, "mid") or s, e, width)
+            shape: Shape = _track_arc(s, _xy(node, "mid") or s, e, width)
             kind = "arc"
         else:
             shape = Seg(s, e, width)
@@ -904,6 +1099,7 @@ class Copper:
     def _pad(self, fp, pad, fp_local: int | None) -> Item:
         b = self.board
         node = _pad_node(pad)
+        _refuse_machined(node, pad.owner)
         kind = node.atom(1) if len(node.atoms()) > 1 else ""
         pos = _moved(fp.pos, _rot(pad.pos, fp.rot))
         layers = frozenset(n for n in b.order if _on(pad.layers, n, b.order))
@@ -951,6 +1147,8 @@ class Copper:
     def _edge(self, node: Node, move, ref: str | None) -> list[Item]:
         owner = f"{self.pcb}: {ref}" if ref else f"{self.pcb}: the board"
         shapes = _effective(node, move, owner, edge=_layer_of(node) == "Edge.Cuts")
+        if _layer_of(node) == "Edge.Cuts":
+            self.outline += shapes
         return [
             Item("edge", "the board edge", frozenset(), [s], s.box(), connected=False,
                  footprint=ref, uuid=_uuid(node))
@@ -976,11 +1174,16 @@ class Copper:
         area = Area((tuple(rings),))
         keepout = zone.first("keepout")
         if keepout is not None:
-            tracks = keepout.first("tracks")
-            if tracks is not None and tracks.atoms() == ["not_allowed"]:
+            forbids = frozenset(
+                kind
+                for kind in ("tracks", "vias")
+                if (k := keepout.first(kind)) is not None
+                and k.atoms() == ["not_allowed"]
+            )
+            if forbids:
                 name = zone.first("name")
                 what = name.atom() if name is not None and name.atoms() else "(unnamed)"
-                self.keepouts.append((layers, area, f"rule area {what}"))
+                self.keepouts.append((layers, area, f"rule area {what}", forbids))
             return
         net = b.net(zone)
         connect = zone.first("connect_pads")
@@ -1115,9 +1318,10 @@ class Copper:
             gap = rules.edge(edge, t)
             if _hits(seg, edge.shapes, gap, 0, "the board edge", "edge"):
                 return "the board edge"
-        for layers, area, name in self.keepouts:
+        for layers, area, name, forbids in self.keepouts:
             if (
-                t.layer in layers
+                "tracks" in forbids
+                and t.layer in layers
                 and _boxes_meet(box, area.box())
                 and collide(seg, area, 0)
             ):
@@ -1149,6 +1353,195 @@ class Copper:
                 return True
         return False
 
+    # --- vias
+
+    def via_candidate(
+        self,
+        at: Point,
+        width: int,
+        drill: int,
+        net: str,
+        uuid: str | None = None,
+    ) -> Via:
+        """A through via with copper on every copper layer, as a new
+        PCB_VIA has it (its padstack keeps all layers)."""
+        netclass = self.rules.netclass(net)[0] if net else None
+        layers = tuple(self.board.order)
+        return Via(at, width, drill, net, layers, frozenset(layers), netclass,
+                   self.courtyards, uuid)  # fmt: skip
+
+    def via_item(self, v: Via, uuid: str = "", node: Node | None = None) -> Item:
+        """The candidate as an item on the board, for replace."""
+        circle = Circle(v.at, v.width // 2)
+        return Item(
+            "via", f"via of {v.net or 'no net'}", frozenset(v.layers), [circle],
+            _union_box(circle.box()), net=v.net, netclass=v.netclass,
+            hole=v.hole, flashes=v.flashes, uuid=uuid, node=node,
+        )  # fmt: skip
+
+    def on_board(self, p: Point) -> bool:
+        """Whether p is inside the board's outline (SHAPE_POLY_SET::
+        Contains of the outline KiCad builds from Edge.Cuts): a ray to the
+        right crosses the outline's lines an odd number of times. A board
+        with no outline drawn takes every point as on it."""
+        if not self.outline:
+            return True
+        crossings = 0
+        for s in self.outline:
+            if isinstance(s, Seg):
+                (x1, y1), (x2, y2) = s.a, s.b
+                if (y1 > p[1]) != (y2 > p[1]):
+                    x = x1 + (p[1] - y1) * (x2 - x1) / (y2 - y1)
+                    crossings += x > p[0]
+            elif isinstance(s, Arc):
+                crossings += _ray_arc(s, p)
+        return crossings % 2 == 1
+
+    def via_blocker(self, v: Via, floor: int = 0, skip=()) -> str | None:
+        """What KiCad's DRC would flag the via for, named as blocker names
+        it, or None when it would flag nothing: copper and hole clearance
+        on every layer it spans, hole to hole, the board edge, rule areas
+        that forbid vias and kforge's pours; and "outside the board" for a
+        via off the board's outline. `floor` and `skip` as for blocker."""
+        try:
+            return self._via_blocker(v, floor, skip)
+        except Unsure as e:
+            return str(e)
+
+    def _via_blocker(self, v: Via, floor: int, skip) -> str | None:
+        if not self.on_board(v.at):
+            return "outside the board"
+        rules = self.rules
+        box = v.box()
+        seen: dict[int, Item] = {}
+        # drc_test_provider_copper_clearance.cpp: the via against each item
+        # on each layer it spans, as testSingleLayerItemAgainstItem asks.
+        for layer in v.layers:
+            shape = v.shape(layer)
+            for item in self.near(box, layer):
+                if item in skip or not _boxes_meet(box, item.box, self.reach):
+                    continue
+                seen.setdefault(id(item), item)
+                if self._via_physical(v, item, layer, shape):
+                    return item.name
+                if item.connected and item.net == v.net:
+                    continue
+                flashed = item.flashes is None or layer in item.flashes
+                # The item's copper on the layer, or its hole where it has
+                # none there; an NPTH with no copper gets no copper test.
+                theirs = item.shapes if flashed else [item.hole] if item.hole else []
+                tested = (
+                    theirs
+                    if not (item.kind == "pad" and item.npth and not flashed)
+                    else []
+                )
+                if tested:
+                    gap = rules.clearance(v, item, layer)
+                    if _hits(shape, tested, gap, floor, item.name):
+                        return item.name
+                if item.hole is not None and (
+                    item.kind != "via" or layer in item.layers
+                ):
+                    gap = rules.hole_clearance(item, v, layer)
+                    if _hits(shape, [item.hole], gap, 0, item.name + " hole", "hole"):
+                        return f"hole of {item.name}"
+                if theirs:
+                    # The via's own hole, which KiCad asks the item of.
+                    gap = rules.hole_clearance(v, item, layer)
+                    if _hits(v.hole, theirs, gap, 0, item.name, "hole", first=False):
+                        return item.name
+        # drc_test_provider_hole_to_hole.cpp: drilled holes, whatever their
+        # nets. A pad's slot is milled after drilling and not asked.
+        for item in seen.values():
+            hole = item.hole
+            if hole is None or hole.a != hole.b or item.kind not in ("pad", "via"):
+                continue
+            d = _sub(hole.a, v.at)
+            if _sq(d) < DRC_EPSILON * DRC_EPSILON:
+                return f"hole of {item.name}"
+            actual = max(0, _euclid(d[0], d[1]) - v.drill // 2 - hole.width // 2)
+            gap = rules.hole_to_hole(v, item)
+            lo, hi = (max(0, g - DRC_EPSILON) for g in (gap.lo, gap.hi))
+            if actual < lo:
+                return f"hole of {item.name}"
+            if actual < hi:
+                raise Unsure(
+                    f"hole of {item.name} (kforge cannot tell whether rule "
+                    f"{gap.why} applies, which decides it)"
+                )
+        # drc_test_provider_edge_clearance.cpp: a via's padstack is tested on
+        # its one layer, F.Cu's ring or hole.
+        edge_shape = v.shape(self.board.order[0])
+        for edge in self.edges:
+            if not _boxes_meet(box, edge.box, self.reach):
+                continue
+            gap = rules.edge(edge, v)
+            if _hits(edge_shape, edge.shapes, gap, 0, "the board edge", "edge"):
+                return "the board edge"
+        # A rule area that forbids vias: KiCad collides the via's shape on
+        # each layer they share with the area's outline shrunk by its
+        # epsilon (collidesWithArea); kforge with the outline itself.
+        for layers, area, name, forbids in self.keepouts:
+            if "vias" not in forbids or not _boxes_meet(box, area.box()):
+                continue
+            if any(
+                collide_circle(v.shape(n), area, 0) for n in v.layers if n in layers
+            ):
+                return name
+        for pour in self.pours:
+            if pour.net == v.net:
+                continue
+            for layer in v.layers:
+                if layer not in pour.layers or not _boxes_meet(
+                    box, pour.box, self.reach
+                ):
+                    continue
+                gap = rules.clearance(v, pour, layer)
+                if _hits(v.shape(layer), pour.shapes, gap, floor, pour.name):
+                    return pour.name
+        return None
+
+    def _via_physical(self, v: Via, item: Item, layer: str, shape: Circle) -> bool:
+        """A custom physical_clearance or physical_hole_clearance rule's
+        breach, nets aside."""
+        if not any(c.kind.startswith("physical") for c in self.rules.custom):
+            return False
+        gap = self.rules.physical("physical_clearance", v, item, layer)
+        if gap is not None and _hits(shape, item.shapes, gap, 0, item.name, "physical"):
+            return True
+        holes: list[tuple[Item | Via, Item | Via, Circle | None, Seg]] = []
+        if item.hole is not None:
+            holes.append((item, v, shape, item.hole))
+        holes.append((v, item, None, v.hole))
+        for owner, other, probe, hole in holes:
+            gap = self.rules.physical("physical_hole_clearance", owner, other, layer)
+            if gap is None:
+                continue
+            if probe is not None and _hits(
+                probe, [hole], gap, 0, item.name, "physical"
+            ):
+                return True
+            if probe is None and _hits(
+                hole, item.shapes, gap, 0, item.name, "physical", first=None
+            ):
+                return True
+        return False
+
+
+def _ray_arc(arc: Arc, p: Point) -> int:
+    """How many times a ray from p to the right crosses an arc's centre
+    line."""
+    c, r = arc.centre, arc.radius
+    dy = p[1] - c[1]
+    if abs(dy) >= r:
+        return 0
+    dx = math.sqrt(r * r - dy * dy)
+    n = 0
+    for x in (c[0] - dx, c[0] + dx):
+        if x > p[0] and _slice_contains(arc, (round(x), p[1])):
+            n += 1
+    return n
+
 
 def _crosses(seg: Seg, other: Shape) -> bool:
     """Two straight tracks that cross: KiCad's tracks_crossing."""
@@ -1156,7 +1549,7 @@ def _crosses(seg: Seg, other: Shape) -> bool:
 
 
 def _hits(
-    seg: Seg,
+    seg: Seg | Circle,
     shapes,
     gap: Gap,
     floor: int,
@@ -1179,6 +1572,10 @@ def _hits(
             return False
         c = max(1, c) if test == "copper" else max(0, c)
         for s in shapes:
+            if isinstance(seg, Circle):
+                if collide_circle(seg, s, c):
+                    return True
+                continue
             if first is not False and collide(seg, s, c):
                 return True
             if first is not True and collide(seg, s, c, first=False):
@@ -1195,6 +1592,22 @@ def _hits(
 
 
 # --- shapes from the file ------------------------------------------------------------
+
+
+# A pad's or via's hole drilled from one side to a depth, or a second
+# drill (pcb_io_kicad_sexpr_parser.cpp): KiCad takes its copper off the
+# layers it reaches (IsBackdrilledOrPostMachined).
+_MACHINED = ("backdrill", "tertiary_drill", "front_post_machining",
+             "back_post_machining")  # fmt: skip
+
+
+def _refuse_machined(node: Node, owner: str) -> None:
+    for head in _MACHINED:
+        if node.first(head) is not None:
+            raise ForgeError(
+                f"{owner} is back-drilled or post-machined ({head}), which takes "
+                "its copper off some layers in a way kforge does not read"
+            )
 
 
 def _uuid(node: Node) -> str:

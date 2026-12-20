@@ -1818,6 +1818,46 @@ def test_fixvias_moves_a_via_out_of_its_pad_and_keeps_it_connected(tmp_path):
 
 @pytest.mark.kicad
 @pytest.mark.pcbnew
+def test_fixvias_carries_out_kforge_s_plan_and_drc_agrees(tmp_path):
+    """tests/fixtures/board/fixvias.kicad_pcb: the qwiic example with a GND
+    via planted in C1's GND pad and another shrunk. kforge decides both
+    changes from the file; pcbnew only moves and grows the vias and adds
+    the joining track, and KiCad's DRC finds no spacing problem after."""
+    import shutil
+
+    from kforge.board import fixvias
+    from kforge.board.edits import SetVia
+    from kforge.board.fixvias_plan import plan_fixvias
+    from kforge.kicad import drc_json
+    from kforge.model.vias import vias_in_pads
+    from kforge.sexpr import parse_file
+
+    example = Path(__file__).parent.parent / "examples" / "qwiic-power"
+    pcb = tmp_path / "fixvias.kicad_pcb"
+    shutil.copy(Path(__file__).parent / "fixtures/board/fixvias.kicad_pcb", pcb)
+    for ext in ("kicad_pro", "kicad_dru"):
+        shutil.copy(example / f"qwiic-power.{ext}", tmp_path / f"fixvias.{ext}")
+    assert vias_in_pads(load_pcb(pcb))
+    plan = plan_fixvias(pcb, [], 600_000, 300_000, floor_nm=200_000)
+    report = fixvias(pcb)
+    assert report.vias == 2 and report.unplaced == []
+    got = {
+        n.first("uuid").atom(): (
+            tuple(round(float(v) * 1e6) for v in n.first("at").atoms()[:2]),
+            round(float(n.first("size").atom()) * 1e6),
+            round(float(n.first("drill").atom()) * 1e6),
+        )
+        for n in parse_file(pcb).all("via")
+    }
+    for e in plan.edits:
+        if isinstance(e, SetVia):
+            assert got[e.uuid] == (e.at, e.width, e.drill)
+    assert vias_in_pads(load_pcb(pcb)) == ()
+    assert [v for v in drc_json(pcb)["violations"] if v["type"] in SPACING] == []
+
+
+@pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_fixvias_moves_a_via_whose_ring_laps_a_pad(tmp_path):
     """dyad.ink main, 2026-10-04: a via 0.196 mm off C8's pad had its hole
     clear and its ring on the pad, which a tented build cannot cover.
@@ -1859,6 +1899,109 @@ def test_fixvias_moves_a_via_whose_ring_laps_a_pad(tmp_path):
         for v in drc.get("unconnected_items", [])
         for i in v["items"]
     )
+
+
+@pytest.mark.kicad
+@pytest.mark.pcbnew
+def test_fixvias_keeps_the_board_s_own_hole_to_hole_minimum(tmp_path):
+    """ICARUS a2-main, whose setup asks 0.28 mm between holes: the old
+    fixvias kept a fixed 0.25 mm, so it moved a via out of U1's pad to a
+    spot 0.2507 mm from another via's hole, and KiCad's DRC flagged it.
+    Here a GND via sits in C1's GND pad, and a second GND via waits 0.26
+    mm (hole to hole) from the spot the first would go to."""
+    import json
+    import shutil
+    import subprocess
+
+    from kforge.board import fixvias, kicad_python
+    from kforge.kicad import drc_json
+    from kforge.sexpr import parse_file
+
+    pcb = _small_4layer(tmp_path)
+    plant = (
+        "import pcbnew, os, sys\n"
+        "b = pcbnew.LoadBoard(sys.argv[1])\n"
+        "pad = [p for p in b.FindFootprintByReference('C1').Pads()"
+        " if p.GetNetname() == 'GND'][0]\n"
+        "if len(sys.argv) == 2:\n"
+        "    for t in list(b.GetTracks()):\n"
+        "        b.Delete(t)\n"
+        "    at = pad.GetPosition()\n"
+        "    size = (200000, 400000)\n"
+        "else:\n"
+        "    at = pcbnew.VECTOR2I(int(sys.argv[2]), int(sys.argv[3]))\n"
+        "    size = (int(sys.argv[4]), int(sys.argv[5]))\n"
+        "v = pcbnew.PCB_VIA(b); v.SetPosition(at)\n"
+        "v.SetDrill(size[0]); v.SetWidth(size[1]); v.SetNet(pad.GetNet()); b.Add(v)\n"
+        "pcbnew.SaveBoard(sys.argv[1], b)\n"
+        "os._exit(0)\n"
+    )
+    script = tmp_path / "plant.py"
+    script.write_text(plant)
+    subprocess.run(
+        [kicad_python(), str(script), str(pcb)], check=True, capture_output=True
+    )
+    pro = pcb.with_suffix(".kicad_pro")
+    settings = json.loads(pro.read_text())
+    settings["board"]["design_settings"]["rules"]["min_hole_to_hole"] = 0.28
+    pro.write_text(json.dumps(settings, indent=2))
+
+    # Where the via goes with nothing else in the way.
+    trial = tmp_path / "trial"
+    trial.mkdir()
+    for f in tmp_path.glob("small.kicad_*"):
+        shutil.copy(f, trial / f.name)
+    before = {n.first("uuid").atom() for n in parse_file(pcb).all("via")}
+    fixvias(trial / "small.kicad_pcb")
+    (moved,) = [
+        n for n in parse_file(trial / "small.kicad_pcb").all("via")
+        if n.first("uuid").atom() in before
+    ]  # fmt: skip
+    x, y = (round(float(v) * 1e6) for v in moved.first("at").atoms()[:2])
+    drill = round(float(moved.first("drill").atom()) * 1e6)
+    width = round(float(moved.first("size").atom()) * 1e6)
+    # A second GND via of the same size straight below that spot, its hole
+    # 0.26 mm away.
+    below = y + drill + 260_000
+    subprocess.run(
+        [kicad_python(), str(script), str(pcb), str(x), str(below), str(drill), str(width)],
+        check=True, capture_output=True,
+    )  # fmt: skip
+
+    report = fixvias(pcb)
+    assert report.unplaced == []
+    drc = drc_json(pcb)
+    assert [v for v in drc["violations"] if v["type"] in SPACING] == []
+
+
+@pytest.mark.kicad
+@pytest.mark.icarus_corpus
+def test_fixvias_never_joins_a_moved_via_across_another_net_s_pad(icarus, tmp_path):
+    """ICARUS rev B: the old fixvias moved the GND via in a pad beside U4
+    and joined it with a B.Cu track from where it was, not testing the
+    track inside the pad's own span; the track crossed U4's VDD_NRF pad 40
+    and KiCad's DRC found the two nets shorted. fixvias may leave the via
+    where it is, but adds nothing DRC flags."""
+    import shutil
+
+    from kforge.board import fixvias
+    from kforge.kicad import drc_json
+
+    src = icarus / "rev-b/icarus"
+    if not (src / "icarus.kicad_pcb").exists():
+        pytest.skip(f"rev B not present at {src}")
+    for ext in ("kicad_pcb", "kicad_pro", "kicad_dru"):
+        if (src / f"icarus.{ext}").exists():
+            shutil.copy(src / f"icarus.{ext}", tmp_path / f"icarus.{ext}")
+    pcb = tmp_path / "icarus.kicad_pcb"
+
+    def spacing():
+        found = [v for v in drc_json(pcb)["violations"] if v["type"] in SPACING]
+        return sorted(v["description"] for v in found)
+
+    before = spacing()
+    fixvias(pcb)
+    assert spacing() == before
 
 
 @pytest.mark.kicad

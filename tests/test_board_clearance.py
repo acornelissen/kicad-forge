@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from kforge import ForgeError
-from kforge.board.clearance import Copper, Rules, Seg, collide
+from kforge.board.clearance import Circle, Copper, Rules, Seg, collide, collide_circle
 from kforge.board.edits import AddTrack, SetTrack
 from kforge.board.widen_plan import finding_caps, plan_widen
 
@@ -52,6 +52,38 @@ def test_collide_answers_as_pcbnew_for_every_kind_of_copper():
         seg = Seg(tuple(row["a"]), tuple(row["b"]), row["width"])
         got = _threshold(seg, items[row["item"]].shapes)
         assert got == row["collides_from"], row
+
+
+def test_arcs_collide_as_pcbnew_says():
+    """Strokes and vias probed against arc tracks and the rounded corners
+    and round hole of a board's edge, at clearances from 0 to 1.2 mm and
+    at the one where each first meets: kforge answers as KiCad 10.0.9's
+    pcbnew does at every one (tests/fixtures/board/clearance-arcs.json).
+    kforge drew an arc track as EDA_SHAPE turns a drawn arc, where KiCad
+    takes its three points as they are, and measured an arc's sweep by
+    its mid as older KiCad did: both a few nanometres off, and on an arc
+    of more than a half turn whole millimetres."""
+    data = json.loads((FIXTURES / "clearance-arcs.json").read_text())
+    copper = Copper(FIXTURES / "clearance-arcs.kicad_pcb")
+    shapes = {i.uuid: i.shapes for i in [*copper.items, *copper.edges]}
+    assert data["source"] == "KiCad 10.0.9" and len(data["probes"]) == 180
+    wrong = []
+    for row in data["probes"]:
+        if "via" in row:
+            at, width, drill = row["via"]
+            v = copper.via_candidate(tuple(at), width, drill, "")
+            probe = v.shape("F.Cu")
+        else:
+            a, b, width = row["stroke"]
+            probe = Seg(tuple(a), tuple(b), width)
+        for m, want in row["answers"]:
+            if isinstance(probe, Seg):
+                got = any(collide(probe, s, m) for s in shapes[row["item"]])
+            else:
+                got = any(collide_circle(probe, s, m) for s in shapes[row["item"]])
+            if got != want:
+                wrong.append((row, m, want))
+    assert wrong == []
 
 
 def _project(tmp_path: Path, classes: list[dict], assign: dict | None = None):
@@ -325,3 +357,181 @@ def test_finding_caps_depend_on_the_finding_not_on_the_item_named():
     assert named_a == named_b
     assert set(named_a) == {"a", "b"}
     assert named_a["a"] == {"max": 450_000, "orig": 250_000}
+
+
+# --- vias
+
+
+_HOLE = """
+(footprint "TP" (layer "F.Cu") (at 15 15)
+  (property "Reference" "TP1" (at 0 0) (layer "F.SilkS") (hide yes))
+  (pad "1" thru_hole circle (at 0 0) (size 1.2 1.2) (drill 0.8) (layers "*.Cu")
+    (net 2 "GND") (uuid "77777777-7777-4777-8777-777777777777")))
+"""
+
+
+def _via(copper, x_mm, y_mm, net="VBUS", width=600_000, drill=300_000):
+    return copper.via_candidate((round(x_mm * MM), round(y_mm * MM)), width, drill, net)
+
+
+def test_a_via_keeps_the_class_clearance_from_another_net_s_track(tmp_path):
+    """GND's 0.2 mm track runs along y = 11 mm: a 0.6 mm VBUS via fits
+    where its ring is 0.2 mm (less DRC's epsilon) from the track's edge."""
+    copper = Copper(_board(tmp_path, _EDGE + _GND))
+    fits = 11 * MM - 100_000 - 200_000 + 500 - 300_000
+    assert copper.via_blocker(_via(copper, 15, fits / MM)) is None
+    assert copper.via_blocker(_via(copper, 15, (fits + 1) / MM)) == "track of GND"
+
+
+def test_a_via_s_hole_keeps_the_hole_to_hole_web(tmp_path):
+    """Two drilled holes, whatever their nets, keep KiCad's hole-to-hole
+    minimum (0.25 mm by default) less DRC's epsilon between them: the
+    pad's 0.8 mm hole and a 0.3 mm via hole."""
+    copper = Copper(_board(tmp_path, _EDGE + _HOLE))
+    # Same net, so only the holes are asked; a small ring keeps the copper
+    # clear of the pad's.
+    gap = 400_000 + 150_000 + 250_000 - 500
+
+    def at(d):
+        return copper.via_blocker(
+            copper.via_candidate((15 * MM + d, 15 * MM), 300_000, 300_000, "GND")
+        )
+
+    assert at(gap) is None
+    assert at(gap - 1) == "hole of TP1:1"
+
+
+def test_a_via_keeps_its_hole_clear_of_another_net_s_copper(tmp_path):
+    """The board's hole clearance (0.25 mm by default) holds between the
+    via's hole and GND's track even where its ring would fit."""
+    copper = Copper(_board(tmp_path, _EDGE + _GND))
+    # A ring no bigger than its hole: the hole is what is asked.
+    y = 11 * MM - 100_000 - 250_000 + 500 - 150_000
+    v = copper.via_candidate((15 * MM, y), 300_000, 300_000, "VBUS")
+    assert copper.via_blocker(v) is None
+    v = copper.via_candidate((15 * MM, y + 1), 300_000, 300_000, "VBUS")
+    assert copper.via_blocker(v) == "track of GND"
+
+
+def test_a_via_keeps_the_edge_clearance_and_stays_on_the_board(tmp_path):
+    copper = Copper(_board(tmp_path, _EDGE))
+    fits = 20 * MM - 500_000 + 500 - 300_000
+    assert copper.via_blocker(_via(copper, 15, fits / MM)) is None
+    assert copper.via_blocker(_via(copper, 15, (fits + 1) / MM)) == "the board edge"
+    assert copper.via_blocker(_via(copper, 15, 25)) == "outside the board"
+
+
+_NO_VIAS = """
+(zone (net 0) (net_name "") (layers "F.Cu" "B.Cu") (uuid "88888888-8888-4888-8888-888888888888")
+  (name "no vias") (hatch edge 0.5)
+  (keepout (tracks allowed) (vias not_allowed) (pads allowed) (copperpour allowed)
+    (footprints allowed))
+  (polygon (pts (xy 5 5) (xy 8 5) (xy 8 8) (xy 5 8))))
+"""
+
+
+def test_a_rule_area_that_forbids_vias_keeps_the_ring_out(tmp_path):
+    """KiCad flags a via whose ring reaches into a rule area that forbids
+    vias; the same area lets a track through."""
+    copper = Copper(_board(tmp_path, _EDGE + _NO_VIAS))
+    assert copper.via_blocker(_via(copper, 8.29, 6)) == "rule area no vias"
+    assert copper.via_blocker(_via(copper, 8.31, 6)) is None
+    t = copper.candidate((6 * MM, 2 * MM), (6 * MM, 10 * MM), 200_000, "F.Cu", "VBUS")
+    assert copper.blocker(t) is None
+
+
+def test_a_custom_hole_to_hole_rule_sets_the_web(tmp_path):
+    rule = '(rule "web" (constraint hole_to_hole (min 0.5mm)))\n'
+    copper = Copper(_board(tmp_path, _EDGE + _HOLE, rule))
+    gap = 400_000 + 150_000 + 500_000 - 500
+
+    def at(d):
+        return copper.via_blocker(
+            copper.via_candidate((15 * MM + d, 15 * MM), 300_000, 300_000, "GND")
+        )
+
+    assert at(gap) is None
+    assert at(gap - 1) == "hole of TP1:1"
+
+
+def test_a_back_drilled_via_is_refused(tmp_path):
+    via = (
+        '(via (at 5 5) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 1)'
+        ' (backdrill (size 0.5) (layers "B.Cu" "F.Cu"))'
+        ' (uuid "99999999-9999-4999-8999-999999999999"))\n'
+    )
+    with pytest.raises(ForgeError, match="back-drilled"):
+        Copper(_board(tmp_path, _EDGE + via))
+
+
+# --- board fixvias' decisions
+
+_IN_PAD = (
+    '(via (at 29.5 10) (size 0.4) (drill 0.2) (layers "F.Cu" "B.Cu") (net 1)'
+    ' (uuid "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"))\n'
+)
+_SMALL = (
+    '(via (at 5 15) (size 0.4) (drill 0.2) (layers "F.Cu" "B.Cu") (net 2)'
+    ' (uuid "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"))\n'
+)
+
+
+def test_fixvias_moves_a_via_out_of_its_pad_and_joins_it_again(tmp_path):
+    """A VBUS via at the centre of R1's VBUS pad goes to the nearest spot
+    whose ring clears every SMD pad and that KiCad's DRC would pass, at
+    the class via size; the track that met it and the pad are joined to
+    the new spot from where they were."""
+    from kforge.board.edits import SetVia
+    from kforge.board.fixvias_plan import plan_fixvias
+
+    edge = _EDGE.replace("(end 30 20)", "(end 40 20)")
+    pcb = _board(tmp_path, edge + _INTO_PAD + _PADS + _IN_PAD)
+    plan = plan_fixvias(pcb, [], 600_000, 300_000)
+    (move, *tracks) = plan.edits
+    assert isinstance(move, SetVia) and move.uuid.startswith("aaaaaaaa")
+    assert (move.width, move.drill) == (600_000, 300_000)
+    assert plan.changed == 1 and plan.unplaced == []
+    old = (29_500_000, 10 * MM)
+    assert [(t.start, t.end, t.width, t.layer) for t in tracks] == [
+        (old, move.at, 250_000, "F.Cu")
+    ]
+    copper = Copper(pcb)
+    v = copper.via_candidate(move.at, 600_000, 300_000, "VBUS")
+    (me,) = [i for i in copper.items if i.kind == "via"]
+    assert copper.via_blocker(v, skip=(me,)) is None
+    pads = [i for i in copper.items if i.kind == "pad"]
+    reach = 300_000
+    assert not any(
+        collide_circle(Circle(move.at, reach), s, 0) for p in pads for s in p.shapes
+    )
+
+
+def test_fixvias_resizes_a_via_drc_is_content_with_and_leaves_it_there(tmp_path):
+    from kforge.board.edits import SetVia
+    from kforge.board.fixvias_plan import plan_fixvias
+
+    pcb = _board(tmp_path, _EDGE + _SMALL)
+    plan = plan_fixvias(pcb, [], 600_000, 300_000)
+    assert plan.edits == [
+        SetVia(
+            "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", (5 * MM, 15 * MM), 600_000, 300_000
+        )
+    ]
+    assert plan.changed == 1
+
+
+def test_fixvias_takes_out_a_stuck_plane_via_once(tmp_path):
+    """A GND via DRC flags, with nowhere to go, is removed when GND is a
+    plane net, and counted once: the old step counted a via it both grew
+    and removed twice."""
+    from kforge.board.edits import Remove
+    from kforge.board.fixvias_plan import plan_fixvias
+
+    pcb = _board(tmp_path, _EDGE + _SMALL)
+    plan = plan_fixvias(
+        pcb, [(5 * MM, 15 * MM)], 600_000, 300_000, search_nm=0, plane_nets=("GND",)
+    )
+    assert plan.edits == [Remove(("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",))]
+    assert plan.changed == 1 and plan.unplaced == []
+    plan = plan_fixvias(pcb, [(5 * MM, 15 * MM)], 600_000, 300_000, search_nm=0)
+    assert plan.unplaced == ["GND via at 5.00,15.00"]

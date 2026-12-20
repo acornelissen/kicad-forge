@@ -263,3 +263,46 @@ def test_widen_on_kicad_11(tmp_path):
     assert sum(isinstance(e, SetTrack) for e in edits) > 0
     assert '(generator_version "11.' in boards[0].read_text()
     assert boards[0].read_bytes() == boards[1].read_bytes()
+
+
+def _fixvias_copy(folder: Path) -> Path:
+    """tests/fixtures/board/fixvias.kicad_pcb (the qwiic example with a GND
+    via planted in C1's GND pad and another shrunk to 0.5/0.25 mm, by KiCad
+    10's pcbnew) beside the example's project and rules."""
+    folder.mkdir()
+    shutil.copy(FIX / "board" / "fixvias.kicad_pcb", folder / "fixvias.kicad_pcb")
+    for ext in ("kicad_pro", "kicad_dru"):
+        shutil.copy(EXAMPLE / f"qwiic-power.{ext}", folder / f"fixvias.{ext}")
+    return folder / "fixvias.kicad_pcb"
+
+
+@pytest.mark.kicad
+@pytest.mark.ipc
+def test_fixvias_on_kicad_11(tmp_path):
+    """board fixvias on KiCad 11: kforge decides each via's change from the
+    file, the api-server moves and grows the vias and adds the joining
+    track, and the same run on another copy gives the same bytes."""
+    from kforge.board import fixvias
+    from kforge.board.edits import AddTrack, SetVia
+    from kforge.board.fixvias_plan import plan_fixvias
+    from kforge.sexpr import parse_file
+
+    boards = [_fixvias_copy(tmp_path / name) for name in ("a", "b")]
+    plan = plan_fixvias(boards[0], [], 600_000, 300_000, floor_nm=200_000)
+    moves = [e for e in plan.edits if isinstance(e, SetVia)]
+    assert len(moves) == 2 and any(isinstance(e, AddTrack) for e in plan.edits)
+    for pcb in boards:
+        report = fixvias(pcb)
+        assert report.vias == 2 and report.unplaced == []
+    got = {
+        n.first("uuid").atom(): (
+            tuple(round(float(v) * 1e6) for v in n.first("at").atoms()[:2]),
+            round(float(n.first("size").atom()) * 1e6),
+            round(float(n.first("drill").atom()) * 1e6),
+        )
+        for n in parse_file(boards[0]).all("via")
+    }
+    for e in moves:
+        assert got[e.uuid] == (e.at, e.width, e.drill)
+    assert '(generator_version "11.' in boards[0].read_text()
+    assert boards[0].read_bytes() == boards[1].read_bytes()
