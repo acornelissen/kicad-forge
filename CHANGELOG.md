@@ -26,9 +26,15 @@ sync` and then the gates.
     ICARUS a2-main, whose setup asks 0.28 mm, it moved a via 0.2507 mm
     from another via's hole, and KiCad's DRC flagged it; fixvias now
     keeps the board's own minimum.
-  - `--clearance` (still 0.2 mm unless given) is now a floor on the
-    copper clearances KiCad's rules give, as it is for widen; it used to
-    replace them.
+  - `--clearance` now defaults to none: the board's own rules decide, as
+    for widen. Given, it is a floor on the copper clearances KiCad's rules
+    give; it used to replace them, at 0.2 mm unless given.
+  - A via grows to its own net class's via, as the help always said; it
+    grew to the Default class's.
+  - A via grown where it stands is checked as a new one is. If it would
+    collide there it is moved like a crowded via, and if no spot is found
+    it keeps its size and is reported; it used to be grown in place
+    unchecked.
   - A pad that has no copper (a paste window over an exposed pad) no
     longer counts as an SMD pad a via sits in.
   - A via both resized and taken out on a plane net counts once.

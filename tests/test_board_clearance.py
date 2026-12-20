@@ -486,7 +486,7 @@ def test_fixvias_moves_a_via_out_of_its_pad_and_joins_it_again(tmp_path):
 
     edge = _EDGE.replace("(end 30 20)", "(end 40 20)")
     pcb = _board(tmp_path, edge + _INTO_PAD + _PADS + _IN_PAD)
-    plan = plan_fixvias(pcb, [], 600_000, 300_000)
+    plan = plan_fixvias(pcb, [])
     (move, *tracks) = plan.edits
     assert isinstance(move, SetVia) and move.uuid.startswith("aaaaaaaa")
     assert (move.width, move.drill) == (600_000, 300_000)
@@ -511,7 +511,7 @@ def test_fixvias_resizes_a_via_drc_is_content_with_and_leaves_it_there(tmp_path)
     from kforge.board.fixvias_plan import plan_fixvias
 
     pcb = _board(tmp_path, _EDGE + _SMALL)
-    plan = plan_fixvias(pcb, [], 600_000, 300_000)
+    plan = plan_fixvias(pcb, [])
     assert plan.edits == [
         SetVia(
             "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", (5 * MM, 15 * MM), 600_000, 300_000
@@ -528,10 +528,89 @@ def test_fixvias_takes_out_a_stuck_plane_via_once(tmp_path):
     from kforge.board.fixvias_plan import plan_fixvias
 
     pcb = _board(tmp_path, _EDGE + _SMALL)
-    plan = plan_fixvias(
-        pcb, [(5 * MM, 15 * MM)], 600_000, 300_000, search_nm=0, plane_nets=("GND",)
-    )
+    plan = plan_fixvias(pcb, [(5 * MM, 15 * MM)], search_nm=0, plane_nets=("GND",))
     assert plan.edits == [Remove(("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",))]
     assert plan.changed == 1 and plan.unplaced == []
-    plan = plan_fixvias(pcb, [(5 * MM, 15 * MM)], 600_000, 300_000, search_nm=0)
+    plan = plan_fixvias(pcb, [(5 * MM, 15 * MM)], search_nm=0)
     assert plan.unplaced == ["GND via at 5.00,15.00"]
+
+
+def _classes(pcb: Path, classes: list[dict], assignments: dict[str, str]) -> None:
+    """Give the board's project these net classes and assignments."""
+    pro = pcb.with_suffix(".kicad_pro")
+    settings = json.loads(pro.read_text())
+    settings["net_settings"]["classes"] = classes
+    settings["net_settings"]["netclass_assignments"] = assignments
+    pro.write_text(json.dumps(settings))
+
+
+_VBUS_SMALL = (
+    '(via (at 5 15) (size 0.4) (drill 0.2) (layers "F.Cu" "B.Cu") (net 1)'
+    ' (uuid "cccccccc-cccc-4ccc-8ccc-cccccccccccc"))\n'
+)
+
+
+def test_fixvias_grows_each_via_to_its_own_net_class_s_via(tmp_path):
+    """VBUS is in class Power, whose via is 0.8/0.4 mm; GND is in Default,
+    0.6/0.3 mm. Each via grows to its own class's via."""
+    from kforge.board.edits import SetVia
+    from kforge.board.fixvias_plan import plan_fixvias
+
+    pcb = _board(
+        tmp_path, _EDGE + _SMALL + _VBUS_SMALL.replace("(at 5 15)", "(at 25 15)")
+    )
+    _classes(
+        pcb,
+        [
+            {
+                "name": "Default",
+                "clearance": 0.2,
+                "via_diameter": 0.6,
+                "via_drill": 0.3,
+            },
+            {"name": "Power", "clearance": 0.2, "via_diameter": 0.8, "via_drill": 0.4},
+        ],
+        {"VBUS": "Power"},
+    )
+    plan = plan_fixvias(pcb, [])
+    assert sorted(plan.edits, key=lambda e: e.uuid) == [
+        SetVia(
+            "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", (5 * MM, 15 * MM), 600_000, 300_000
+        ),
+        SetVia(
+            "cccccccc-cccc-4ccc-8ccc-cccccccccccc", (25 * MM, 15 * MM), 800_000, 400_000
+        ),
+    ]
+
+
+# A small VBUS via 0.55 mm above GND's track (centre to centre): its 0.4 mm
+# ring keeps the 0.2 mm clearance, a 0.6 mm one would not.
+_CROWDED = (
+    '(via (at 15 10.45) (size 0.4) (drill 0.2) (layers "F.Cu" "B.Cu") (net 1)'
+    ' (uuid "dddddddd-dddd-4ddd-8ddd-dddddddddddd"))\n'
+)
+
+
+def test_fixvias_moves_a_via_that_would_collide_where_it_grows(tmp_path):
+    from kforge.board.edits import SetVia
+    from kforge.board.fixvias_plan import plan_fixvias
+
+    pcb = _board(tmp_path, _EDGE + _GND + _CROWDED)
+    plan = plan_fixvias(pcb, [])
+    (move,) = plan.edits
+    assert isinstance(move, SetVia) and (move.width, move.drill) == (600_000, 300_000)
+    assert move.at != (15 * MM, 10_450_000)
+    copper = Copper(pcb)
+    (me,) = [i for i in copper.items if i.kind == "via"]
+    v = copper.via_candidate(move.at, 600_000, 300_000, "VBUS")
+    assert copper.via_blocker(v, skip=(me,)) is None
+    assert plan.changed == 1 and plan.unplaced == []
+
+
+def test_fixvias_leaves_a_via_that_cannot_grow_anywhere_and_says_so(tmp_path):
+    from kforge.board.fixvias_plan import plan_fixvias
+
+    pcb = _board(tmp_path, _EDGE + _GND + _CROWDED)
+    plan = plan_fixvias(pcb, [], search_nm=0)
+    assert plan.edits == [] and plan.changed == 0
+    assert plan.unplaced == ["VBUS via at 15.00,10.45"]

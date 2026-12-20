@@ -1838,7 +1838,7 @@ def test_fixvias_carries_out_kforge_s_plan_and_drc_agrees(tmp_path):
     for ext in ("kicad_pro", "kicad_dru"):
         shutil.copy(example / f"qwiic-power.{ext}", tmp_path / f"fixvias.{ext}")
     assert vias_in_pads(load_pcb(pcb))
-    plan = plan_fixvias(pcb, [], 600_000, 300_000, floor_nm=200_000)
+    plan = plan_fixvias(pcb, [])
     report = fixvias(pcb)
     assert report.vias == 2 and report.unplaced == []
     got = {

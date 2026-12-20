@@ -288,7 +288,7 @@ def test_fixvias_on_kicad_11(tmp_path):
     from kforge.sexpr import parse_file
 
     boards = [_fixvias_copy(tmp_path / name) for name in ("a", "b")]
-    plan = plan_fixvias(boards[0], [], 600_000, 300_000, floor_nm=200_000)
+    plan = plan_fixvias(boards[0], [])
     moves = [e for e in plan.edits if isinstance(e, SetVia)]
     assert len(moves) == 2 and any(isinstance(e, AddTrack) for e in plan.edits)
     for pcb in boards:

@@ -1,13 +1,13 @@
 """What board fixvias changes, decided from kforge's own reading of the board.
 
-Every through via grows to the board's Default net class via where it is
-smaller. A via whose centre sits in an SMD pad, whose ring reaches one on a
-board not declared for via-in-pad, or that KiCad's DRC names in a spacing
-or size finding, moves to the nearest spot round it where KiCad's DRC would
+Every through via grows to its net class's via where it is smaller. A via
+whose centre sits in an SMD pad, whose ring reaches one on a board not
+declared for via-in-pad, that KiCad's DRC names in a spacing or size
+finding, or that would collide where it is once grown, moves to the nearest spot round it where KiCad's DRC would
 pass it (kforge.board.clearance) and its ring keeps clear of every SMD pad;
 a track joins it there from each track end and pad it met. A via that
-finds no spot stays, or on a plane net is taken out for stitch to join
-again.
+finds no spot stays (at its own size if it cannot grow there), or on a
+plane net is taken out for stitch to join again.
 
 The result is a list of kforge.board.edits primitives for a backend to
 carry out, and what to report.
@@ -76,16 +76,13 @@ def _half(pad: Item) -> int:
 def plan_fixvias(
     pcb: Path,
     flagged: list[tuple[int, int]],
-    pad_nm: int,
-    drill_nm: int,
     floor_nm: int = 0,
     search_nm: int = 3_000_000,
     plane_nets: tuple[str, ...] = (),
 ) -> Plan:
     """The edits that fix the board's through vias. `flagged`: the spots of
-    the vias KiCad's DRC names in a spacing or size finding; pad_nm and
-    drill_nm: the via every via grows to at least; floor_nm: a floor on
-    every copper clearance, on top of the board's rules."""
+    the vias KiCad's DRC names in a spacing or size finding; floor_nm: a
+    floor on every copper clearance, on top of the board's rules."""
     copper = Copper(pcb)
     plan = Plan()
     in_pad_ok = _via_protection_declared(copper.board.root)
@@ -104,9 +101,12 @@ def plan_fixvias(
         assert via.hole is not None
         old = via.hole.a
         net = via.net
+        pad_nm, drill_nm = copper.rules.via_size(net)
         width = max(pad_nm, _width(node))
         drill = max(drill_nm, via.hole.width)
         resized = width != _width(node) or drill != via.hole.width
+        # A via grown where it is is checked as a new one would be.
+        grows = not resized or _fits(copper, via, old, width, drill, floor_nm)
         here = _smd_near(copper, Circle(old, width // 2).box())
         host = [p for p in here if _reaches(p, old, 0)]
         touch = (
@@ -117,7 +117,7 @@ def plan_fixvias(
         flag = any(
             abs(old[0] - x) <= 1000 and abs(old[1] - y) <= 1000 for x, y in flagged
         )
-        if not host and not touch and not flag:
+        if not host and not touch and not flag and grows:
             # DRC, which knows every rule, decides whether a via is crowded.
             if resized:
                 _move(copper, plan, via, old, width, drill)
@@ -168,7 +168,7 @@ def plan_fixvias(
             plan.changed += 1
             continue
         own_pad = host and all(p.net == net for p in host)
-        if own_pad and in_pad_ok and not flag:
+        if own_pad and in_pad_ok and not flag and grows:
             # Nowhere better, and the build allows via-in-pad: keep it.
             if resized:
                 _move(copper, plan, via, old, width, drill)
@@ -181,7 +181,7 @@ def plan_fixvias(
             plan.edits.append(Remove((via.uuid,)))
             plan.changed += 1
             continue
-        if resized:
+        if resized and grows:
             _move(copper, plan, via, old, width, drill)
             plan.changed += 1
         plan.unplaced.append(f"{net} via at {old[0] / 1e6:.2f},{old[1] / 1e6:.2f}")
@@ -213,6 +213,17 @@ def _move(
     item = copper.via_item(cand, via.uuid, via.node)
     copper.replace(via, item)
     plan.edits.append(SetVia(via.uuid, at, width, drill))
+
+
+def _fits(
+    copper: Copper, via: Item, at: Point, width: int, drill: int, floor: int
+) -> bool:
+    """Whether the via, at this size, would collide with nothing at `at`,
+    on the layers it has now."""
+    cand = copper.via_candidate(at, width, drill, via.net)
+    cand.flashes = via.flashes or frozenset(via.layers)
+    cand.layers = tuple(n for n in copper.board.order if n in via.layers)
+    return copper.via_blocker(cand, floor=floor, skip=(via,)) is None
 
 
 def _track_fits(

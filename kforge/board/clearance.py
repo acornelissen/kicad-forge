@@ -798,6 +798,8 @@ class Rules:
         self.min_hole_to_hole = nm("min_hole_to_hole")
         # Each class's clearance (None where it sets none) and priority.
         self.classes: dict[str, tuple[int | None, int]] = {}
+        # Each class's via (diameter, drill), None where it sets none.
+        self.class_vias: dict[str, tuple[int | None, int | None]] = {}
         self._assigned: dict[str, list[str]] = {}
         self._patterns: list[tuple[str, str]] = []
         if pro.exists():
@@ -811,11 +813,19 @@ class Rules:
 
     def _read_classes(self, pro: Path) -> None:
         settings = json.loads(pro.read_text()).get("net_settings", {})
+
+        def nm(c, key):
+            mm = c.get(key)
+            return None if mm is None else round(float(mm) * 1e6)
+
         for c in settings.get("classes", []):
-            mm = c.get("clearance")
             self.classes[c.get("name", "")] = (
-                None if mm is None else round(float(mm) * 1e6),
+                nm(c, "clearance"),
                 int(c.get("priority", 0)),
+            )
+            self.class_vias[c.get("name", "")] = (
+                nm(c, "via_diameter"),
+                nm(c, "via_drill"),
             )
         for net, cls in (settings.get("netclass_assignments") or {}).items():
             self._assigned[net] = cls if isinstance(cls, list) else [cls]
@@ -823,6 +833,27 @@ class Rules:
             (p.get("pattern", ""), p.get("netclass", "Default"))
             for p in settings.get("netclass_patterns") or []
         ]
+
+    def _classes_of(self, net: str) -> list[str]:
+        """The classes a net is in, by priority, as
+        NET_SETTINGS::GetEffectiveNetClass gathers them; Default if none."""
+        found = []
+        if net:
+            found = list(self._assigned.get(net, []))
+            found += [c for p, c in self._patterns if fnmatch.fnmatchcase(net, p)]
+        found = [c for c in dict.fromkeys(found) if c in self.classes] or ["Default"]
+        found.sort(key=lambda c: self.classes[c][1])
+        return found
+
+    def via_size(self, net: str) -> tuple[int, int]:
+        """The via (diameter, drill) of the net's effective class: each
+        from the first class by priority that sets it, else Default's,
+        else NETCLASS's own 0.6/0.3 mm."""
+        order = [*self._classes_of(net), "Default"]
+        sizes = [self.class_vias.get(c, (None, None)) for c in order]
+        width = next((w for w, _ in sizes if w is not None), 600_000)
+        drill = next((d for _, d in sizes if d is not None), 300_000)
+        return width, drill
 
     def netclass(self, net: str) -> tuple[str, int]:
         """A net's effective class and its clearance, as
@@ -832,12 +863,7 @@ class Rules:
         class a rule's A.NetClass compares, the first by priority."""
         if net in self._of:
             return self._of[net]
-        found = []
-        if net:
-            found = list(self._assigned.get(net, []))
-            found += [c for p, c in self._patterns if fnmatch.fnmatchcase(net, p)]
-        found = [c for c in dict.fromkeys(found) if c in self.classes] or ["Default"]
-        found.sort(key=lambda c: self.classes[c][1])
+        found = self._classes_of(net)
         gaps = [self.classes[c][0] for c in found + ["Default"]]
         gap = (
             next(g for g in gaps if g is not None)

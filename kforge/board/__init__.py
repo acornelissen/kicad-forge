@@ -1479,16 +1479,17 @@ def labels(
 def fixvias(
     pcb: Path,
     *,
-    clearance_mm: float | None = 0.2,
+    clearance_mm: float | None = None,
     search_mm: float = 3.0,
     plane_nets: list[str] | None = None,
 ) -> StitchReport:
-    """Bring every through via up to the Default net class's via, and move
-    any via sitting in an SMD pad, whose ring reaches one on a board not
-    declared for via-in-pad, or that KiCad's DRC names in a spacing or size
-    finding, to the nearest spot where KiCad's DRC would pass it and its
+    """Bring every through via up to its net class's via, and move any via
+    sitting in an SMD pad, whose ring reaches one on a board not declared
+    for via-in-pad, that KiCad's DRC names in a spacing or size finding, or
+    that would collide where it is once grown, to the nearest spot where KiCad's DRC would pass it and its
     ring clears every SMD pad; the tracks and pads that met it are joined
-    to it again. Vias DRC is content with are never moved. A via on one of
+    to it again. A via DRC is content with that keeps its size, or grows
+    clear where it is, is never moved. A via on one of
     plane_nets with no clear spot is taken out, and stitch joins what it
     served to the plane again.
 
@@ -1510,7 +1511,6 @@ def fixvias(
             "does not run on KiCad 11 yet; run it without --plane-net, or with "
             "KiCad 10"
         )
-    pad_mm, drill_mm = _default_via(pcb)
     flagged = [
         (round(item["pos"]["x"] * 1e6), round(item["pos"]["y"] * 1e6))
         for v in drc_json(pcb).get("violations", [])
@@ -1521,8 +1521,6 @@ def fixvias(
     plan = plan_fixvias(
         pcb,
         flagged,
-        round(pad_mm * 1e6),
-        round(drill_mm * 1e6),
         floor_nm=round(clearance_mm * 1e6) if clearance_mm is not None else 0,
         search_nm=round(search_mm * 1e6),
         plane_nets=tuple(plane_nets or ()),
@@ -1718,15 +1716,3 @@ def _net_classes(pcb: Path, nets: list[str]) -> list[dict] | None:
         return "Default"
 
     return [by_name.get(class_of(n), by_name.get("Default", {})) for n in nets]
-
-
-def _default_via(pcb: Path) -> tuple[float, float]:
-    """The Default net class's via (diameter, drill) from the project file
-    beside the board; pcbnew does not wrap net classes. KiCad's own
-    defaults if there is no project file."""
-    pro = pcb.with_suffix(".kicad_pro")
-    if pro.exists():
-        for c in json.loads(pro.read_text()).get("net_settings", {}).get("classes", []):
-            if c.get("name") == "Default":
-                return float(c.get("via_diameter", 0.6)), float(c.get("via_drill", 0.3))
-    return 0.6, 0.3
