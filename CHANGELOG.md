@@ -46,8 +46,13 @@ sync` and then the gates.
     unconnected counts are the same but for ICARUS rev B, which has no
     pours, where a 0.3 mm track no longer fits three joins a 0.25 mm one
     did and one more pad is left unconnected (289 to 290).
-  - `kforge.board.net_clearance` is gone: nothing used it after
-    `--clearance` became a floor.
+  - `kforge.board.net_clearance` and `net_via` are gone: nothing used
+    them once `--clearance` became a floor and each via took its own
+    net's class.
+  - A via or track stitch or fanout adds that bridges a solder mask
+    opening (KiCad's `solder_mask_bridge`) is taken out again and
+    reported, as one that breaks a clearance is; IDEN45's timer board,
+    whose class via is 5 mm, kept one.
 
 - **A custom `physical_clearance` rule is held whole.** KiCad's physical
   clearance test takes no epsilon off the rule, where its copper

@@ -1224,7 +1224,7 @@ def stitch(
         via = (round(via_pad_mm * 1e6), round(via_drill_mm * 1e6))
     track = None if track_mm is None else round(track_mm * 1e6)
     floor_nm = round(clearance_mm * 1e6) if clearance_mm is not None else 0
-    before = _spacing_spots(pcb)
+    before = _checked_spots(pcb)
     plan = plan_stitch(
         pcb, targets, via, track, round(search_mm * 1e6), round(have_mm * 1e6),
         floor_nm,
@@ -1266,6 +1266,11 @@ SPACING = (
     "tracks_crossing",
     "copper_edge_clearance",
 )
+
+# What _checked takes an item stitch or fanout added out for: a spacing
+# finding, or a mask opening it bridged (a via's own, where it is not
+# tented). widen and fixvias go by SPACING alone.
+CHECKED = SPACING + ("solder_mask_bridge",)
 
 
 # How near a widened track must come to an item of a new spacing finding for
@@ -1385,8 +1390,11 @@ def _cut_off(pcb: Path) -> set[tuple[int, int]]:
     }
 
 
-def _spacing_findings(pcb: Path) -> list[list[tuple[float, float]]]:
-    """Each spacing finding DRC reports, as the positions (mm) of its items."""
+def _spacing_findings(
+    pcb: Path, types: tuple[str, ...] = SPACING
+) -> list[list[tuple[float, float]]]:
+    """Each spacing finding DRC reports (or each of `types`), as the
+    positions (mm) of its items."""
     from kforge.kicad import drc_json
 
     return [
@@ -1396,7 +1404,7 @@ def _spacing_findings(pcb: Path) -> list[list[tuple[float, float]]]:
             if "pos" in item
         ]
         for v in drc_json(pcb).get("violations", [])
-        if v["type"] in SPACING
+        if v["type"] in types
     ]
 
 
@@ -1404,14 +1412,20 @@ def _spacing_spots(pcb: Path) -> set[tuple[float, float]]:
     return {s for f in _spacing_findings(pcb) for s in f}
 
 
+def _checked_spots(pcb: Path) -> set[tuple[float, float]]:
+    """Where the findings _checked goes by already are, before a step."""
+    return {s for f in _spacing_findings(pcb, CHECKED) for s in f}
+
+
 def _checked(pcb: Path, result: dict, before: set) -> StitchReport:
     """Hold everything stitch or fanout added to KiCad's own DRC: any group
-    (a via and its track) a spacing finding lands on is taken out again and
+    (a via and its track) a CHECKED finding lands on is taken out again and
     reported as unplaced, so the board never keeps a violation kforge made.
-    Findings already on the board beforehand (`before`) are not kforge's."""
+    Findings already on the board beforehand (`before`, _checked_spots)
+    are not kforge's."""
 
     added = result.pop("added")
-    spots = [s for s in _spacing_spots(pcb) if s not in before]
+    spots = [s for s in _checked_spots(pcb) if s not in before]
     bad = [g for g in added if any(_near(x, y, g) for x, y in spots)]
     if bad:
         _remove(pcb, bad)
@@ -1476,7 +1490,7 @@ def fanout(
             for net, (pad, drill) in _class_vias(pcb, refs).items()
         },
     }
-    before = _spacing_spots(pcb)
+    before = _checked_spots(pcb)
     return _checked(pcb, _run(plan, "fanout"), before)
 
 
@@ -1786,18 +1800,6 @@ def widen(
             f"{open_after - open_before} connection(s) lost in the refilled pours"
         )
     return StitchReport(vias=0, tracks=len(widened), unplaced=unplaced)
-
-
-def net_via(pcb: Path, nets: list[str]) -> tuple[float, float]:
-    """The via (pad, drill), in mm, of the net classes `nets` belong to, from
-    the project file beside the board, the larger of each where they
-    differ; kforge's own 0.4/0.2 if there is no project file. A class via
-    below the board's minimum is the board's own error, which DRC names."""
-    classes = _net_classes(pcb, nets)
-    if classes is None:
-        return (0.4, 0.2)
-    return (max(float(c.get("via_diameter", 0.4)) for c in classes),
-            max(float(c.get("via_drill", 0.2)) for c in classes))  # fmt: skip
 
 
 def _class_vias(pcb: Path, refs: list[str]) -> dict[str, tuple[float, float]]:

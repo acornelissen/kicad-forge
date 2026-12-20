@@ -2241,28 +2241,6 @@ def _pro(tmp_path, net_settings):
     return tmp_path / "b.kicad_pcb"
 
 
-def test_stitch_via_is_the_net_s_class_via(tmp_path):
-    """ICARUS Rev A.2's main board has a 0.45 mm minimum via; stitch's fixed
-    0.40/0.20 via broke it seven times (2026-10-06). Its via is the nets'
-    class via (pad, drill), the larger where classes differ."""
-    from kforge.board import net_via
-
-    pcb = _pro(tmp_path, {
-        "classes": [{"name": "Default", "via_diameter": 0.45, "via_drill": 0.2},
-                    {"name": "Power", "via_diameter": 0.6, "via_drill": 0.3}],
-        "netclass_patterns": [{"netclass": "Power", "pattern": "VBAT"}],
-    })  # fmt: skip
-    assert net_via(pcb, ["GND"]) == (0.45, 0.2)
-    assert net_via(pcb, ["VBAT"]) == (0.6, 0.3)
-    assert net_via(pcb, ["GND", "VBAT"]) == (0.6, 0.3)
-
-
-def test_stitch_via_without_a_project_file_is_forge_s_default(tmp_path):
-    from kforge.board import net_via
-
-    assert net_via(tmp_path / "b.kicad_pcb", ["GND"]) == (0.4, 0.2)
-
-
 def _line(x1, y1, x2, y2, layer="K"):
     from kforge.board.dxf import DxfEntity
 
@@ -3299,3 +3277,44 @@ def test_refill_zones_fills_the_board_on_disk_and_keeps_its_project(tmp_path):
     refill_zones(pcb)
     assert all(z.is_filled for z in load_pcb(pcb).zone_outlines if z.net == "GND")
     assert pro.read_bytes() == before
+
+
+def _bridge_at(x_mm: float, y_mm: float) -> dict:
+    return {
+        "violations": [
+            {
+                "type": "solder_mask_bridge",
+                "items": [{"description": "Via [GND]", "pos": {"x": x_mm, "y": y_mm}}],
+            }
+        ]
+    }
+
+
+def test_a_stitched_via_that_bridges_solder_mask_is_taken_out(tmp_path, monkeypatch):
+    """IDEN45's timer board's 5 mm class via opened a mask bridge that the
+    board kept: a solder_mask_bridge on an added item takes it out, as a
+    spacing finding does."""
+    from kforge.board import _checked
+
+    pcb = tmp_path / "b.kicad_pcb"
+    monkeypatch.setattr("kforge.kicad.drc_json", lambda *a, **k: _bridge_at(10, 20))
+    removed = []
+    monkeypatch.setattr("kforge.board._remove", lambda p, g, **k: removed.extend(g))
+    group = {"label": "GND island", "via": [10_000_000, 20_000_000], "track": None}
+    result = {"vias": 1, "tracks": 0, "unplaced": [], "added": [group]}
+    report = _checked(pcb, result, set())
+    assert removed == [group]
+    assert (report.vias, report.unplaced) == (0, ["GND island (DRC)"])
+
+
+def test_a_mask_bridge_already_on_the_board_is_not_stitch_s(tmp_path, monkeypatch):
+    from kforge.board import _checked, _checked_spots
+
+    pcb = tmp_path / "b.kicad_pcb"
+    monkeypatch.setattr("kforge.kicad.drc_json", lambda *a, **k: _bridge_at(10, 20))
+    removed = []
+    monkeypatch.setattr("kforge.board._remove", lambda p, g, **k: removed.extend(g))
+    before = _checked_spots(pcb)
+    group = {"label": "GND island", "via": [10_000_000, 20_000_000], "track": None}
+    result = {"vias": 1, "tracks": 0, "unplaced": [], "added": [group]}
+    assert _checked(pcb, result, before).vias == 1 and removed == []
