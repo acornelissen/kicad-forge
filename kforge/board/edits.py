@@ -229,10 +229,26 @@ class AddVia:
     locked: bool = False
 
 
+@dataclass(frozen=True)
+class SetLabel:
+    """Show a footprint's reference label on `layer`, centred on (x, y),
+    turned `angle` degrees on the board, `height` high and as wide, drawn
+    with strokes `thickness` wide. Everything else about it (its font,
+    whether it is mirrored) stays as it is."""
+
+    uuid: str
+    layer: str
+    x: int
+    y: int
+    angle: float
+    height: int
+    thickness: int
+
+
 Edit = (
     Remove | Lock | NewBoard | SetOrigin | SetLayerType | EnableLayers | AddNets
     | AddFootprint | UpdateFootprint | Park | AddShape | AddZone | AddTrack
-    | SetTrack | SetVia | AddVia
+    | SetTrack | SetVia | AddVia | SetLabel
 )  # fmt: skip
 
 _OPS: dict[type, str] = {
@@ -243,6 +259,7 @@ _OPS: dict[type, str] = {
     UpdateFootprint: "update_footprint", Park: "park", AddShape: "add_shape",
     AddZone: "add_zone", AddTrack: "add_track", SetTrack: "set_track",
     SetVia: "set_via", AddVia: "add_via",
+    SetLabel: "set_label",
 }  # fmt: skip
 
 

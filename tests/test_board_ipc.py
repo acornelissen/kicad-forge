@@ -83,8 +83,8 @@ def test_apply_locks_and_removes_zones_too():
 
 
 def test_a_step_not_moved_yet_is_refused():
-    with pytest.raises(ForgeError, match="board labels does not run on KiCad 11"):
-        ipc.IpcBackend().run({"pcb": "x.kicad_pcb"}, "labels")
+    with pytest.raises(ForgeError, match="board stitch does not run on KiCad 11"):
+        ipc.IpcBackend().run({"pcb": "x.kicad_pcb"}, "stitch")
 
 
 class _Library:

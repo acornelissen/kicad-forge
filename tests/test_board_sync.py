@@ -3121,17 +3121,18 @@ def test_join_between_parts_on_one_spot_says_so(tmp_path):
 @pytest.mark.pcbnew
 def test_a_file_kicad_cannot_open_as_a_board_is_one_line(tmp_path):
     """pcbnew hands back nothing for a board it cannot read, and every
-    step then failed on None with a traceback. (Reached through labels,
-    a step that opens the board in pcbnew; unroute no longer opens a board
-    it has nothing to remove from.)"""
-    from kforge.board import labels
+    step then failed on None with a traceback. (Reached through the DSN
+    export, a step that opens the board in pcbnew straight away; unroute no
+    longer opens a board it has nothing to remove from, and labels reads
+    the board in kforge first.)"""
+    from kforge.board import _run
 
     pcb = tmp_path / "t.kicad_pcb"
     pcb.write_text(_TINY)  # readable by kforge, too little for KiCad
     with pytest.raises(
         ForgeError, match="^KiCad could not open t.kicad_pcb as a board$"
     ):
-        labels(pcb)
+        _run({"pcb": str(pcb), "dsn": str(tmp_path / "t.dsn")}, "export_dsn")
 
 
 # --- the drawing frame is kforge's own, not a setting someone else moves

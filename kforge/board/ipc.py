@@ -210,14 +210,14 @@ def apply(board, edits: list[dict], seed: str = "", kicad=None) -> dict:
     named_ = []
     for e in edits:
         named_ += e.get("uuids", [])
-        if e["op"] in ("update_footprint", "set_track", "set_via"):
+        if e["op"] in ("update_footprint", "set_track", "set_via", "set_label"):
             named_.append(e["uuid"])
         if e["op"] == "add_footprint" and e["replaces"]:
             named_.append(e["replaces"])
     # Footprints and drawings only when an edit needs them: board route
     # applies edits to the routing alone, on boards of hundreds of parts.
     footprints = {}
-    if ops & {"add_footprint", "update_footprint"} or any(
+    if ops & {"add_footprint", "update_footprint", "set_label"} or any(
         u not in items for u in named_
     ):
         footprints = {fp.id.value: fp for fp in board.get_footprints()}
@@ -248,7 +248,13 @@ def apply(board, edits: list[dict], seed: str = "", kicad=None) -> dict:
     if moved:
         board.update_items(moved)
     applied += len(moved)
-    applied += _footprints(board, edits, footprints, seed, kicad)
+    changed = _footprints(board, edits, footprints, seed, kicad)
+    applied += changed
+    if "set_label" in ops:
+        if changed:
+            # The footprints as the edits above left them.
+            footprints = {fp.id.value: fp for fp in board.get_footprints()}
+        applied += _set_labels(board, edits, footprints)
     doomed = [u for e in edits if e["op"] == "remove" for u in e["uuids"]]
     now = [items[u] for u in doomed if u not in footprints]
     if now:
@@ -272,8 +278,36 @@ def apply(board, edits: list[dict], seed: str = "", kicad=None) -> dict:
 _OPS = (
     "remove", "lock", "set_origin", "enable_layers", "add_nets", "add_footprint",
     "update_footprint", "park", "add_shape", "add_zone", "add_track", "set_track",
-    "set_via", "add_via",
+    "set_via", "add_via", "set_label",
 )  # fmt: skip
+
+
+def _set_labels(board, edits: list[dict], footprints: dict) -> int:
+    """Show each footprint's reference label where its SetLabel says,
+    centred, as KiCad 10's apply does (_swig39._set_label)."""
+    from kipy.board_types import FootprintInstance
+    from kipy.proto.common.types import enums_pb2 as enums
+
+    changed = []
+    for e in edits:
+        if e["op"] != "set_label":
+            continue
+        proto = footprints[e["uuid"]].proto
+        field = proto.reference_field
+        field.visible = True
+        field.text.layer = _layer(e["layer"])
+        text = field.text.text
+        text.position.CopyFrom(_v((e["x"], e["y"])).proto)
+        a = text.attributes
+        a.size.x_nm = a.size.y_nm = int(e["height"])
+        a.stroke_width.value_nm = int(e["thickness"])
+        a.horizontal_alignment = enums.HorizontalAlignment.HA_CENTER
+        a.vertical_alignment = enums.VerticalAlignment.VA_CENTER
+        a.angle.value_degrees = float(e["angle"])
+        changed.append(FootprintInstance(proto))
+    if changed:
+        board.update_items(changed)
+    return len(changed)
 
 
 def _enable_layers(board, names: list[str]) -> None:

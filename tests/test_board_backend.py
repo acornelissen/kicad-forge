@@ -38,8 +38,8 @@ def test_a_step_still_in_pcbnew_is_refused_on_kicad_11(tmp_path, monkeypatch):
     monkeypatch.setenv("KFORGE_KICAD_PYTHON", str(tmp_path / "never-run"))
     pcb = tmp_path / "b.kicad_pcb"
     pcb.write_text("(kicad_pcb)")
-    with pytest.raises(ForgeError, match="board labels does not run on KiCad 11"):
-        _run({"pcb": str(pcb)}, "labels")
+    with pytest.raises(ForgeError, match="board stitch does not run on KiCad 11"):
+        _run({"pcb": str(pcb)}, "stitch")
 
 
 def test_a_version_kicad_cli_does_not_give_leaves_the_step_to_pcbnew(

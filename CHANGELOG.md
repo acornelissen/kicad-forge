@@ -12,6 +12,21 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge board labels` decides in kforge.** Where each reference label
+  goes is worked out from the board file as pcbnew worked it out, its
+  stroke font and collision rounding included, and KiCad only sets each
+  label. On KiCad 10 it writes the same bytes as before on the example,
+  dyad.ink, MRBP, the ICARUS boards and two IDEN45 boards, in seconds
+  where pcbnew took minutes on ICARUS's coupon board. What changed:
+  - A label is checked in the board KiCad saved; a label not where kforge
+    put it fails the step and leaves the board as it was.
+  - What kforge cannot measure as KiCad does is refused, not guessed: a
+    reference or silkscreen text in a font other than KiCad's own, text
+    over several lines or knocked out, a Bezier curve or a rounded
+    rectangle on the silkscreen, and a board of more than one outline.
+  - It does not run on KiCad 11.0.0-rc1, whose API drops the angle of a
+    footprint's text: labels says so and leaves the board as it was.
+
 ## 0.5.3 (2026-12-21)
 
 The same code as 0.5.2, under the GNU General Public License v3.0 or

@@ -6,7 +6,6 @@ This is the one file in kforge that imports pcbnew.
 """
 
 import json
-import math
 import os
 import sys
 import zlib
@@ -293,7 +292,7 @@ def apply(plan_path, report_path):
         if e["op"] not in _APPLY:
             raise SystemExit("kforge cannot apply an edit of kind " + e["op"])
         named = list(e.get("uuids", []))
-        if e["op"] in ("update_footprint", "set_track", "set_via"):
+        if e["op"] in ("update_footprint", "set_track", "set_via", "set_label"):
             named.append(e["uuid"])
         if e["op"] == "add_footprint" and e["replaces"]:
             named.append(e["replaces"])
@@ -363,6 +362,8 @@ def apply(plan_path, report_path):
             v.SetPosition(_xy(e["at"]))
             v.SetWidth(int(e["width"]))
             v.SetDrill(int(e["drill"]))
+        elif op == "set_label":
+            _set_label(board, by_uuid[e["uuid"]], e)
         applied += 1
     for fp in doomed:
         board.Remove(fp)
@@ -376,7 +377,7 @@ def apply(plan_path, report_path):
 _APPLY = (
     "remove", "lock", "set_origin", "set_layer_type", "enable_layers",
     "add_nets", "add_footprint", "update_footprint", "park", "add_shape",
-    "add_zone", "add_track", "set_track", "set_via", "add_via",
+    "add_zone", "add_track", "set_track", "set_via", "add_via", "set_label",
 )  # fmt: skip
 
 
@@ -412,28 +413,18 @@ def _add_via(board, e):
     board.Add(v)
 
 
-def _label_spots(box, lw, lh, gap):
-    """Centres to try for a label lw by lh beside a part's box: above, below,
-    left and right, sliding along each side, then one and two steps out."""
-    cx, cy = box.Centre().x, box.Centre().y
-    step = MM(0.5)
-    for ring in range(3):
-        out = gap + ring * step
-        top = box.GetTop() - out - lh // 2
-        bottom = box.GetBottom() + out + lh // 2
-        left = box.GetLeft() - out - lw // 2
-        right = box.GetRight() + out + lw // 2
-        span_x = max(box.GetWidth() // 2, step)
-        span_y = max(box.GetHeight() // 2, step)
-        for k in range(5):
-            for sign in (1, -1) if k else (1,):
-                dx = sign * k * step
-                if abs(dx) <= span_x + lw // 2:
-                    yield cx + dx, top
-                    yield cx + dx, bottom
-                if abs(dx) <= span_y + lh // 2:
-                    yield left, cy + dx
-                    yield right, cy + dx
+def _set_label(board, fp, e):
+    """Show the footprint's reference label where kforge.board.edits.SetLabel
+    says, centred."""
+    ref = fp.Reference()
+    ref.SetVisible(True)
+    ref.SetLayer(_layer(board, e["layer"]))
+    ref.SetTextSize(pcbnew.VECTOR2I(int(e["height"]), int(e["height"])))
+    ref.SetTextThickness(int(e["thickness"]))
+    ref.SetHorizJustify(pcbnew.GR_TEXT_H_ALIGN_CENTER)
+    ref.SetVertJustify(pcbnew.GR_TEXT_V_ALIGN_CENTER)
+    ref.SetTextAngle(pcbnew.EDA_ANGLE(float(e["angle"]), pcbnew.DEGREES_T))
+    ref.SetPosition(_xy((e["x"], e["y"])))
 
 
 def copper(plan_path, report_path):
@@ -520,148 +511,10 @@ def layer_copper(plan_path, report_path):
         json.dump({"layers": out}, f)
 
 
-def labels(plan_path, report_path):
-    with open(plan_path) as f:
-        plan = json.load(f)
-    board = _open(plan["pcb"])
-    height = MM(plan["height_mm"])
-    gap = MM(plan["gap_mm"])
-    edge = MM(plan["edge_mm"])
-    outline = pcbnew.SHAPE_POLY_SET()
-    board.GetBoardPolygonOutlines(outline, False)
-    if outline.OutlineCount() == 0:
-        # COutline(0) on an empty set takes pcbnew down with it.
-        raise SystemExit(
-            os.path.basename(plan["pcb"])
-            + " has no closed outline on Edge.Cuts, and a label is kept inside"
-            " the outline. Draw it first: kforge board sync --outline"
-        )
-    rim = outline.COutline(0)
-    mask = board.GetDesignSettings().m_SolderMaskExpansion
-
-    def area(fp):
-        b = fp.GetBoundingBox(False)
-        return b.GetWidth() * b.GetHeight()
-
-    # Parts nobody fits (a fiducial, a test pad) take what room is left: the
-    # label of a part someone has to find on the board comes first.
-    footprints = sorted(
-        board.GetFootprints(),
-        key=lambda fp: (fp.IsExcludedFromBOM(), -area(fp), fp.GetReference()),
-    )
-    sides = {}
-    for back in (False, True):
-        silk = pcbnew.B_SilkS if back else pcbnew.F_SilkS
-        cu = pcbnew.B_Cu if back else pcbnew.F_Cu
-        pads = [
-            p.GetEffectiveShape(cu)
-            for fp in footprints for p in fp.Pads() if p.IsOnLayer(cu)
-        ]  # fmt: skip
-        art = [
-            it.GetEffectiveShape()
-            for fp in footprints for it in fp.GraphicalItems()
-            if it.GetLayer() == silk and not (hasattr(it, "IsVisible") and not it.IsVisible())
-        ] + [
-            d.GetEffectiveShape() for d in board.GetDrawings() if d.GetLayer() == silk
-        ]  # fmt: skip
-        # Every pad on this side with the part it belongs to: a label must
-        # end up nearer its own part's pads than anyone else's.
-        owned = [
-            (fp.GetReference(), p.GetBoundingBox())
-            for fp in footprints for p in fp.Pads() if p.IsOnLayer(cu)
-        ]  # fmt: skip
-        sides[back] = {
-            "silk": silk, "pads": pads, "art": art, "labels": [], "owned": owned,
-        }  # fmt: skip
-
-    def away(box, x, y):
-        """How far a point is from a box; 0 inside it."""
-        dx = max(box.GetLeft() - x, 0, x - box.GetRight())
-        dy = max(box.GetTop() - y, 0, y - box.GetBottom())
-        return math.hypot(dx, dy)
-
-    def its_own(box, ref, side):
-        """Is this label nearer its own part's pads than any other part's?
-        One that is not names the wrong pad to whoever reads the board. A
-        part with no pad on this side has nothing to be nearer to."""
-        x, y = box.Centre().x, box.Centre().y
-        own = [away(b, x, y) for r, b in side["owned"] if r == ref]
-        if not own:
-            return True
-        nearest = min(own)
-        return all(away(b, x, y) >= nearest for r, b in side["owned"] if r != ref)
-
-    def inside(box):
-        x0, y0, x1, y1 = box.GetLeft(), box.GetTop(), box.GetRight(), box.GetBottom()
-        n = 4
-        for i in range(n + 1):
-            for x, y in (
-                (x0 + (x1 - x0) * i // n, y0), (x0 + (x1 - x0) * i // n, y1),
-                (x0, y0 + (y1 - y0) * i // n), (x1, y0 + (y1 - y0) * i // n),
-            ):  # fmt: skip
-                q = pcbnew.VECTOR2I(int(x), int(y))
-                if (
-                    not outline.Contains(q)
-                    or rim.SquaredDistance(q, True) < edge * edge
-                ):
-                    return False
-        return True
-
-    def clear(box, side):
-        rect = pcbnew.SHAPE_RECT(box)
-        if not inside(box):
-            return False
-        if any(sh.Collide(rect, gap + mask) for sh in side["pads"]):
-            return False
-        if any(sh.Collide(rect, gap) for sh in side["art"]):
-            return False
-        grown = pcbnew.BOX2I(box.GetPosition(), box.GetSize())
-        grown.Inflate(gap)
-        return not any(grown.Intersects(b) for b in side["labels"])
-
-    placed, fab = 0, []
-    for fp in footprints:
-        ref = fp.Reference()
-        back = fp.IsFlipped()
-        side = sides[back]
-        ref.SetVisible(True)
-        ref.SetLayer(side["silk"])
-        ref.SetTextSize(pcbnew.VECTOR2I(height, height))
-        ref.SetTextThickness(MM(plan["thickness_mm"]))
-        ref.SetHorizJustify(pcbnew.GR_TEXT_H_ALIGN_CENTER)
-        ref.SetVertJustify(pcbnew.GR_TEXT_V_ALIGN_CENTER)
-        body = fp.GetBoundingBox(False)
-        done = False
-        for deg in (0.0, 90.0):
-            ref.SetTextAngle(pcbnew.EDA_ANGLE(deg, pcbnew.DEGREES_T))
-            ref.SetPosition(body.Centre())
-            size = ref.GetBoundingBox()
-            lw, lh = size.GetWidth(), size.GetHeight()
-            for x, y in _label_spots(body, lw, lh, gap):
-                ref.SetPosition(pcbnew.VECTOR2I(int(x), int(y)))
-                box = ref.GetBoundingBox()
-                if clear(box, side) and its_own(box, fp.GetReference(), side):
-                    side["labels"].append(box)
-                    placed += 1
-                    done = True
-                    break
-            if done:
-                break
-        if not done:
-            ref.SetTextAngle(pcbnew.EDA_ANGLE(0.0, pcbnew.DEGREES_T))
-            ref.SetPosition(body.Centre())
-            ref.SetLayer(pcbnew.B_Fab if back else pcbnew.F_Fab)
-            fab.append(fp.GetReference())
-    pcbnew.SaveBoard(plan["pcb"], board)
-    with open(report_path, "w") as f:
-        json.dump({"placed": placed, "fab": sorted(fab)}, f)
-
-
 MODES = {
     "export_dsn": export_dsn,
     "import_ses": import_ses,
     "apply": apply,
-    "labels": labels,
     "copper": copper,
     "layer_copper": layer_copper,
 }

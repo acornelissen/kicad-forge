@@ -200,4 +200,8 @@ kicad-forge is free software under the
 Versions up to 0.2.16 were released under the MIT license, and those
 releases stay MIT.
 
+`kforge/board/stroke_font.py` holds glyphs from KiCad's newstroke font,
+Copyright (C) 2010 Vladimir Uryvaev and The KiCad Developers, under the
+GNU General Public License v2.0 or later.
+
 To work on kforge itself, see [CONTRIBUTING.md](https://github.com/acornelissen/kicad-forge/blob/main/CONTRIBUTING.md).

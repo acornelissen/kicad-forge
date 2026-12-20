@@ -2125,15 +2125,55 @@ def labels(
     nowhere goes to the Fab layer, so it stays on the assembly drawing. The defaults are JLCPCB's minimum legible text:
     1.0 mm high, 0.15 mm stroke.
     """
+    from kforge.board.backend import select
+    from kforge.board.edits import SetLabel, to_json
+    from kforge.board.label_plan import labels_on, plan_labels
+    from kforge.board.layout import _nm
+
     pcb = Path(pcb).resolve()
-    plan = {
-        "pcb": str(pcb),
-        "height_mm": height_mm,
-        "thickness_mm": thickness_mm,
-        "gap_mm": gap_mm,
-        "edge_mm": edge_mm,
-    }
-    return LabelReport(**_run(plan, "labels"))
+    # Decided here, from kforge's own reading of the board; the backend
+    # only sets each label where the plan says.
+    planned = plan_labels(
+        pcb, height_mm=height_mm, thickness_mm=thickness_mm, gap_mm=gap_mm,
+        edge_mm=edge_mm,
+    )  # fmt: skip
+    height, thickness = _nm(height_mm), _nm(thickness_mm)
+    edits = [
+        SetLabel(p.uuid, p.layer, p.at[0], p.at[1], p.angle, height, thickness)
+        for p in planned.labels
+    ]
+    before = pcb.read_bytes()
+    backend = select()
+    # Ids KiCad gives anything it adds on loading follow from the board and
+    # this step, as when the step ran whole in pcbnew (_swig39._seed).
+    backend.run(
+        {"pcb": str(pcb), "edits": to_json(edits), "seed_step": "labels"}, "apply"
+    )
+    # The labels as saved, against the plan: KiCad 11.0.0-rc1 drops a
+    # footprint text's angle set through its API, and saves without a word.
+    found = labels_on(pcb)
+    wrong = []
+    for e in edits:
+        got = found.get(e.uuid)
+        if (
+            got is None
+            or got[0] != e.layer
+            or abs(got[1][0] - e.x) > 1
+            or abs(got[1][1] - e.y) > 1
+            or got[2] != e.angle % 360.0
+            or got[3:] != (e.height, e.thickness, True)
+        ):
+            wrong.append(next(p.ref for p in planned.labels if p.uuid == e.uuid))
+    if wrong:
+        pcb.write_bytes(before)
+        raise ForgeError(
+            f"{backend.name} saved {len(wrong)} labels ({', '.join(wrong[:8])}"
+            f"{', ...' if len(wrong) > 8 else ''}) not where kforge put them, so "
+            f"{pcb.name} is left as it was. KiCad 11.0.0-rc1 drops a label's "
+            "angle set through its API; run board labels with KiCad 10 or a "
+            "later KiCad 11"
+        )
+    return LabelReport(placed=planned.placed, fab=planned.fab)
 
 
 def fixvias(
