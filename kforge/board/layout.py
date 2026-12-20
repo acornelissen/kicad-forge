@@ -548,6 +548,7 @@ class _Pad:
     anchor: str = "circle"
     primitives: list[tuple] = field(default_factory=list)  # (shape, line width)
     owner: str = ""  # the board and part, to name the pad in a refusal
+    node: Node | None = None  # the (pad ...) itself, for what else is read of it
 
     def on(self, copper: str) -> bool:
         return any(lay in (copper, "*.Cu", "F&B.Cu") for lay in self.layers)
@@ -582,6 +583,7 @@ def _pad(node: Node, names: dict[str, str], part: str) -> _Pad:
         shape=atoms[2] if len(atoms) > 2 else "",
         size=size,
         owner=owner,
+        node=node,
     )
     if (r := node.first("roundrect_rratio")) and r.atoms():
         pad.rratio = float(r.atom())

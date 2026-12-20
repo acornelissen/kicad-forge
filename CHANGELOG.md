@@ -35,6 +35,20 @@ sync` and then the gates.
     sets neither, and read back after it saves: if KiCad did not keep them,
     the sync fails. Footprints come from KiCad's library tables, which
     must name every library the netlist uses.
+- **PCB-DRC says where a neck or a sliver is on KiCad 11 too.** On KiCad
+  11, which has no pcbnew, kforge merges each net's copper (for
+  `connection_width`) and each layer's copper (for `copper_sliver`) from
+  the board file as KiCad's DRC does (`kforge/board/copper.py`). The
+  outlines match pcbnew's to within a nanometre, but kforge merges with
+  Clipper and KiCad with Clipper2, and a neck KiCad finds where a hole's
+  outline is joined to its outer edge can land elsewhere or not at all: on
+  the IDEN45 timer and ICARUS rev A boards saved by 11.0.0-rc1, all 15
+  findings get a place. KiCad 10 still asks pcbnew. Copper kforge does
+  not draw as KiCad does (text and fields on copper, arcs and curves drawn
+  on copper, a pad or via that drops unconnected layers, per-layer
+  padstacks) is refused, and the finding is reported without a place.
+- On KiCad 10, a footprint's own zone now counts as copper of its net when
+  PCB-DRC places a neck, as it does in KiCad's check.
 - **`kforge board place` reads the board itself and runs on KiCad 11, or
   with no KiCad at all.** The geometry it packs against (outline and
   holes, rule areas, vias, tracks, pads, courtyards, and each two-pad part

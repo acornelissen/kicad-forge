@@ -549,6 +549,16 @@ def _run_swig(plan: dict, mode: str) -> dict:
         return json.loads(report_path.read_text())
 
 
+def _has_pcbnew() -> bool:
+    """KiCad 10, whose pcbnew merges copper exactly as its DRC does. KiCad 11
+    has no pcbnew, so kforge.board.copper merges it there: the same outlines
+    to within a nanometre, but with Clipper, not KiCad's Clipper2, so a
+    neck that hangs on where Clipper2 starts a hole's outline can differ."""
+    from kforge.board.backend import SwigBackend, select
+
+    return isinstance(select(), SwigBackend)
+
+
 # KiCad widens its DRC epsilon by ADVANCED_CFG's ExtraClearance (0.0005 mm
 # by default) before doubling it for a neck between two knockouts.
 _EXTRA_CLEARANCE_NM = 500
@@ -558,13 +568,17 @@ def board_necks(pcb: Path, wanted: list[tuple[str, str, float]]) -> dict:
     """Where KiCad's connection_width DRC finds necks: for each (net, layer,
     minimum width in mm), the necks narrower than it, as KiCad's own check
     finds them (kforge.model.necks), keyed by (net, layer)."""
+    from kforge.board.copper import net_copper
     from kforge.model.necks import find_necks
 
-    d = _run(
-        {"pcb": str(Path(pcb).resolve()),
-         "sets": [{"net": n, "layer": layer} for n, layer, _ in wanted]},
-        "copper",
-    )  # fmt: skip
+    if _has_pcbnew():
+        d = _run(
+            {"pcb": str(Path(pcb).resolve()),
+             "sets": [{"net": n, "layer": layer} for n, layer, _ in wanted]},
+            "copper",
+        )  # fmt: skip
+    else:
+        d = net_copper(Path(pcb), [(n, layer) for n, layer, _ in wanted])
     epsilon = 2 * (d["epsilon"] + d["max_error"] + _EXTRA_CLEARANCE_NM)
     out = {}
     for (net, layer, min_mm), s in zip(wanted, d["sets"]):
@@ -580,16 +594,21 @@ def board_necks(pcb: Path, wanted: list[tuple[str, str, float]]) -> dict:
 def board_slivers(pcb: Path, layers: list[str]) -> dict[str, list[tuple[float, float]]]:
     """Where KiCad's copper_sliver DRC finds slivers on each of `layers`, in
     mm, in the order it reports them (kforge.model.slivers)."""
+    from kforge.board.copper import layer_copper
     from kforge.model.slivers import find_slivers
 
-    d = _run({"pcb": str(Path(pcb).resolve()), "layers": layers}, "layer_copper")
+    if _has_pcbnew():
+        d = _run({"pcb": str(Path(pcb).resolve()), "layers": layers}, "layer_copper")
+        merged = d["layers"]
+    else:
+        merged = layer_copper(Path(pcb), layers)
     return {
         layer: [
             (x / 1_000_000, y / 1_000_000)
             for chain in chains
-            for x, y in find_slivers([tuple(p) for p in chain])
+            for x, y in find_slivers([(p[0], p[1]) for p in chain])
         ]
-        for layer, chains in d["layers"].items()
+        for layer, chains in merged.items()
     }
 
 

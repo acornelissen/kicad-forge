@@ -1337,8 +1337,10 @@ def copper(plan_path, report_path):
         layer = board.GetLayerID(want["layer"])
         net = want["net"]
         poly = pcbnew.SHAPE_POLY_SET()
-        items = [z for z in board.Zones()
-                 if not z.GetIsRuleArea() and z.IsOnLayer(layer)]  # fmt: skip
+        # Footprint zones too, as the DRC's m_DRCCopperZones has them.
+        zones = list(board.Zones())
+        zones += [z for fp in board.GetFootprints() for z in fp.Zones()]
+        items = [z for z in zones if not z.GetIsRuleArea() and z.IsOnLayer(layer)]
         for t in board.GetTracks():
             if t.GetClass() == "PCB_VIA":
                 if t.FlashLayer(layer):

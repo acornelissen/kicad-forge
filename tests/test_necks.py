@@ -83,3 +83,46 @@ def test_board_necks_finds_a_neck_in_a_real_zone_fill(tmp_path):
     assert neck.width == pytest.approx(0.05 * MM, abs=1000)
     assert neck.at[1] == pytest.approx(11 * MM, abs=1000)
     assert board_necks(pcb, [("GND", "F.Cu", 0.04)])[("GND", "F.Cu")] == []
+
+
+@pytest.mark.kicad
+@pytest.mark.pcbnew
+def test_board_necks_counts_a_footprint_s_own_zone(tmp_path):
+    """KiCad's check merges footprint zones with the board's own
+    (m_DRCCopperZones): one that covers the bridge leaves no neck."""
+    import subprocess
+
+    from kforge.board import board_necks, kicad_python
+
+    pcb = tmp_path / "n.kicad_pcb"
+    pts = ", ".join(f"({x}, {y})" for x, y in _dumbbell(0.05))
+    patch = [(2 * MM, 0), (3 * MM, 0), (3 * MM, 2 * MM), (2 * MM, 2 * MM)]
+    script = tmp_path / "make.py"
+    script.write_text(
+        "import pcbnew, os\n"
+        "b = pcbnew.BOARD()\n"
+        "net = pcbnew.NETINFO_ITEM(b, 'GND')\n"
+        "b.Add(net)\n"
+        "def zone(parent, pts):\n"
+        "    z = pcbnew.ZONE(parent)\n"
+        "    z.SetLayer(pcbnew.F_Cu)\n"
+        "    z.SetNet(net)\n"
+        "    o = z.Outline()\n"
+        "    o.NewOutline()\n"
+        "    for x, y in pts:\n"
+        "        o.Append(x + 10000000, y + 10000000)\n"
+        "    z.SetFilledPolysList(pcbnew.F_Cu, pcbnew.SHAPE_POLY_SET(o))\n"
+        "    z.SetIsFilled(True)\n"
+        "    return z\n"
+        f"b.Add(zone(b, [{pts}]))\n"
+        "fp = pcbnew.FOOTPRINT(b)\n"
+        "fp.SetReference('Z1')\n"
+        "b.Add(fp)\n"
+        f"fp.Add(zone(fp, {patch!r}))\n"
+        f"pcbnew.SaveBoard({str(pcb)!r}, b)\n"
+        "os._exit(0)\n"
+    )
+    subprocess.run([kicad_python(), str(script)], check=True, capture_output=True)
+    assert "(footprint" in pcb.read_text() and pcb.read_text().count("(zone") == 2
+
+    assert board_necks(pcb, [("GND", "F.Cu", 0.1)])[("GND", "F.Cu")] == []
