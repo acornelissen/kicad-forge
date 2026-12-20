@@ -27,6 +27,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from kforge import ForgeError
 from kforge.board.clearance import Circle, Copper, Item, Seg, _inside, collide_circle
 from kforge.board.copper import _on
 from kforge.board.edits import AddTrack, AddVia, Edit
@@ -64,10 +65,15 @@ class _Stitcher:
     added first), which decides which of two equal choices is taken."""
 
     def __init__(
-        self, copper: Copper, via: tuple[int, int], width: int, floor: int
+        self,
+        copper: Copper,
+        via: tuple[int, int] | None,
+        width: int | None,
+        floor: int,
     ) -> None:
         self.copper = copper
-        self.via_width, self.drill = via
+        # Given sizes hold for every net; None takes each net's class's.
+        self.via = via
         self.width = width
         self.floor = floor
         self.in_pad_ok = _via_protection_declared(copper.board.root)
@@ -121,6 +127,30 @@ class _Stitcher:
                     )
         return out
 
+    def via_of(self, net: str) -> tuple[int, int]:
+        """The (ring width, drill) of a via of net."""
+        if self.via:
+            return self.via
+        width, drill = self.copper.rules.via_size(net)
+        if width <= 0 or drill <= 0:
+            raise ForgeError(
+                f"stitch: {net}'s net class gives a via of 0 mm; set the class's"
+                " via in the board setup"
+            )
+        return width, drill
+
+    def width_of(self, net: str) -> int:
+        if self.width:
+            return self.width
+        width = self.copper.rules.track_width(net)
+        if width <= 0:
+            # A board imported from elsewhere can carry one (IDEN45's timer).
+            raise ForgeError(
+                f"stitch: {net}'s net class gives a track width of 0 mm; give"
+                " --track, or set the class's track width"
+            )
+        return width
+
     # --- what fits
 
     def via_blocker(self, at: Point, net: str, in_pad: bool = False) -> str | None:
@@ -130,15 +160,16 @@ class _Stitcher:
         under a sliver of mask (PCB-VIAPAD). in_pad lets it sit in a pad of
         its own net, on a board declared for via-in-pad."""
         own = in_pad and self.in_pad_ok
-        reach = max(self.via_width // 2, self.drill // 2 + MASK_NM)
+        width, drill = self.via_of(net)
+        reach = max(width // 2, drill // 2 + MASK_NM)
         for p in _smd_near(self.copper, Circle(at, reach).box()):
             if _reaches(p, at, reach) and not (own and p.net == net):
                 return p.name
-        cand = self.copper.via_candidate(at, self.via_width, self.drill, net)
+        cand = self.copper.via_candidate(at, width, drill, net)
         return self.copper.via_blocker(cand, floor=self.floor)
 
     def track_fits(self, a: Point, b: Point, layer: str, net: str) -> bool:
-        t = self.copper.candidate(a, b, self.width, layer, net)
+        t = self.copper.candidate(a, b, self.width_of(net), layer, net)
         return self.copper.blocker(t, floor=self.floor) is None
 
     # --- adding
@@ -155,18 +186,20 @@ class _Stitcher:
         group: dict = {"label": label, "via": None, "track": None}
         if track is not None:
             a, b, layer = track
-            t = self.copper.candidate(a, b, self.width, layer, net)
+            w = self.width_of(net)
+            t = self.copper.candidate(a, b, w, layer, net)
             item = self.copper.track_item(t)
             self.copper.replace(None, item)
             self.routed.insert(0, item)
-            self.plan.edits.append(AddTrack(a, b, self.width, layer, net))
+            self.plan.edits.append(AddTrack(a, b, w, layer, net))
             group["track"] = [a[0], a[1], b[0], b[1]]
         if via is not None:
-            cand = self.copper.via_candidate(via, self.via_width, self.drill, net)
+            width, drill = self.via_of(net)
+            cand = self.copper.via_candidate(via, width, drill, net)
             item = self.copper.via_item(cand)
             self.copper.replace(None, item)
             self.routed.insert(0, item)
-            self.plan.edits.append(AddVia(via, self.via_width, self.drill, net))
+            self.plan.edits.append(AddVia(via, width, drill, net))
             group["via"] = [via[0], via[1]]
         self.plan.added.append(group)
 
@@ -174,8 +207,8 @@ class _Stitcher:
 def plan_stitch(
     pcb: Path,
     targets: list[dict],
-    via: tuple[int, int],
-    width: int,
+    via: tuple[int, int] | None,
+    width: int | None,
     search_nm: int,
     have_nm: int,
     floor_nm: int = 0,
@@ -183,8 +216,9 @@ def plan_stitch(
     """What joins each target to its plane. `targets` as kforge.board.stitch
     makes them: a stranded pad ("pad": ref, pad, net), a stranded track end
     or via ("point": x, y in mm, net), or a pad named to get a via beside
-    it ("near_pad") or in it ("in_pad"). `via` is (ring width, drill);
-    floor_nm a floor on every copper clearance, on top of the board's
+    it ("near_pad") or in it ("in_pad"). `via` is (ring width, drill)
+    and `width` the track width, for every net; None takes each net's
+    class's, as the router and DRC take it. floor_nm a floor on every copper clearance, on top of the board's
     rules."""
     s = _Stitcher(Copper(pcb), via, width, floor_nm)
     for target in targets:
@@ -239,7 +273,7 @@ def _stranded(s: _Stitcher, target: dict, reach: int) -> None:
                 s.add(net, label, track=(a, q, layer))
                 return
     for a, ahalf in anchors:
-        start = ahalf + s.via_width // 2 + STEP_NM
+        start = ahalf + s.via_of(net)[0] // 2 + STEP_NM
         for pos in around(a, start, ahalf + reach):
             if s.via_blocker(pos, net) is None and s.track_fits(a, pos, layer, net):
                 s.add(net, label, via=pos, track=(a, pos, layer))
@@ -287,7 +321,7 @@ def _named(s: _Stitcher, target: dict, reach: int, have: int) -> None:
             for v in s.vias(net)
         ):
             continue
-        start = half + s.via_width // 2 + STEP_NM
+        start = half + s.via_of(net)[0] // 2 + STEP_NM
         for pos in around(centre, start, half + reach):
             if s.via_blocker(pos, net) is None and s.track_fits(
                 centre, pos, layer, net
@@ -299,23 +333,26 @@ def _named(s: _Stitcher, target: dict, reach: int, have: int) -> None:
 
 
 def plan_islands(
-    pcb: Path, nets: list[str], via: tuple[int, int], floor_nm: int = 0
+    pcb: Path,
+    nets: list[str],
+    via: tuple[int, int] | None = None,
+    floor_nm: int = 0,
 ) -> Plan:
     """A via for every island of the nets' pours on an outer layer, as the
     board's fill has them, that holds no via of its net: the first spot of
     a GRID_NM grid over the island, from its top left, where the via's
     ring lies inside the island and the via fits. Read the board with its
-    pours freshly filled."""
+    pours freshly filled. `via` as for plan_stitch."""
     copper = Copper(pcb)
-    s = _Stitcher(copper, via, 0, floor_nm)
+    s = _Stitcher(copper, via, None, floor_nm)
     board = copper.board
-    r = s.via_width // 2
     for zone in board.root.all("zone"):
         if zone.first("keepout") is not None:
             continue
         net = board.net(zone)
         if net not in nets:
             continue
+        r = s.via_of(net)[0] // 2
         lays = zone.first("layers") or zone.first("layer")
         names = lays.atoms() if lays is not None else []
         for layer in ("F.Cu", "B.Cu"):

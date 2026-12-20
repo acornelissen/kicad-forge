@@ -734,3 +734,110 @@ def test_a_physical_clearance_is_held_to_the_nanometre(tmp_path):
 
     assert blocker(50_000 - 200) == "R2:2"
     assert blocker(50_000 + 200) is None
+
+
+def test_a_net_takes_its_class_track_width_as_kicad_s_effective_class_does(
+    tmp_path,
+):
+    """Each field from the first class by priority that sets it, then
+    Default's, then NETCLASS's own 0.2 mm (netclass.cpp)."""
+    pcb = _project(
+        tmp_path,
+        [
+            {"name": "Default", "track_width": 0.25, "priority": 2147483647},
+            {"name": "Sense", "priority": 1},
+            {"name": "Power", "track_width": 0.5, "priority": 2},
+        ],
+        {"/SENSE": ["Sense"], "/VIN": ["Sense", "Power"]},
+    )
+    rules = Rules(pcb)
+    assert rules.track_width("/SENSE") == 250_000
+    assert rules.track_width("/VIN") == 500_000
+    assert rules.track_width("/OTHER") == 250_000
+    _project(tmp_path, [{"name": "Default"}])
+    assert Rules(pcb).track_width("/OTHER") == 200_000
+
+
+_POWER = [
+    {"name": "Default", "clearance": 0.2, "track_width": 0.2,
+     "via_diameter": 0.6, "via_drill": 0.3},
+    {"name": "Power", "clearance": 0.2, "track_width": 0.3,
+     "via_diameter": 0.8, "via_drill": 0.4, "priority": 1},
+]  # fmt: skip
+
+
+def test_stitch_gives_each_net_its_own_class_via_and_track(tmp_path):
+    """R2's VBUS pad is in class Power (0.8/0.4 mm via, 0.3 mm track), its
+    GND pad in Default (0.6/0.3, 0.2): both stranded, each is stitched with
+    its own class's via and track, as the router and DRC take them."""
+    from kforge.board.edits import AddVia
+    from kforge.board.stitch_plan import plan_stitch
+
+    pcb = _board(tmp_path, _EDGE + _R2)
+    _classes(pcb, _POWER, {"VBUS": "Power"})
+    vbus = {"kind": "pad", "ref": "R2", "pad": "1", "net": "VBUS"}
+    plan = plan_stitch(pcb, [vbus, _STRANDED], None, None, 3 * MM, MM)
+    sizes = {
+        (type(e).__name__, e.net): (e.width, e.drill) if isinstance(e, AddVia)
+        else e.width
+        for e in plan.edits
+    }  # fmt: skip
+    assert sizes == {
+        ("AddTrack", "VBUS"): 300_000,
+        ("AddVia", "VBUS"): (800_000, 400_000),
+        ("AddTrack", "GND"): 200_000,
+        ("AddVia", "GND"): (600_000, 300_000),
+    }
+    assert plan.unplaced == []
+
+
+def test_stitch_takes_a_given_track_width_for_every_net(tmp_path):
+    from kforge.board.stitch_plan import plan_stitch
+
+    pcb = _board(tmp_path, _EDGE + _R2)
+    _classes(pcb, _POWER, {"VBUS": "Power"})
+    vbus = {"kind": "pad", "ref": "R2", "pad": "1", "net": "VBUS"}
+    plan = plan_stitch(pcb, [vbus, _STRANDED], None, 250_000, 3 * MM, MM)
+    assert {e.width for e in plan.edits if isinstance(e, AddTrack)} == {250_000}
+
+
+def test_stitch_gives_a_pour_island_its_net_class_s_via(tmp_path):
+    from kforge.board.edits import AddVia
+    from kforge.board.stitch_plan import plan_islands
+
+    zone = (
+        '(zone (net 1) (net_name "VBUS") (layer "F.Cu")'
+        ' (uuid "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")'
+        " (polygon (pts (xy 2 2) (xy 8 2) (xy 8 8) (xy 2 8)))"
+        ' (filled_polygon (layer "F.Cu") (pts (xy 2 2) (xy 8 2) (xy 8 8) (xy 2 8))))\n'
+    )
+    pcb = _board(tmp_path, _EDGE + zone)
+    _classes(pcb, _POWER, {"VBUS": "Power"})
+    (via,) = plan_islands(pcb, ["VBUS"]).edits
+    assert isinstance(via, AddVia) and (via.width, via.drill) == (800_000, 400_000)
+
+
+def test_stitch_refuses_a_class_track_width_of_nothing(tmp_path):
+    """IDEN45's timer board has a Default class with a 0 mm track (and a
+    5 mm via): stitch drew 0 mm tracks from it. A class size of nothing is
+    refused, naming the net, unless a width is given."""
+    from kforge.board.stitch_plan import plan_stitch
+
+    pcb = _board(tmp_path, _EDGE + _R2)
+    _classes(pcb, [{"name": "Default", "clearance": 0.2, "track_width": 0.0}], {})
+    with pytest.raises(ForgeError, match="GND.*track width of 0.*--track"):
+        plan_stitch(pcb, [_STRANDED], None, None, 3 * MM, MM)
+    plan = plan_stitch(pcb, [_STRANDED], None, 250_000, 3 * MM, MM)
+    assert plan.unplaced == []
+
+
+def test_stitch_refuses_a_class_via_of_nothing(tmp_path):
+    from kforge.board.stitch_plan import plan_islands, plan_stitch
+
+    pcb = _board(tmp_path, _EDGE + _R2)
+    _classes(pcb, [{"name": "Default", "via_diameter": 0.0, "via_drill": 0.0}], {})
+    with pytest.raises(ForgeError, match="GND.*via of 0"):
+        plan_stitch(pcb, [_STRANDED], None, 250_000, 3 * MM, MM)
+    plan = plan_stitch(pcb, [_STRANDED], (600_000, 300_000), 250_000, 3 * MM, MM)
+    assert plan.unplaced == []
+    assert plan_islands(pcb, ["GND"]).edits == []  # no pour, no via asked

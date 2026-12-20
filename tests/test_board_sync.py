@@ -2203,37 +2203,6 @@ def _pro(tmp_path, net_settings):
     return tmp_path / "b.kicad_pcb"
 
 
-CLASSES = [
-    {"name": "Default", "clearance": 0.15},
-    {"name": "Power", "clearance": 0.18},
-    {"name": "HV", "clearance": 0.3},
-]
-
-
-def test_stitch_clearance_is_the_net_s_class_clearance(tmp_path):
-    """A stranded PGND island had one legal via spot at the board's 0.15 mm
-    Default clearance; stitch's fixed 0.2 mm refused it."""
-    from kforge.board import net_clearance
-
-    pcb = _pro(tmp_path, {
-        "classes": CLASSES,
-        "netclass_patterns": [{"netclass": "Power", "pattern": "GND"},
-                              {"netclass": "HV", "pattern": "EPD_*"}],
-        "netclass_assignments": {"PGND": "Default"},
-    })  # fmt: skip
-    assert net_clearance(pcb, ["PGND"]) == 0.15
-    assert net_clearance(pcb, ["GND"]) == 0.18
-    assert net_clearance(pcb, ["EPD_VSH1"]) == 0.3
-    assert net_clearance(pcb, ["OTHER"]) == 0.15
-    assert net_clearance(pcb, ["PGND", "GND"]) == 0.18  # the larger, for both
-
-
-def test_stitch_clearance_without_a_project_file_is_kicad_s_default(tmp_path):
-    from kforge.board import net_clearance
-
-    assert net_clearance(tmp_path / "b.kicad_pcb", ["GND"]) == 0.2
-
-
 def test_stitch_via_is_the_net_s_class_via(tmp_path):
     """ICARUS Rev A.2's main board has a 0.45 mm minimum via; stitch's fixed
     0.40/0.20 via broke it seven times (2026-10-06). Its via is the nets'
@@ -2856,6 +2825,27 @@ def test_every_command_that_edits_a_board_in_place_takes_dry_run(capsys):
             build_parser().parse_args(["board", name, "--help"])
         assert stop.value.code == 0
         assert "--dry-run" in capsys.readouterr().out, name
+
+
+@pytest.mark.parametrize("argv, track", [([], None), (["--track", "0.3"], 0.3)])
+def test_stitch_takes_its_track_width_from_the_command_line(
+    tmp_path, monkeypatch, argv, track
+):
+    """No --track: each net's class track width (None to stitch)."""
+    from kforge.board import StitchReport
+    from kforge.cli import main
+
+    seen = {}
+
+    def fake(pcb, nets, **kw):
+        seen.update(kw)
+        return StitchReport(vias=0, tracks=0, unplaced=[])
+
+    monkeypatch.setattr("kforge.board.stitch", fake)
+    pcb = tmp_path / "t.kicad_pcb"
+    pcb.write_text(_TINY)
+    main(["board", "stitch", "--pcb", str(pcb), "--net", "GND", *argv])
+    assert seen["track_mm"] == track
 
 
 # --- a net or a part the board does not have is refused, not taken as done

@@ -1559,6 +1559,10 @@ def _add_board_subcommand(subparsers) -> None:
         " own rules (net classes, hole, edge, local and custom), which always apply",
     )  # fmt: skip
     bstitch.add_argument(
+        "--track", type=float, default=None,
+        help="mm, the width of every track it adds; default: each net's class track width",
+    )  # fmt: skip
+    bstitch.add_argument(
         "--search", type=float, default=3.0, help="mm to look for a spot"
     )
     bstitch.add_argument(
@@ -2061,7 +2065,8 @@ def _cmd_board_stitch(args: argparse.Namespace) -> int:
     from kforge.board import stitch
 
     report = stitch(
-        Path(args.work), args.net, clearance_mm=args.clearance, search_mm=args.search,
+        Path(args.work), args.net, clearance_mm=args.clearance, track_mm=args.track,
+        search_mm=args.search,
         pads=args.pad, in_pads=args.in_pad, have_mm=args.have,
     )  # fmt: skip
     print(f"stitched: {report.vias} vias, {report.tracks} tracks {_to(args)}")

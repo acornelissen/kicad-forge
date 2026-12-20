@@ -36,6 +36,18 @@ sync` and then the gates.
     replace them, at the nets' class clearance.
   - A track end DRC names at a via of its own net is joined to the next
     nearest copper; the old step drew a track 1 nm long to that via.
+  - Each via and track takes its own net's class via and track width,
+    as KiCad's router does; a via took the largest class via of all the
+    nets stitched, and a track was always 0.25 mm. `--track` (new) gives
+    one width for every net. A class that sets a via or track width of
+    0 mm is refused, naming the net, where stitch drew 0 mm tracks on
+    IDEN45's timer board. On the case-study boards the vias are
+    unchanged and the tracks follow their class (0.1 to 0.8 mm); the
+    unconnected counts are the same but for ICARUS rev B, which has no
+    pours, where a 0.3 mm track no longer fits three joins a 0.25 mm one
+    did and one more pad is left unconnected (289 to 290).
+  - `kforge.board.net_clearance` is gone: nothing used it after
+    `--clearance` became a floor.
 
 - **A custom `physical_clearance` rule is held whole.** KiCad's physical
   clearance test takes no epsilon off the rule, where its copper

@@ -1012,7 +1012,7 @@ def stitch(
     clearance_mm: float | None = None,
     via_drill_mm: float | None = None,
     via_pad_mm: float | None = None,
-    track_mm: float = 0.25,
+    track_mm: float | None = None,
     search_mm: float = 3.0,
     pads: Sequence[str] = (),
     in_pads: Sequence[str] = (),
@@ -1027,8 +1027,9 @@ def stitch(
     those nets that holds no via gets one. Zones are refilled. Routers
     leave exactly this undone: they treat a plane net as connected by the
     plane and never drop the via. clearance_mm, when given, is a floor on
-    every copper clearance, on top of the board's rules. Without a via
-    size, the nets' class via (net_via).
+    every copper clearance, on top of the board's rules. Each via and
+    track takes its own net's class via and track width, as the router and
+    DRC take them, unless a size is given for every net.
 
     `pads` ("REF:PAD") are pads that are connected but sit too far from the
     plane, a converter's ground return above all: each gets a via of its own
@@ -1047,11 +1048,8 @@ def stitch(
 
     pcb = Path(pcb).resolve()
     _require(pcb, nets=nets)
-    # the nets' class via, as the router and DRC take it: a fixed 0.40 broke
-    # a board's 0.45 mm minimum (ICARUS Rev A.2, 2026-10-06)
-    class_pad, class_drill = net_via(pcb, nets)
-    via_pad_mm = class_pad if via_pad_mm is None else via_pad_mm
-    via_drill_mm = class_drill if via_drill_mm is None else via_drill_mm
+    if (via_pad_mm is None) != (via_drill_mm is None):
+        raise ForgeError("stitch: give a via's pad and drill both, or neither")
     targets, seen = [], set()
     for v in drc_json(pcb).get("unconnected_items", []):
         for item in v["items"]:
@@ -1090,12 +1088,18 @@ def stitch(
             if not sep or not ref or not number:
                 raise ForgeError(f"stitch: pad {spec!r} is not REF:PAD")
             targets.append({"kind": kind, "ref": ref, "pad": number})
-    via = (round(via_pad_mm * 1e6), round(via_drill_mm * 1e6))
+    # Each net's class via and track unless given: a fixed 0.40 mm via
+    # broke a board's 0.45 mm minimum (ICARUS Rev A.2, 2026-10-06), and a
+    # fixed 0.25 mm track a narrower class's connection width (dyad.ink).
+    via = None
+    if via_pad_mm is not None and via_drill_mm is not None:
+        via = (round(via_pad_mm * 1e6), round(via_drill_mm * 1e6))
+    track = None if track_mm is None else round(track_mm * 1e6)
     floor_nm = round(clearance_mm * 1e6) if clearance_mm is not None else 0
     before = _spacing_spots(pcb)
     plan = plan_stitch(
-        pcb, targets, via, round(track_mm * 1e6), round(search_mm * 1e6),
-        round(have_mm * 1e6), floor_nm,
+        pcb, targets, via, track, round(search_mm * 1e6), round(have_mm * 1e6),
+        floor_nm,
     )  # fmt: skip
     if plan.edits:
         # The new items get ids that follow from the board and the step
@@ -1654,22 +1658,6 @@ def widen(
             f"{open_after - open_before} connection(s) lost in the refilled pours"
         )
     return StitchReport(vias=0, tracks=len(widened), unplaced=unplaced)
-
-
-def net_clearance(pcb: Path, nets: list[str]) -> float:
-    """The clearance, in mm, of the net classes `nets` belong to, from the
-    project file beside the board: the largest, when they differ. A net's
-    class is its explicit assignment, else the first pattern it matches,
-    else Default. KiCad's own default (0.2 mm) if there is no project file.
-
-    A via placed at this clearance can still sit too near a net of a
-    stricter class; stitch holds every via it adds to KiCad's DRC, which
-    applies the larger of the two classes, and takes such a via out.
-    """
-    classes = _net_classes(pcb, nets)
-    if classes is None:
-        return 0.2
-    return max(float(c.get("clearance", 0.2)) for c in classes)
 
 
 def net_via(pcb: Path, nets: list[str]) -> tuple[float, float]:

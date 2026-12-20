@@ -88,7 +88,8 @@ names on those nets, it places a via as near as KiCad's DRC would pass it
 (the board's own clearances, hole, edge and no-via rules, as for fixvias;
 `--clearance`, if given, is a floor on the copper clearances), its ring
 clear of every SMD pad, with a short track, then a via in every outer pour
-island that has none, and refills. kforge picks every spot from the board
+island that has none, and refills. Each via and track is its own net's
+class via and track width (`--track` sets one width for all). kforge picks every spot from the board
 file, so it runs on KiCad 10 and 11.
 It exits non-zero and names any target with no clear spot. DRC never names
 a pad that is connected but far from the plane, such as a converter's ground

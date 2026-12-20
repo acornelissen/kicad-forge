@@ -800,6 +800,8 @@ class Rules:
         self.classes: dict[str, tuple[int | None, int]] = {}
         # Each class's via (diameter, drill), None where it sets none.
         self.class_vias: dict[str, tuple[int | None, int | None]] = {}
+        # Each class's track width, None where it sets none.
+        self.class_tracks: dict[str, int | None] = {}
         self._assigned: dict[str, list[str]] = {}
         self._patterns: list[tuple[str, str]] = []
         if pro.exists():
@@ -827,6 +829,7 @@ class Rules:
                 nm(c, "via_diameter"),
                 nm(c, "via_drill"),
             )
+            self.class_tracks[c.get("name", "")] = nm(c, "track_width")
         for net, cls in (settings.get("netclass_assignments") or {}).items():
             self._assigned[net] = cls if isinstance(cls, list) else [cls]
         self._patterns = [
@@ -854,6 +857,14 @@ class Rules:
         width = next((w for w, _ in sizes if w is not None), 600_000)
         drill = next((d for _, d in sizes if d is not None), 300_000)
         return width, drill
+
+    def track_width(self, net: str) -> int:
+        """The track width of the net's effective class: from the first
+        class by priority that sets one, else Default's, else NETCLASS's
+        own 0.2 mm (netclass.cpp, DEFAULT_TRACK_WIDTH)."""
+        order = [*self._classes_of(net), "Default"]
+        widths = (self.class_tracks.get(c) for c in order)
+        return next((w for w in widths if w is not None), 200_000)
 
     def netclass(self, net: str) -> tuple[str, int]:
         """A net's effective class and its clearance, as

@@ -24,8 +24,6 @@ def test_stitch_refuses_a_stranded_pad_that_has_no_number(tmp_path, monkeypatch)
     pcb = tmp_path / "b.kicad_pcb"
     pcb.write_text("(kicad_pcb)")
     monkeypatch.setattr("kforge.board._require", lambda *a, **k: None)
-    monkeypatch.setattr("kforge.board.net_clearance", lambda *a, **k: 0.2)
-    monkeypatch.setattr("kforge.board.net_via", lambda *a, **k: (0.4, 0.2))
     unconnected = {
         "unconnected_items": [{"items": [{"description": "Pad  [GND] of U1"}]}]
     }
