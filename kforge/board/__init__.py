@@ -697,6 +697,132 @@ def _no_vias_in_pads(dsn: str) -> str:
     return dsn.replace("(structure", "(structure\n    (control (via_at_smd off))", 1)
 
 
+def _dsn_end(dsn: str, start: int) -> int:
+    """The index just past the parenthesis that closes the one at start in
+    the router's input. A Specctra string has no escapes: a quote ends it."""
+    depth = 0
+    quoted = False
+    for i in range(start, len(dsn)):
+        c = dsn[i]
+        if c == '"':
+            quoted = not quoted
+        elif quoted:
+            continue
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+    raise ForgeError("the router's input is not laid out as KiCad writes it")
+
+
+def _dsn_blocks(dsn: str, start: int, end: int) -> list[tuple[int, int]]:
+    """Where each parenthesised item between start and end begins and ends."""
+    out = []
+    at = dsn.find("(", start, end)
+    while at != -1:
+        close = _dsn_end(dsn, at)
+        out.append((at, close))
+        at = dsn.find("(", close, end)
+    return out
+
+
+_EXPORTER_MAJOR = re.compile(r'\(host_version "(\d+)\.')
+_EDGE_KEEPOUT = re.compile(r'\s*\(keepout "" \(polygon signal 0 ([^()]*)\)\)')
+
+
+def _no_edge_keepouts(dsn: str, edge_clearance_mm: float) -> str:
+    """KiCad 11's export, unlike KiCad 10's, keeps copper off the board
+    edge itself: after the outline's cutouts (a keep-out each) it writes a
+    keep-out along every side of the outline and of each cutout, when the
+    copper-to-edge clearance is over 0.01 mm (fillBOUNDARY in
+    specctra_export.cpp, 11.0.0-rc1). Those last ones are left out, so the
+    router gets what it gets on KiCad 10."""
+    m = _EXPORTER_MAJOR.search(dsn)
+    if not m or int(m.group(1)) < 11 or round(edge_clearance_mm * 1e6) <= 10_000:
+        return dsn
+    start = dsn.find("(boundary")
+    if start == -1:
+        raise ForgeError("the router's input is not laid out as KiCad writes it")
+    end = _dsn_end(dsn, start)
+    # Each closed path repeats its first point: n + 1 points, n sides.
+    sides = sum(
+        len(path.split()) // 2 - 1
+        for path in re.findall(r"\(path pcb 0 ([^()]*)\)", dsn[start:end])
+    )
+    run: list[tuple[int, int]] = []  # (where it begins, the sides of it)
+    at = end
+    while m := _EDGE_KEEPOUT.match(dsn, at):
+        run.append((at, len(m.group(1).split()) // 2 - 1))
+        at = m.end()
+    # The first `cutouts` are the cutouts; one keep-out follows per side.
+    for cutouts in range(len(run)):
+        edges = sides + sum(n for _, n in run[:cutouts])
+        if cutouts + edges == len(run):
+            return dsn[: run[cutouts][0]] + dsn[at:]
+    raise ForgeError(
+        "the router's input does not have the edge keep-outs KiCad 11 writes "
+        "for this outline"
+    )
+
+
+def _zone_planes(dsn: str) -> str:
+    """KiCad 11's export gives the router each copper zone as protected
+    wiring, `(wire (polygon ...)(net N)(type protect))`; KiCad 10's gave it
+    as a plane, `(plane N (polygon ...))`, after the outline. Both are that
+    net's copper to the router, but it routes them differently, so each
+    goes back to being a plane. The session KiCad 11 reads back skips
+    wiring polygons, so nothing changes on the way back."""
+    at = dsn.find("\n  (wiring")
+    if at == -1:
+        return dsn
+    start = at + len("\n  ")
+    end = _dsn_end(dsn, start)
+    planes, kept = [], []
+    for a, b in _dsn_blocks(dsn, start + 1, end - 1):
+        wire = dsn[a:b]
+        if not wire.startswith("(wire (polygon "):
+            kept.append(wire)
+            continue
+        parts = [wire[x:y] for x, y in _dsn_blocks(wire, 1, len(wire) - 1)]
+        nets = [p[len("(net ") : -1] for p in parts if p.startswith("(net ")]
+        if len(nets) != 1:
+            raise ForgeError("the router's input has a zone with no net")
+        windows = "".join(f"\n      {p}" for p in parts if p.startswith("(window "))
+        planes.append(
+            f"(plane {nets[0]} {parts[0]}" + (windows + "\n    )" if windows else ")")
+        )
+    if not planes:
+        return dsn
+    rest = "".join(f"    {w}\n" for w in kept)
+    dsn = dsn[:start] + "(wiring\n" + rest + "  )" + dsn[end:]
+    outline = dsn.find("(boundary")
+    if outline == -1:
+        raise ForgeError("the router's input is not laid out as KiCad writes it")
+    after = _dsn_end(dsn, outline)
+    return dsn[:after] + "".join(f"\n    {p}" for p in planes) + dsn[after:]
+
+
+def _as_kicad_10_exports(dsn: str, edge_clearance_mm: float) -> str:
+    """The router's input as KiCad 10 writes it, from either KiCad's
+    export: route's behaviour was set and proven on KiCad 10's, and the
+    same board routes the same on both. KiCad 10's own is left as it is."""
+    return _zone_planes(_no_edge_keepouts(dsn, edge_clearance_mm))
+
+
+def _edge_clearance_mm(pcb: Path) -> float:
+    """The board's copper-to-edge clearance, as its export reads it: from
+    the project file, or KiCad's default without one."""
+    from kforge.board.rules import KICAD_DEFAULTS
+    from kforge.model.from_pcb import load_project_rules
+
+    pro = pcb.with_suffix(".kicad_pro")
+    rules = load_project_rules(pro)[0] if pro.exists() else {}
+    key = "min_copper_edge_clearance"
+    return rules.get(key, KICAD_DEFAULTS[key])
+
+
 def _keep_clear(dsn: str, pads: list[dict], pours: Sequence[dict] = ()) -> str:
     """Give the router a keepout over each pad that has no net and a
     clearance of its own, which KiCad's export leaves out (see
@@ -930,7 +1056,9 @@ def route(
         backend.run({"pcb": str(given), "dsn": str(dsn)}, "export_dsn")
         text = _pin_clearances(
             _keep_clear(
-                _no_vias_in_pads(dsn.read_text()),
+                _no_vias_in_pads(
+                    _as_kicad_10_exports(dsn.read_text(), _edge_clearance_mm(pcb))
+                ),
                 router.keep_clear_pads(design),
                 router.pour_outlines(design),
             ),

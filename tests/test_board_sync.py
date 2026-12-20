@@ -534,7 +534,6 @@ def test_parts_keepouts_block_footprints_loop_by_loop(tmp_path):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew  # KiCad 11's specctra export writes 6 keepouts where this expects 2
 def test_a_parts_keepout_does_not_reach_the_router(tmp_path, monkeypatch):
     """KiCad's export writes a rule area that refuses only footprints as a
     copper keep-out, so the router would not run under an FPC corridor
@@ -1051,6 +1050,67 @@ def test_dsn_keeps_the_router_clear_of_such_pads():
     assert '(keepout "" (circle F.Cu 2200 38500 -29000))' in out
     assert out.index("(layer F.Cu") < out.index("(keepout") < out.rindex(")\n)")
     assert _keep_clear(dsn, []) == dsn
+
+
+ROUTER_DSN = FIX / "kicad11"  # router.kicad_pcb exported by KiCad 10 and 11 (mkdsn.py)
+
+
+def _keepouts_and_planes(dsn: str) -> tuple[list[str], list[tuple]]:
+    flat = " ".join(dsn.split())
+    keepouts = re.findall(r'\((?:wire_)?keepout "" \(polygon [^()]*\)\)', flat)
+    planes = sorted(
+        (name, layer, frozenset(zip(pts.split()[::2], pts.split()[1::2])))
+        for name, layer, pts in re.findall(
+            r"\(plane (\S+) \(polygon (\S+) 0 ([^()]*)\)\)", flat
+        )
+    )
+    return keepouts, planes
+
+
+def test_kicad_11s_router_input_is_given_as_kicad_10_writes_it():
+    """KiCad 11's Specctra export keeps copper off the board edge with a
+    keep-out along each edge, and gives the router each zone as protected
+    wiring, not a plane. Freerouting routed the example board differently
+    from KiCad 10's input either way; with both put as KiCad 10 writes them
+    it routed it exactly as on KiCad 10."""
+    from kforge.board import _as_kicad_10_exports
+
+    k10 = (ROUTER_DSN / "router-10.dsn").read_text()
+    k11 = (ROUTER_DSN / "router-11.dsn").read_text()
+    out = _as_kicad_10_exports(k11, edge_clearance_mm=0.5)
+    keepouts, planes = _keepouts_and_planes(out)
+    # The outline's cutout and the rule area stay; the edge keep-outs go.
+    assert (keepouts, planes) == _keepouts_and_planes(k10)
+    assert len(keepouts) == 2 and len(planes) == 2
+    assert "(wire (polygon" not in out
+    assert out.index("(boundary") < out.index("(plane") < out.index("(keepout")
+
+
+def test_kicad_10s_router_input_is_left_as_it_is():
+    from kforge.board import _as_kicad_10_exports
+
+    k10 = (ROUTER_DSN / "router-10.dsn").read_text()
+    assert _as_kicad_10_exports(k10, edge_clearance_mm=0.5) == k10
+
+
+def test_kicad_11_writes_no_edge_keep_outs_for_no_edge_clearance():
+    """KiCad 11 adds them only for a clearance over 0.01 mm: without one,
+    the keep-outs after the outline are its cutouts, and they stay."""
+    from kforge.board import _as_kicad_10_exports
+
+    k11 = (ROUTER_DSN / "router-11.dsn").read_text()
+    given = _as_kicad_10_exports(k11, edge_clearance_mm=0.5)
+    assert _as_kicad_10_exports(given, edge_clearance_mm=0.0) == given
+
+
+def test_edge_keep_outs_that_do_not_add_up_are_refused():
+    from kforge.board import _as_kicad_10_exports
+
+    k11 = (ROUTER_DSN / "router-11.dsn").read_text()
+    last = k11.rindex('(keepout "" (polygon signal')
+    short = k11[:last] + k11[k11.index("(wire_keepout", last) :]
+    with pytest.raises(ForgeError, match="router's input"):
+        _as_kicad_10_exports(short, edge_clearance_mm=0.5)
 
 
 @pytest.mark.kicad
@@ -3125,7 +3185,6 @@ def test_route_net_routes_that_net_and_moves_nothing_else(tmp_path):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew  # KiCad 11's specctra export has no (plane GND ...) this expects
 def test_route_net_leaves_the_outer_pours_out_of_the_routers_copy(
     tmp_path, monkeypatch
 ):

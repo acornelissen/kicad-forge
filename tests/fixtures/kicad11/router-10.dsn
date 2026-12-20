@@ -1,0 +1,62 @@
+(pcb "router-10.dsn"
+  (parser
+    (string_quote ")
+    (space_in_quoted_tokens on)
+    (host_cad "KiCad's Pcbnew")
+    (host_version "10.0.9")
+  )
+  (resolution um 10)
+  (unit um)
+  (structure
+    (layer F.Cu
+      (type signal)
+      (property
+        (index 0)
+      )
+    )
+    (layer B.Cu
+      (type signal)
+      (property
+        (index 1)
+      )
+    )
+    (boundary
+      (path pcb 0  30000 -20000  0 -20000  0 0  30000 0  30000 -20000)
+    )
+    (plane @:no_net_0 (polygon F.Cu 0  20000 -2000  28000 -2000  28000 -6000  20000 -6000  20000 -2000))
+    (plane GND (polygon B.Cu 0  0 0  30000 0  30000 -20000  0 -20000  0 0))
+    (keepout "" (polygon signal 0  12000 -12000  18000 -12000  18000 -8000  12000 -8000
+            12000 -12000))
+    (wire_keepout "" (polygon F.Cu 0  2000 -2000  6000 -2000  6000 -6000  2000 -6000  2000 -2000))
+    (via "Via[0-1]_600:300_um")
+    (rule
+      (width 200)
+      (clearance 200)
+      (clearance 50 (type smd_smd))
+    )
+  )
+  (placement
+  )
+  (library
+    (padstack "Via[0-1]_600:300_um"
+      (shape (circle F.Cu 600))
+      (shape (circle B.Cu 600))
+      (attach off)
+    )
+  )
+  (network
+    (net @:no_net_0
+    )
+    (class kicad_default GND
+      (circuit
+        (use_via "Via[0-1]_600:300_um")
+      )
+      (rule
+        (width 200)
+        (clearance 200)
+      )
+    )
+  )
+  (wiring
+  )
+)
