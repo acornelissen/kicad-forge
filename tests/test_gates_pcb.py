@@ -73,6 +73,48 @@ def test_armed_min_resolved_spokes_one_fails(tmp_path):
     assert any(f.key == "min_resolved_spokes" for f in r.findings)
 
 
+def _classes_board(tmp_path, classes):
+    pcb = _board(tmp_path, GOOD_RULES)
+    pro = tmp_path / "b.kicad_pro"
+    data = json.loads(pro.read_text())
+    data["net_settings"] = {"classes": classes}
+    pro.write_text(json.dumps(data))
+    return pcb
+
+
+def test_armed_default_class_zero_track_width_fails(tmp_path):
+    pcb = _classes_board(tmp_path, [{"name": "Default", "track_width": 0.0}])
+    r = PcbArmed().run(Context(repo=tmp_path, pcb=pcb))
+    assert r.status == "fail"
+    (f,) = [f for f in r.findings if f.key == "netclass:Default"]
+    assert "0 mm" in f.detail and "Board Setup > Net Classes" in f.detail
+
+
+def test_armed_named_class_zero_track_width_fails(tmp_path):
+    pcb = _classes_board(
+        tmp_path,
+        [{"name": "Default", "track_width": 0.2}, {"name": "Power", "track_width": 0}],
+    )
+    r = PcbArmed().run(Context(repo=tmp_path, pcb=pcb))
+    assert [f.key for f in r.findings] == ["netclass:Power"]
+
+
+def test_armed_class_inheriting_default_width_passes(tmp_path):
+    # KiCad gives a class that sets no track width Default's (net_settings.cpp).
+    pcb = _classes_board(
+        tmp_path, [{"name": "Default", "track_width": 0.25}, {"name": "Power"}]
+    )
+    assert PcbArmed().run(Context(repo=tmp_path, pcb=pcb)).status == "pass"
+
+
+def test_armed_class_inheriting_zero_default_fails_once(tmp_path):
+    pcb = _classes_board(
+        tmp_path, [{"name": "Default", "track_width": 0.0}, {"name": "Power"}]
+    )
+    r = PcbArmed().run(Context(repo=tmp_path, pcb=pcb))
+    assert [f.key for f in r.findings] == ["netclass:Default"]
+
+
 def test_armed_no_rules_is_a_finding(tmp_path):
     (tmp_path / "b.kicad_pcb").write_text(MINI_PCB)  # no .kicad_pro at all
     r = PcbArmed().run(Context(repo=tmp_path, pcb=tmp_path / "b.kicad_pcb"))

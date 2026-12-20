@@ -12,6 +12,11 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **PCB-ARMED fails a net class with a 0 mm track width.** A class written
+  with a zero width routes tracks with no copper. The finding is keyed
+  `netclass:<name>` and says to set the width in Board Setup > Net Classes.
+  A class that sets no width inherits Default's, as KiCad does, and is not
+  flagged. IDEN45's timer v5 Default class newly fails.
 - **`kforge board stitch` decides in kforge, as KiCad's DRC would, and
   runs on KiCad 11.** KiCad's DRC still names the stranded pads and
   track ends; kforge now finds each one's island, the nearby copper to

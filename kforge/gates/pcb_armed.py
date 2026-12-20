@@ -9,6 +9,7 @@ was correct. This gate verifies the rules that gate a DRC run are non-zero
 
 from __future__ import annotations
 
+from kforge.board.clearance import Rules
 from kforge.gates.base import Context, Finding, finish, na
 from kforge.gates.drc_types import KICAD_IGNORES_BY_DEFAULT, OWNED
 
@@ -33,7 +34,10 @@ _MIN_RESOLVED_SPOKES = 2
 
 class PcbArmed:
     id = "PCB-ARMED"
-    what = "the board's design rules are set and switched on, so a clean DRC means something"
+    what = (
+        "the board's design rules are set and on, and no net class has a 0 mm "
+        "track width"
+    )
     stages = frozenset({"layout", "fab"})
     origin = "T45 passed DRC with min_connection = 0.0 and no vias on 3V3"
 
@@ -101,6 +105,22 @@ class PcbArmed:
                     ),
                 )
             )
+
+        # A class with a 0 mm track width routes zero-width copper. A class
+        # that sets none inherits Default's (net_settings.cpp), so only a
+        # width written as 0 is a finding, and Default's is named once.
+        for name, width in sorted(Rules(ctx.pcb).class_tracks.items()):
+            if width == 0:
+                findings.append(
+                    Finding(
+                        key=f"netclass:{name}",
+                        detail=(
+                            f"net class {name} has a track width of 0 mm; its "
+                            "tracks would have no copper. Set the class's "
+                            "track width in Board Setup > Net Classes"
+                        ),
+                    )
+                )
 
         unset = any(f.key in _REQUIRED_RULES for f in findings)
         return finish(

@@ -89,7 +89,7 @@ FAB-DFM, FAB-FLEX and FAB-PANEL already run at layout.
 | SCH-DATASHEET | yes | yes | yes | the circuit round each part is what its datasheet asks for |
 | SCH-PARITY | yes | yes | yes | each part's value, MPN and LCSC number agree between schematic and board |
 | SYM-KLC | yes | | | the repo's own symbol libraries follow KiCad's library conventions |
-| PCB-ARMED | | yes | yes | the board's design rules are set and switched on, so a clean DRC means something |
+| PCB-ARMED | | yes | yes | the board's design rules are set and on, and no net class has a 0 mm track width |
 | PCB-CPL | | yes | yes | the parts in the BOM and the parts in the placement file are the same parts |
 | PCB-OUTLINE | | yes | yes | nothing is built outside the board outline |
 | PCB-SILK | | yes | yes | no silkscreen sits over pads, over other silkscreen or off the board's edge |
