@@ -89,7 +89,7 @@ def test_a_track_edit_travels_as_json():
 
     assert to_json([AddTrack((0, 0), (1, 0), 200, "F.Cu", "GND")]) == [
         {"op": "add_track", "start": [0, 0], "end": [1, 0], "width": 200,
-         "layer": "F.Cu", "net": "GND"},
+         "layer": "F.Cu", "net": "GND", "locked": False},
     ]  # fmt: skip
     assert to_json([SetTrack("a", (0, 0), (2, 0), 300)]) == [
         {"op": "set_track", "uuid": "a", "start": [0, 0], "end": [2, 0], "width": 300},
@@ -202,8 +202,9 @@ def test_an_added_via_travels_as_json():
     from kforge.board.edits import AddVia
 
     assert to_json([AddVia((1, 2), 600, 300, "GND")]) == [
-        {"op": "add_via", "at": [1, 2], "width": 600, "drill": 300, "net": "GND"},
-    ]
+        {"op": "add_via", "at": [1, 2], "width": 600, "drill": 300, "net": "GND",
+         "locked": False},
+    ]  # fmt: skip
 
 
 def _check_added_via(pcb, run):
@@ -233,3 +234,31 @@ def test_apply_adds_a_via(tmp_path):
     _check_added_via(
         pcb, lambda edits: _run({"pcb": str(pcb), "edits": to_json(edits)}, "apply")
     )
+
+
+@pytest.mark.kicad
+def test_apply_adds_a_locked_track_and_via(tmp_path):
+    """fanout's stubs and vias are added locked, on either backend, so the
+    router keeps them and unroute leaves them."""
+    from kforge.board import _run
+    from kforge.board.edits import AddTrack, AddVia
+
+    src = __import__("pathlib").Path(__file__).parent.parent / "examples/qwiic-power"
+    pcb = tmp_path / "qwiic-power.kicad_pcb"
+    pcb.write_bytes((src / "qwiic-power.kicad_pcb").read_bytes())
+    before = {i.uuid for i in routed_items(pcb)}
+    edits = [
+        AddTrack((1_000_000, 2_000_000), (3_000_000, 2_000_000), 200_000, "F.Cu",
+                 "GND", locked=True),
+        AddVia((3_000_000, 2_000_000), 600_000, 300_000, "GND", locked=True),
+        AddTrack((1_000_000, 5_000_000), (3_000_000, 5_000_000), 200_000, "F.Cu",
+                 "GND"),
+    ]  # fmt: skip
+    _run({"pcb": str(pcb), "edits": to_json(edits)}, "apply")
+    new = {(i.kind, i.ends or i.at): i.locked
+           for i in routed_items(pcb) if i.uuid not in before}  # fmt: skip
+    assert new == {
+        ("segment", (1_000_000, 2_000_000, 3_000_000, 2_000_000)): True,
+        ("via", (3_000_000, 2_000_000)): True,
+        ("segment", (1_000_000, 5_000_000, 3_000_000, 5_000_000)): False,
+    }

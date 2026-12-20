@@ -1587,7 +1587,10 @@ def _add_board_subcommand(subparsers) -> None:
     bfan.add_argument("--pcb", required=True)
     bfan.add_argument("--ref", action="append", required=True, help="repeatable")
     bfan.add_argument("--net", action="append", default=[], help="only these nets")
-    bfan.add_argument("--width", type=float, default=0.15, help="stub width, mm")
+    bfan.add_argument(
+        "--width", type=float, default=None,
+        help="mm, the width of every stub; default: each net's class track width",
+    )  # fmt: skip
     bfan.add_argument(
         "--length", type=float, default=0.4, help="stub length past the pad, mm"
     )
@@ -1601,7 +1604,11 @@ def _add_board_subcommand(subparsers) -> None:
     bfan.add_argument(
         "--reach", type=float, default=3.0, help="with --to-pour: how far to look, mm"
     )
-    bfan.add_argument("--clearance", type=float, default=0.2, help="mm, to other nets")
+    bfan.add_argument(
+        "--clearance", type=float, default=None,
+        help="mm, the least clearance to other nets' copper; default: the board's"
+        " own rules (net classes, hole, edge, local and custom), which always apply",
+    )  # fmt: skip
     _edits_in_place(bfan, _cmd_board_fanout)
 
     bjoin = board_sub.add_parser(

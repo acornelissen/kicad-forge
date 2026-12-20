@@ -203,7 +203,8 @@ time, and keeps every command working on KiCad 10:
   checkout.
 - `kforge doctor` names the board commands that run on KiCad 11 (so far
   `board sync`, `board unroute`, `board clean`, `board route`,
-  `board widen`, `board fixvias`, `board stitch`, and `board place`, which
+  `board widen`, `board fixvias`, `board stitch`, `board fanout`, and
+  `board place`, which
   reads the board itself and needs no KiCad at all).
   The others say so and stop; run them with KiCad 10 by pointing
   `KFORGE_KICAD_CLI` and

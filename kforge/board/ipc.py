@@ -39,6 +39,7 @@ COMMANDS = (
     "board widen",
     "board fixvias",
     "board stitch",
+    "board fanout",
 )
 
 # A headless server loads KiCad's libraries before it answers.
@@ -578,6 +579,7 @@ def _track(e: dict):
     t.width = int(e["width"])
     t.layer = _layer(e["layer"])
     t.net = Net(name=e["net"])
+    t.locked = bool(e.get("locked"))
     return t
 
 
@@ -597,6 +599,7 @@ def _via(e: dict):
     ring.size.x_nm = ring.size.y_nm = int(e["width"])
     v.drill_diameter = int(e["drill"])
     v.net = Net(name=e["net"])
+    v.locked = bool(e.get("locked"))
     return v
 
 

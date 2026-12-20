@@ -182,13 +182,15 @@ class AddZone:
 
 @dataclass(frozen=True)
 class AddTrack:
-    """A straight track from start to end on one copper layer and net."""
+    """A straight track from start to end on one copper layer and net;
+    locked, the router keeps it and unroute leaves it."""
 
     start: tuple[int, int]
     end: tuple[int, int]
     width: int
     layer: str
     net: str
+    locked: bool = False
 
 
 @dataclass(frozen=True)
@@ -217,12 +219,14 @@ class SetVia:
 @dataclass(frozen=True)
 class AddVia:
     """A through via of `net` at `at`, `width` across its ring and `drill`
-    across its hole, with the same ring on every copper layer."""
+    across its hole, with the same ring on every copper layer; locked as
+    AddTrack is."""
 
     at: tuple[int, int]
     width: int
     drill: int
     net: str
+    locked: bool = False
 
 
 Edit = (

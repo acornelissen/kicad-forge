@@ -912,39 +912,6 @@ def test_fixvias_leaves_a_microvia_alone(tmp_path):
 
 @pytest.mark.kicad
 @pytest.mark.pcbnew
-def test_copper_drawn_as_shapes_is_an_obstacle(tmp_path):
-    """A net tie's copper is a footprint shape, not a pad; kforge's obstacle
-    list held only pads and tracks, so on dyad.ink's half-b fixvias kept
-    moving a via to 0.23 mm from NT1's polygon, below the hole clearance.
-    Copper shapes, in footprints or on the board, are obstacles too."""
-    import subprocess
-
-    import kforge.board
-    from kforge.board import kicad_python
-
-    pcb = _small_4layer(tmp_path)
-    script = tmp_path / "probe.py"
-    script.write_text(
-        "import os, sys, pcbnew\n"
-        f"sys.path.insert(0, {str(Path(kforge.board.__file__).parent)!r})\n"
-        "import _swig39\n"
-        f"b = pcbnew.LoadBoard({str(pcb)!r})\n"
-        "M = pcbnew.FromMM\n"
-        "s = pcbnew.PCB_SHAPE(b); s.SetShape(pcbnew.SHAPE_T_RECT); s.SetLayer(pcbnew.F_Cu)\n"
-        "s.SetFilled(True); s.SetStart(pcbnew.VECTOR2I(M(22), M(22)))\n"
-        "s.SetEnd(pcbnew.VECTOR2I(M(24), M(24))); b.Add(s)\n"
-        "items = _swig39._copper_items(b)\n"
-        "print('shape' if any(i.GetClass() == 'PCB_SHAPE' for i in items) else 'none')\n"
-        "sys.stdout.flush(); os._exit(0)\n"
-    )
-    out = subprocess.run(
-        [kicad_python(), str(script)], check=True, capture_output=True, text=True
-    ).stdout
-    assert out.strip().endswith("shape")
-
-
-@pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_stitch_search_leaves_no_gap_a_via_spot_fits_in(tmp_path):
     """dyad.ink Rev B main, 2026-12-13: stitch --pad C2:2 found no clear
     spot, but a via fitted 0.3 mm off the pad's edge, in a pocket about
@@ -1370,7 +1337,6 @@ def _small_4layer(tmp_path):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_fanout_gives_each_pad_a_locked_stub_and_via_and_unroute_keeps_them(tmp_path):
     """Fanout is the step a person does before routing a tight part: a short
     thin stub off each pad, ending in a via. The stubs are locked so the
@@ -1393,7 +1359,6 @@ def test_fanout_gives_each_pad_a_locked_stub_and_via_and_unroute_keeps_them(tmp_
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_fanout_names_what_blocks_a_pad_it_cannot_fan_out(tmp_path):
     """dyad.ink Rev B main, 2026-12-12: fanout said 'not placed: J1:A6' at
     every length, and the cause, a resistor's pad in the stubs' way, took a
@@ -1415,6 +1380,56 @@ def test_fanout_names_what_blocks_a_pad_it_cannot_fan_out(tmp_path):
     assert report.unplaced == ["R1:2 (blocked by U1:1)"]
 
 
+_PASTE_ONLY = """(kicad_pcb (version 20260206) (generator "pcbnew")
+  (general (thickness 1.6))
+  (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (13 "F.Paste" user) (1 "F.Mask" user)
+    (25 "Edge.Cuts" user))
+  (net 0 "") (net 1 "VBUS") (net 2 "GND")
+  (gr_rect (start 0 0) (end 20 20) (stroke (width 0.1) (type solid)) (fill no)
+    (layer "Edge.Cuts") (uuid "e0000000-0000-4000-8000-000000000000"))
+  (footprint "R_0402" (layer "F.Cu") (at 10 10)
+    (uuid "f1000000-0000-4000-8000-000000000000")
+    (property "Reference" "R1" (at 0 -1) (layer "F.SilkS")
+      (uuid "f1100000-0000-4000-8000-000000000000"))
+    (pad "1" smd rect (at -0.5 0) (size 0.3 0.3) (layers "F.Cu" "F.Paste" "F.Mask")
+      (net 2 "GND") (uuid "f1200000-0000-4000-8000-000000000000"))
+    (pad "2" smd rect (at 0.5 0) (size 0.3 0.3) (layers "F.Cu" "F.Paste" "F.Mask")
+      (net 1 "VBUS") (uuid "f1300000-0000-4000-8000-000000000000")))
+  (footprint "Paste" (layer "F.Cu") (at 8.95 10)
+    (uuid "f2000000-0000-4000-8000-000000000000")
+    (property "Reference" "P1" (at 0 -1) (layer "F.SilkS")
+      (uuid "f2100000-0000-4000-8000-000000000000"))
+    (pad "" smd rect (at 0 0) (size 0.2 0.2) (layers "F.Paste")
+      (uuid "f2200000-0000-4000-8000-000000000000"))))
+"""
+
+
+@pytest.mark.kicad
+def test_fanout_takes_a_pad_with_no_copper_as_no_copper(tmp_path):
+    """A pad on F.Paste alone (a paste window, a fiducial's mask opening)
+    is no copper, and a via may sit on it: fanout held every via's ring
+    off it as if it were an SMD pad, and sent R1:1's via off at 45 degrees
+    where straight out was clear."""
+    import json
+
+    from kforge.board import fanout
+    from kforge.model.from_pcb import load_pcb
+
+    pcb = tmp_path / "p.kicad_pcb"
+    pcb.write_text(_PASTE_ONLY)
+    pcb.with_suffix(".kicad_pro").write_text(
+        json.dumps(
+            {"net_settings": {"classes": [{"name": "Default", "clearance": 0.2}]}}
+        )
+    )
+    report = fanout(pcb, ["R1"], nets=["GND"], width_mm=0.15, length_mm=0.4,
+                    via_pad_mm=0.4, via_drill_mm=0.2)  # fmt: skip
+    assert report.vias == 1 and report.unplaced == []
+    (via,) = load_pcb(pcb).vias
+    # Straight out of the pad: its centre 9.5, half its 0.3 mm, then 0.4 mm.
+    assert (via.x_mm, via.y_mm) == (8.95, 10.0)
+
+
 def _via_sizes(pcb) -> dict[str, set[tuple[float, float]]]:
     """Every via's (pad, drill) in mm, by net name."""
     import re
@@ -1430,7 +1445,6 @@ def _via_sizes(pcb) -> dict[str, set[tuple[float, float]]]:
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_fanout_vias_are_their_net_class_s_size(tmp_path):
     """Fanout's fixed 0.40/0.20 via came out under a board's 0.45 mm
     minimum (MRBP v3, 2026-10-15), as stitch's once did. Each via is its
@@ -1459,7 +1473,6 @@ def test_fanout_vias_are_their_net_class_s_size(tmp_path):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_fanout_takes_a_via_size_when_given_one(tmp_path):
     from kforge.board import fanout
 
@@ -1558,7 +1571,6 @@ def _small_with_pour(tmp_path, layers, outline):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_fanout_to_pour_joins_a_pad_to_its_pour_on_another_layer(tmp_path):
     """dyad.ink Rev B (2026-12-13): the router joined a charger's 0.4 mm
     ball to its B.Cu SYS pour in some runs and not others. fanout --to-pour
@@ -1578,7 +1590,6 @@ def test_fanout_to_pour_joins_a_pad_to_its_pour_on_another_layer(tmp_path):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_fanout_to_pour_on_the_pads_own_layer_needs_no_via(tmp_path):
     from kforge.board import fanout
 
@@ -1590,7 +1601,6 @@ def test_fanout_to_pour_on_the_pads_own_layer_needs_no_via(tmp_path):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_fanout_to_pour_names_a_pad_it_cannot_reach(tmp_path):
     from kforge.board import fanout
 
@@ -1674,7 +1684,6 @@ def test_stitch_never_leaves_a_spacing_violation(tmp_path):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_clean_removes_dangling_vias_even_locked_ones(tmp_path):
     """A fanout via the router never used dangles, and KiCad's own cleanup
     skips it because fanout locks it. clean takes it out and keeps the stub."""
@@ -2273,7 +2282,6 @@ def _widths(pcb, net):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_widen_widens_a_net_s_tracks_and_leaves_other_nets_alone(tmp_path):
     """A router leaves a power net at its class width. widen takes each of
     that net's tracks to the asked width where it clears other copper, and
@@ -2292,7 +2300,6 @@ def test_widen_widens_a_net_s_tracks_and_leaves_other_nets_alone(tmp_path):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_widen_stops_short_of_another_net_s_copper(tmp_path):
     """Asked for more than fits beside another net's pad, a track gets the
     widest step that still clears it, never less than it had, and KiCad's
@@ -2318,7 +2325,6 @@ def test_widen_stops_short_of_another_net_s_copper(tmp_path):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_widen_necks_down_to_the_pad_a_track_enters(tmp_path):
     """A track wider than the pad it enters heats that end of a two-pad part
     faster in reflow and can tombstone it. widen keeps the last stretch into

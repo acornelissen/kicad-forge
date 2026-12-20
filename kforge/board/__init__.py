@@ -518,7 +518,6 @@ def _what_pcbnew_said(output: str) -> str:
 # The steps whose board is saved with its pours to be filled: kicad-cli
 # fills them once pcbnew has saved (kforge.kicad.refill_zones).
 _REFILLED = {
-    "fanout",
     "apply",
 }  # fmt: skip
 
@@ -1440,58 +1439,73 @@ def fanout(
     refs: list[str],
     *,
     nets: list[str] | None = None,
-    width_mm: float = 0.15,
+    width_mm: float | None = None,
     length_mm: float = 0.4,
     via: bool = True,
-    clearance_mm: float = 0.2,
+    clearance_mm: float | None = None,
     via_drill_mm: float | None = None,
     via_pad_mm: float | None = None,
     to_pour: bool = False,
     reach_mm: float = 3.0,
 ) -> StitchReport:
     """Fan out the pads of tight parts before routing: from each SMD pad on
-    a net (only `nets`, if given), a thin stub along the pad's escape
-    direction, ending in a via when `via`. Stubs and vias are locked, so
-    Freerouting keeps them and unroute leaves them. Everything added is
-    held to KiCad's DRC like stitch.
+    a net (only `nets`, if given), a stub along the pad's escape
+    direction, ending in a via when `via`: straight out where it fits,
+    else angled away from the middle of the row, a dogbone. Stubs and vias
+    are locked, so Freerouting keeps them and unroute leaves them.
 
-    Each via is its own net's class via, as the router and DRC take it: a
-    fixed 0.40/0.20 came out under a board's 0.45 mm minimum (MRBP v3,
-    2026-10-15). A size given here is used for every via instead.
+    Each stub takes its net's class track width and each via its net's
+    class via, as the router and DRC take them, unless a size is given
+    here for every net: a fixed 0.40/0.20 via came out under a board's
+    0.45 mm minimum (MRBP v3, 2026-10-15). clearance_mm, when given, is a
+    floor on every copper clearance, on top of the board's rules.
 
     With to_pour, each pad is joined to its own net's pour (a
     kforge:pour zone) instead: a lead length_mm straight out, then straight
-    on to the nearest point inside the pour within reach_mm that every
-    clearance allows, with a via there when the pour is on another layer.
-    The router left such short links to a fine-pitch part's pour unjoined
-    in some runs and not others (dyad.ink Rev B, 2026-12-13); drawn here
-    and locked, they are the same every run. A pad it cannot join is
-    reported with the reason."""
+    on to the nearest point inside the pour within reach_mm that fits,
+    with a via there when the pour is on another layer. The router left
+    such short links to a fine-pitch part's pour unjoined in some runs and
+    not others (dyad.ink Rev B, 2026-12-13); drawn here and locked, they
+    are the same every run. A pad it cannot join is reported with the
+    reason.
+
+    kforge decides every stub and via from its own reading of the board
+    (kforge.board.fanout_plan, on kforge.board.clearance: the clearances,
+    hole, edge and rule-area rules KiCad applies); the backend only adds
+    them, and kicad-cli fills the pours. KiCad's DRC has the last word: a
+    stub or via a new spacing finding lands on is taken out again and
+    reported unplaced."""
+    from kforge.board.edits import to_json
+    from kforge.board.fanout_plan import plan_fanout
+
     pcb = Path(pcb).resolve()
     _require(pcb, nets=nets or (), refs=refs)
-    plan = {
-        "pcb": str(pcb),
-        "refs": list(refs),
-        "nets": list(nets or []),
-        "width_mm": width_mm,
-        "length_mm": length_mm,
-        "via": via,
-        "clearance_mm": clearance_mm,
-        "to_pour": to_pour,
-        "reach_mm": reach_mm,
-        # What a net with no class of its own gets: kforge's 0.4/0.2 via.
-        "via_drill_mm": 0.2 if via_drill_mm is None else via_drill_mm,
-        "via_pad_mm": 0.4 if via_pad_mm is None else via_pad_mm,
-        "via_by_net": {
-            net: [
-                pad if via_pad_mm is None else via_pad_mm,
-                drill if via_drill_mm is None else via_drill_mm,
-            ]
-            for net, (pad, drill) in _class_vias(pcb, refs).items()
-        },
-    }
+
+    def nm(mm: float | None) -> int | None:
+        return None if mm is None else round(mm * 1e6)
+
     before = _checked_spots(pcb)
-    return _checked(pcb, _run(plan, "fanout"), before)
+    plan = plan_fanout(
+        pcb, list(refs), list(nets or []), width=nm(width_mm),
+        via_size=(nm(via_pad_mm), nm(via_drill_mm)), length=round(length_mm * 1e6),
+        via=via, to_pour=to_pour, reach_mm=reach_mm, floor_nm=nm(clearance_mm) or 0,
+    )  # fmt: skip
+    if plan.edits:
+        # The new items get ids that follow from the board and the step
+        # (_swig39._seed, ipc.named); kicad-cli refills the pours after.
+        _run(
+            {"pcb": str(pcb), "edits": to_json(plan.edits), "seed_step": "fanout"},
+            "apply",
+        )
+    elif "(zone" in pcb.read_text():
+        refill_zones(pcb)
+    result = {
+        "vias": sum(1 for g in plan.added if g["via"]),
+        "tracks": sum(1 for g in plan.added if g["track"]),
+        "unplaced": plan.unplaced,
+        "added": plan.added,
+    }
+    return _checked(pcb, result, before)
 
 
 def join(
@@ -1800,30 +1814,6 @@ def widen(
             f"{open_after - open_before} connection(s) lost in the refilled pours"
         )
     return StitchReport(vias=0, tracks=len(widened), unplaced=unplaced)
-
-
-def _class_vias(pcb: Path, refs: list[str]) -> dict[str, tuple[float, float]]:
-    """The class via (pad, drill), in mm, of every net on the pads of
-    `refs`. Empty if there is no project file beside the board."""
-    from kforge.model.from_pcb import load_pcb
-
-    parts = load_pcb(pcb).parts
-    nets = sorted(
-        {
-            land.net
-            for ref in refs
-            if ref in parts
-            for land in parts[ref].lands
-            if land.net
-        }
-    )
-    classes = _net_classes(pcb, nets)
-    if classes is None:
-        return {}
-    return {
-        net: (float(c.get("via_diameter", 0.4)), float(c.get("via_drill", 0.2)))
-        for net, c in zip(nets, classes, strict=True)
-    }
 
 
 def _net_classes(pcb: Path, nets: list[str]) -> list[dict] | None:

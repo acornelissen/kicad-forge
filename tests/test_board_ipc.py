@@ -348,6 +348,38 @@ def test_stitch_on_kicad_11(tmp_path):
 
 @pytest.mark.kicad
 @pytest.mark.ipc
+def test_fanout_on_kicad_11(tmp_path):
+    """board fanout on KiCad 11: kforge picks each stub and via from the
+    file, the api-server adds them locked, and the same fanout on another
+    copy gives the same bytes."""
+    from kforge.board import fanout
+    from kforge.board.edits import AddVia, routed_items
+    from kforge.board.fanout_plan import plan_fanout
+
+    boards = []
+    for name in ("a", "b"):
+        d = tmp_path / name
+        d.mkdir()
+        for f in EXAMPLE.glob("qwiic-power.kicad_*"):
+            shutil.copy(f, d / f.name)
+        boards.append(d / "qwiic-power.kicad_pcb")
+    plan = plan_fanout(boards[0], ["J1"], [])
+    assert any(isinstance(e, AddVia) for e in plan.edits)
+    for pcb in boards:
+        report = fanout(pcb, ["J1"])
+        assert report.vias > 0
+    locked = {i.ends or i.at for i in routed_items(boards[0]) if i.locked}
+    # What KiCad's DRC took out again is not there.
+    taken = {u.split(" ")[0] for u in report.unplaced if u.endswith("(DRC)")}
+    for g in plan.added:
+        if g["label"] not in taken:
+            assert tuple(g["track"]) in locked and tuple(g["via"]) in locked, g
+    assert '(generator_version "11.' in boards[0].read_text()
+    assert boards[0].read_bytes() == boards[1].read_bytes()
+
+
+@pytest.mark.kicad
+@pytest.mark.ipc
 def test_fixvias_with_a_plane_net_on_kicad_11(tmp_path):
     """fixvias --plane-net runs stitch after it, which now runs on KiCad 11
     too: it used to be refused there."""

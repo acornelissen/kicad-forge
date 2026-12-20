@@ -54,6 +54,33 @@ sync` and then the gates.
     reported, as one that breaks a clearance is; IDEN45's timer board,
     whose class via is 5 mm, kept one.
 
+- **`kforge board fanout` decides in kforge and runs on KiCad 11.**
+  `kforge.board.fanout_plan` picks every escape track and via from the
+  board file, on `kforge.board.clearance`, with the old step's order,
+  angles and lengths; the backend only adds them, with `AddTrack` and
+  `AddVia`, which take a new `locked` field. The SWIG fanout mode is
+  gone, and `board fanout` joins the commands `kforge doctor` lists for
+  KiCad 11. What changed for a board:
+  - Each stub and via is held to the board's own rules (net classes,
+    hole clearance, hole to hole, edge clearance, custom rules), where
+    the old step used one 0.2 mm clearance, counted touching as a hit,
+    and left KiCad's DRC to take out what broke a rule it did not know.
+    Old against new on KiCad 10, at `--width 0.15`, on copies of the
+    case-study boards' fine-pitch parts: routed, 134 vias became 158 and
+    DRC take-outs 13 became 5; with the tracks removed, 363 became 465
+    and 18 became 4. Of 1,231 pads, 912 got the same stub, 149 a stub at
+    another spot, 145 a stub where the old step placed none or DRC took
+    it out; of 19 the old step placed and kept that are now left, 9 sit
+    where a neighbour's new via went, 8 are on IDEN45's timer, whose
+    Default class via is 5 mm, and 2 are within a pour's own 0.25 mm
+    clearance. No new DRC finding but the dangling vias a fanout leaves.
+  - `--width` defaults to each net's class track width (it was 0.15 mm)
+    and `--clearance` to none: given, it is a floor on the board's
+    rules. A class that gives a 0 mm track or via is refused, naming the
+    net.
+  - A pad with no copper layer, such as a paste-only aperture, no longer
+    counts as copper, where it pushed a via off its spot.
+
 - **A custom `physical_clearance` rule is held whole.** KiCad's physical
   clearance test takes no epsilon off the rule, where its copper
   clearance test does; kforge took it off both, so a via or track could

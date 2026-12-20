@@ -61,10 +61,14 @@ clearance class of its own, so tracks keep that far from it. A pad whose
 number its part repeats is not passed on; PCB-DRC still checks it.
 
 `kforge board fanout --pcb board.kicad_pcb --ref U2 [--net VBUS] [--no-via]`
-does before routing what a person does for a tight part: a thin locked stub
-off each pad along its escape direction, ending in a via of its net class's
-size, from the project file beside the board. Freerouting keeps locked
-copper, `kforge board unroute` and `route --fresh` leave it.
+does before routing what a person does for a tight part: a locked stub off
+each pad along its escape direction, at its net class's track width, ending
+in a via of its net class's size, straight out where that fits and angled
+away from the middle of the row where it does not (a dogbone). Each stub
+and via is held to the board's own rules, as KiCad's DRC holds them;
+`--width` gives one stub width for every net, and `--clearance` is a floor
+on those rules. Freerouting keeps locked copper, `kforge board unroute` and
+`route --fresh` leave it.
 
 Stitch and fanout hold everything they add to KiCad's own DRC: a via or
 track a spacing finding lands on is taken out again and reported.
