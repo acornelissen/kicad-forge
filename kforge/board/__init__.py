@@ -518,7 +518,7 @@ def _what_pcbnew_said(output: str) -> str:
 # The steps whose board is saved with its pours to be filled: kicad-cli
 # fills them once pcbnew has saved (kforge.kicad.refill_zones).
 _REFILLED = {
-    "stitch", "fanout",
+    "fanout",
     "apply",
 }  # fmt: skip
 
@@ -1021,26 +1021,32 @@ def stitch(
     """Join a plane net's stranded copper to its plane with vias.
 
     KiCad's DRC names every unconnected pad and track end. For each one on
-    `nets`, a via goes as near as it fits, clear of every other net's copper
-    on every layer, the board edge and no-via rule areas, joined by a short
-    track; then every outer-layer pour island of those nets that holds no via
-    gets one. Zones are refilled. Routers leave exactly this undone: they
-    treat a plane net as connected by the plane and never drop the via.
-    Without clearance_mm, the nets' own class clearance (net_clearance);
-    without a via size, the nets' class via (net_via).
+    `nets`, a via goes as near as KiCad's DRC would pass it (the board's
+    own clearances, hole, edge and rule-area rules), its ring clear of every
+    SMD pad, joined by a short track; then every outer-layer pour island of
+    those nets that holds no via gets one. Zones are refilled. Routers
+    leave exactly this undone: they treat a plane net as connected by the
+    plane and never drop the via. clearance_mm, when given, is a floor on
+    every copper clearance, on top of the board's rules. Without a via
+    size, the nets' class via (net_via).
 
     `pads` ("REF:PAD") are pads that are connected but sit too far from the
     plane, a converter's ground return above all: each gets a via of its own
     beside it, unless one of its net already lies within have_mm of the pad.
     `in_pads` puts a via at the centre of every pad with that number (an
     exposed pad's thermal vias), only on a board declared plugged and capped.
+
+    kforge decides every via and track from its own reading of the board
+    (kforge.board.stitch_plan); the backend only adds them, and kicad-cli
+    fills the pours. KiCad's DRC has the last word: a via or track a new
+    spacing finding lands on is taken out again and reported unplaced.
     """
+    from kforge.board.edits import to_json
+    from kforge.board.stitch_plan import plan_islands, plan_stitch
     from kforge.kicad import drc_json
 
     pcb = Path(pcb).resolve()
     _require(pcb, nets=nets)
-    if clearance_mm is None:
-        clearance_mm = net_clearance(pcb, nets)
     # the nets' class via, as the router and DRC take it: a fixed 0.40 broke
     # a board's 0.45 mm minimum (ICARUS Rev A.2, 2026-10-06)
     class_pad, class_drill = net_via(pcb, nets)
@@ -1084,19 +1090,38 @@ def stitch(
             if not sep or not ref or not number:
                 raise ForgeError(f"stitch: pad {spec!r} is not REF:PAD")
             targets.append({"kind": kind, "ref": ref, "pad": number})
-    plan = {
-        "pcb": str(pcb),
-        "nets": list(nets),
-        "targets": targets,
-        "clearance_mm": clearance_mm,
-        "via_drill_mm": via_drill_mm,
-        "via_pad_mm": via_pad_mm,
-        "track_mm": track_mm,
-        "search_mm": search_mm,
-        "have_mm": have_mm,
-    }
+    via = (round(via_pad_mm * 1e6), round(via_drill_mm * 1e6))
+    floor_nm = round(clearance_mm * 1e6) if clearance_mm is not None else 0
     before = _spacing_spots(pcb)
-    return _checked(pcb, _run(plan, "stitch"), before)
+    plan = plan_stitch(
+        pcb, targets, via, round(track_mm * 1e6), round(search_mm * 1e6),
+        round(have_mm * 1e6), floor_nm,
+    )  # fmt: skip
+    if plan.edits:
+        # The new items get ids that follow from the board and the step
+        # (_swig39._seed, ipc.named); kicad-cli refills the pours after.
+        _run(
+            {"pcb": str(pcb), "edits": to_json(plan.edits), "seed_step": "stitch"},
+            "apply",
+        )
+    elif "(zone" in pcb.read_text():
+        refill_zones(pcb)
+    # Pour islands, as the refill left them, with no via of their own.
+    islands = plan_islands(pcb, list(nets), via, floor_nm)
+    if islands.edits:
+        _run(
+            {"pcb": str(pcb), "edits": to_json(islands.edits),
+             "seed_step": "stitch-islands"},
+            "apply",
+        )  # fmt: skip
+    added = plan.added + islands.added
+    result = {
+        "vias": sum(1 for g in added if g["via"]),
+        "tracks": sum(1 for g in added if g["track"]),
+        "unplaced": plan.unplaced,
+        "added": added,
+    }
+    return _checked(pcb, result, before)
 
 
 # DRC findings a via or track kforge added must never cause.
@@ -1499,18 +1524,11 @@ def fixvias(
     floor on every copper clearance. The backend only moves, resizes and
     removes vias and adds tracks. Returns how many vias changed and any
     that found no spot."""
-    from kforge.board.backend import SwigBackend, select
     from kforge.board.edits import to_json
     from kforge.board.fixvias_plan import plan_fixvias
     from kforge.kicad import drc_json
 
     pcb = Path(pcb).resolve()
-    if plane_nets and not isinstance(select(), SwigBackend):
-        raise ForgeError(
-            "kforge board fixvias --plane-net runs board stitch after it, which "
-            "does not run on KiCad 11 yet; run it without --plane-net, or with "
-            "KiCad 10"
-        )
     flagged = [
         (round(item["pos"]["x"] * 1e6), round(item["pos"]["y"] * 1e6))
         for v in drc_json(pcb).get("violations", [])
@@ -1533,11 +1551,7 @@ def fixvias(
     report = StitchReport(vias=plan.changed, tracks=0, unplaced=plan.unplaced)
     if plane_nets:
         # Vias taken out on plane nets leave pads and track ends for stitch.
-        again = stitch(
-            pcb,
-            list(plane_nets),
-            clearance_mm=clearance_mm if clearance_mm is not None else 0.2,
-        )
+        again = stitch(pcb, list(plane_nets), clearance_mm=clearance_mm)
         report.unplaced += again.unplaced
     return report
 

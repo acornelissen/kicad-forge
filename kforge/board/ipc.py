@@ -38,6 +38,7 @@ COMMANDS = (
     "board place",
     "board widen",
     "board fixvias",
+    "board stitch",
 )
 
 # A headless server loads KiCad's libraries before it answers.
@@ -248,6 +249,7 @@ def apply(board, edits: list[dict], seed: str = "", kicad=None) -> dict:
     new = [_shape(e) for e in edits if e["op"] == "add_shape"]
     new += [_zone(e) for e in edits if e["op"] == "add_zone"]
     new += [_track(e) for e in edits if e["op"] == "add_track"]
+    new += [_via(e) for e in edits if e["op"] == "add_via"]
     if new:
         board.create_items(named(new, seed))
     # Footprints go last, as on KiCad 10, once every other edit is made.
@@ -263,7 +265,7 @@ def apply(board, edits: list[dict], seed: str = "", kicad=None) -> dict:
 _OPS = (
     "remove", "lock", "set_origin", "enable_layers", "add_nets", "add_footprint",
     "update_footprint", "park", "add_shape", "add_zone", "add_track", "set_track",
-    "set_via",
+    "set_via", "add_via",
 )  # fmt: skip
 
 
@@ -577,6 +579,25 @@ def _track(e: dict):
     t.layer = _layer(e["layer"])
     t.net = Net(name=e["net"])
     return t
+
+
+def _via(e: dict):
+    """A through via, one ring on every copper layer (a normal padstack)."""
+    from kipy.board_types import Net, Via
+    from kipy.proto.board import board_types_pb2 as bt
+
+    v = Via()
+    v.position = _v(e["at"])
+    # A normal padstack's one ring is its F.Cu entry, which a new Via may
+    # already hold: a second entry would be read after it, and win.
+    layers = v.proto.pad_stack.copper_layers
+    ring = layers[0] if layers else layers.add()
+    ring.layer = _layer("F.Cu")
+    ring.shape = bt.PadStackShape.PSS_CIRCLE
+    ring.size.x_nm = ring.size.y_nm = int(e["width"])
+    v.drill_diameter = int(e["drill"])
+    v.net = Net(name=e["net"])
+    return v
 
 
 def _set_track(track, e: dict):

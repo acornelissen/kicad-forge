@@ -33,8 +33,8 @@ edge and rule areas that forbid vias; `--clearance`, if given, is a floor
 on the copper clearances. A via that finds no spot keeps its size and is
 reported. DRC decides which vias are wrong, never
 kforge's own single clearance (that moved 83 good vias once). It runs on
-KiCad 10 and 11. A stuck via on a plane net is removed and re-stitched, which
-needs KiCad 10 for now. Stitch also joins a stranded pad or track
+KiCad 10 and 11. A stuck via on a plane net is removed and re-stitched.
+Stitch also joins a stranded pad or track
 end straight to nearby same-net copper before placing a new via.
 
 `kforge board widen --pcb board.kicad_pcb --net VBAT --width 1.0` takes a
@@ -84,9 +84,12 @@ included (`/power/VBUS`, not `VBUS`).
 `kforge board stitch --pcb board.kicad_pcb --net GND --net 3V3` finishes what
 a router leaves: routers treat a plane net as connected by its plane and
 never drop the via. For every unconnected pad and track end KiCad's DRC
-names on those nets, it places a via as near as it fits (clear of other
-nets on every layer, the board edge and no-via rule areas) with a short
-track, then a via in every outer pour island that has none, and refills.
+names on those nets, it places a via as near as KiCad's DRC would pass it
+(the board's own clearances, hole, edge and no-via rules, as for fixvias;
+`--clearance`, if given, is a floor on the copper clearances), its ring
+clear of every SMD pad, with a short track, then a via in every outer pour
+island that has none, and refills. kforge picks every spot from the board
+file, so it runs on KiCad 10 and 11.
 It exits non-zero and names any target with no clear spot. DRC never names
 a pad that is connected but far from the plane, such as a converter's ground
 return reaching it through centimetres of pour: `--pad C13:2` gives such a

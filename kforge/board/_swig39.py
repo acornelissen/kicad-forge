@@ -507,229 +507,6 @@ def _around(center, start, stop):
         d += step
 
 
-def _island(board, net, layer, start):
-    """Every pad and track end joined to `start` by `net`'s copper on `layer`,
-    as (point, half pad size) pairs: a track end's half size is 0."""
-    tracks = [
-        t for t in board.GetTracks()
-        if t.GetClass() == "PCB_TRACK" and t.GetNetname() == net
-        and t.GetLayer() == layer
-    ]  # fmt: skip
-    pads = [
-        p for fp in board.GetFootprints() for p in fp.Pads()
-        if p.GetNetname() == net and p.IsOnLayer(layer)
-    ]  # fmt: skip
-    todo, out, seen = [start], [], set()
-    while todo and len(out) < 64:
-        q = todo.pop()
-        for t in tracks:
-            if id(t) not in seen and t.HitTest(q, MM(0.05)):
-                seen.add(id(t))
-                for e in (t.GetStart(), t.GetEnd()):
-                    todo.append(e)
-                    out.append((e, 0))
-        for p in pads:
-            if id(p) not in seen and p.HitTest(q, MM(0.05)):
-                seen.add(id(p))
-                out.append((p.GetPosition(), max(p.GetSize().x, p.GetSize().y) // 2))
-                todo.extend(
-                    e for t in tracks for e in (t.GetStart(), t.GetEnd())
-                    if p.HitTest(e, 0)
-                )  # fmt: skip
-    return out
-
-
-def _refill(board):
-    board.BuildConnectivity()
-    if board.Zones():
-        pcbnew.ZONE_FILLER(board).Fill(board.Zones())
-
-
-def _stitch_named(board, pl, target, plan, width, unplaced):
-    """A via for a pad named on the command line, which DRC has no reason to
-    name: beside every pad with that number (near_pad), or at the centre of
-    each (in_pad, a plugged and capped build only)."""
-    label = target["ref"] + ":" + target["pad"]
-    fp = board.FindFootprintByReference(target["ref"])
-    pads = [p for p in fp.Pads() if p.GetNumber() == target["pad"]] if fp else []
-    if not pads:
-        unplaced.append(label + " (no such pad)")
-        return
-
-    def own_vias(net):
-        return [
-            t.GetPosition() for t in board.GetTracks()
-            if t.GetClass() == "PCB_VIA" and t.GetNetname() == net
-        ]  # fmt: skip
-
-    if target["kind"] == "in_pad":
-        for pad in pads:
-            net = pad.GetNetname()
-            if any(pad.HitTest(v) for v in own_vias(net)):
-                continue
-            if pl.via_ok(pad.GetPosition(), net, in_pad=True):
-                pl.add(net, via=pad.GetPosition())["label"] = label + " (in pad)"
-            else:
-                unplaced.append(label + " (in pad)")
-        return
-
-    # Every pad with that number: a coaxial receptacle's two ground pads
-    # share one, and each needs its own via.
-    for pad in pads:
-        net = pad.GetNetname()
-        center = pad.GetPosition()
-        half = max(pad.GetSize().x, pad.GetSize().y) // 2
-        have = MM(plan.get("have_mm", 1.0))
-        box = pad.GetBoundingBox()
-        box.Inflate(have)
-        if have > 0 and any(box.Contains(v) for v in own_vias(net)):
-            continue
-        layer = pcbnew.F_Cu if pad.IsOnLayer(pcbnew.F_Cu) else pcbnew.B_Cu
-        reach = MM(plan.get("search_mm", 3.0))
-        for pos in _around(center, half + pl.vr + MM(0.05), half + reach):
-            if pl.via_ok(pos, net) and pl.segment_ok(
-                center, pos, width, net, layer, half
-            ):
-                pl.add(net, via=pos, track=(center, pos, width, layer))["label"] = label
-                break
-        else:
-            unplaced.append(label)
-
-
-def stitch(plan_path, report_path):
-    with open(plan_path) as f:
-        plan = json.load(f)
-    board = _open(plan["pcb"])
-    pl = _Placer(board, plan)
-    width = MM(plan["track_mm"])
-    unplaced = []
-
-    for target in plan["targets"]:
-        if target["kind"] in ("near_pad", "in_pad"):
-            _stitch_named(board, pl, target, plan, width, unplaced)
-            continue
-        net = target["net"]
-        if target["kind"] == "pad":
-            fp = board.FindFootprintByReference(target["ref"])
-            pads = (
-                [p for p in fp.Pads() if p.GetNumber() == target["pad"]] if fp else []
-            )
-            if not pads:
-                unplaced.append(target["ref"] + ":" + target["pad"])
-                continue
-            pad = pads[0]
-            center = pad.GetPosition()
-            half = max(pad.GetSize().x, pad.GetSize().y) // 2
-            layer = pcbnew.F_Cu if pad.IsOnLayer(pcbnew.F_Cu) else pcbnew.B_Cu
-            label = target["ref"] + ":" + target["pad"]
-        else:
-            center = pcbnew.VECTOR2I(MM(target["x"]), MM(target["y"]))
-            half = 0
-            layer = pcbnew.F_Cu
-            for t in board.GetTracks():
-                if t.GetNetname() == net and t.HitTest(center, MM(0.05)):
-                    layer = t.GetLayer()
-                    break
-            label = f"{net}@{target['x']:.2f},{target['y']:.2f}"
-        # DRC names one end of a stranded island; that end may be boxed in
-        # (a pad row) while another end has room. Search from every pad and
-        # track end of the island, the named one first.
-        anchors = [(center, half)] + [
-            a for a in _island(board, net, layer, center) if a[0] != center
-        ]
-        members = {(a.x, a.y) for a, _ in anchors}
-        reach = MM(plan.get("search_mm", 3.0))
-
-        # Same-net copper already close by, a via or another SMD pad: a
-        # straight track to it, when clear.
-        near = [
-            t.GetPosition() for t in board.GetTracks()
-            if t.GetClass() == "PCB_VIA" and t.GetNetname() == net
-        ] + [
-            p.GetPosition() for fp2 in board.GetFootprints() for p in fp2.Pads()
-            if p.GetNetname() == net and p.GetDrillSize().x == 0
-            and (p.GetPosition().x, p.GetPosition().y) not in members
-            and p.IsOnLayer(layer)
-        ]  # fmt: skip
-        placed = False
-        for a, ahalf in anchors:
-
-            def dist(p, a=a):
-                return math.hypot(p.x - a.x, p.y - a.y)
-
-            for q in sorted((q for q in near if 0 < dist(q) <= reach), key=dist):
-                if pl.segment_ok(a, q, width, net, layer, ahalf):
-                    pl.add(net, track=(a, q, width, layer))["label"] = label
-                    placed = True
-                    break
-            if placed:
-                break
-        for a, ahalf in [] if placed else anchors:
-            for pos in _around(a, ahalf + pl.vr + MM(0.05), ahalf + reach):
-                if pl.via_ok(pos, net) and pl.segment_ok(
-                    a, pos, width, net, layer, ahalf
-                ):
-                    pl.add(net, via=pos, track=(a, pos, width, layer))["label"] = label
-                    placed = True
-                    break
-            if placed:
-                break
-        if not placed and pl.via_in_pad:
-            # Last resort: a via in one of the island's own pads, which a
-            # plugged, capped build allows.
-            for p in _smd_pads(board):
-                if p.GetNetname() != net or not p.IsOnLayer(layer):
-                    continue
-                q = p.GetPosition()
-                if (q.x, q.y) in members and pl.via_ok(q, net, in_pad=True):
-                    pl.add(net, via=q)["label"] = label + " (in pad)"
-                    placed = True
-                    break
-        if not placed:
-            unplaced.append(label)
-
-    _refill(board)
-    # Outer pour islands with no via of their own: one via each.
-    for z in list(board.Zones()):
-        if z.GetIsRuleArea() or z.GetNetname() not in plan["nets"]:
-            continue
-        net = z.GetNetname()
-        for lid in (pcbnew.F_Cu, pcbnew.B_Cu):
-            if not z.IsOnLayer(lid) or not z.HasFilledPolysForLayer(lid):
-                continue
-            polys = z.GetFilledPolysList(lid)
-            for i in range(polys.OutlineCount()):
-                island = polys.Outline(i)
-                if any(
-                    t.GetClass() == "PCB_VIA"
-                    and t.GetNetname() == net
-                    and island.PointInside(t.GetPosition())
-                    for t in board.GetTracks()
-                ):
-                    continue
-                box = island.BBox()
-                vr = pl.vr
-                done = False
-                y = box.GetTop() + vr
-                while y < box.GetBottom() and not done:
-                    x = box.GetLeft() + vr
-                    while x < box.GetRight():
-                        pos = pcbnew.VECTOR2I(x, y)
-                        inside = all(
-                            island.PointInside(pcbnew.VECTOR2I(x + dx, y + dy))
-                            for dx, dy in ((0, 0), (vr, 0), (-vr, 0), (0, vr), (0, -vr))
-                        )
-                        if inside and pl.via_ok(pos, net):
-                            pl.add(net, via=pos)["label"] = f"{net} island"
-                            done = True
-                            break
-                        x += MM(0.25)
-                    y += MM(0.25)
-    pcbnew.SaveBoard(plan["pcb"], board)
-    with open(report_path, "w") as f:
-        json.dump(pl.report(unplaced), f)
-
-
 def _lateral(fp, pad):
     """How far a pad sits from the middle of its row, across its escape
     direction. Middle pads fan out first, straight; outer ones then take the
@@ -1007,6 +784,8 @@ def apply(plan_path, report_path):
             _add_zone(board, e)
         elif op == "add_track":
             _add_track(board, e)
+        elif op == "add_via":
+            _add_via(board, e)
         elif op == "set_track":
             t = by_uuid[e["uuid"]]
             if t.GetClass() != "PCB_TRACK":
@@ -1034,7 +813,7 @@ def apply(plan_path, report_path):
 _APPLY = (
     "remove", "lock", "set_origin", "set_layer_type", "enable_layers",
     "add_nets", "add_footprint", "update_footprint", "park", "add_shape",
-    "add_zone", "add_track", "set_track", "set_via",
+    "add_zone", "add_track", "set_track", "set_via", "add_via",
 )  # fmt: skip
 
 
@@ -1051,6 +830,21 @@ def _add_track(board, e):
     t.SetLayer(_layer(board, e["layer"]))
     t.SetNet(net)
     board.Add(t)
+
+
+def _add_via(board, e):
+    """A through via, its one ring on every copper layer. board.Add puts
+    it first among the tracks, as _add_track does."""
+    net = board.FindNet(e["net"])
+    if net is None:
+        raise SystemExit("no net " + e["net"] + " on the board")
+    v = pcbnew.PCB_VIA(board)
+    v.SetViaType(pcbnew.VIATYPE_THROUGH)
+    v.SetPosition(_xy(e["at"]))
+    v.SetDrill(int(e["drill"]))
+    v.SetWidth(int(e["width"]))
+    v.SetNet(net)
+    board.Add(v)
 
 
 def _label_spots(box, lw, lh, gap):
@@ -1384,7 +1178,6 @@ def join(plan_path, report_path):
 MODES = {
     "export_dsn": export_dsn,
     "import_ses": import_ses,
-    "stitch": stitch,
     "fanout": fanout,
     "apply": apply,
     "labels": labels,

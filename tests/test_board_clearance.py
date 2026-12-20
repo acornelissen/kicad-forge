@@ -614,3 +614,123 @@ def test_fixvias_leaves_a_via_that_cannot_grow_anywhere_and_says_so(tmp_path):
     plan = plan_fixvias(pcb, [], search_nm=0)
     assert plan.edits == [] and plan.changed == 0
     assert plan.unplaced == ["VBUS via at 15.00,10.45"]
+
+
+# --- board stitch's decisions
+
+_R2 = """
+(footprint "R_0402" (layer "F.Cu") (at 15 10)
+  (property "Reference" "R2" (at 0 0) (layer "F.SilkS") (hide yes))
+  (pad "1" smd roundrect (at -0.5 0) (size 0.6 0.5) (layers "F.Cu") (roundrect_rratio 0.25)
+    (net 1 "VBUS") (uuid "77777777-7777-4777-8777-777777777777"))
+  (pad "2" smd roundrect (at 0.5 0) (size 0.6 0.5) (layers "F.Cu") (roundrect_rratio 0.25)
+    (net 2 "GND") (uuid "88888888-8888-4888-8888-888888888888")))
+"""
+_STRANDED = {"kind": "pad", "ref": "R2", "pad": "2", "net": "GND"}
+
+
+def test_stitch_drops_a_via_beside_a_stranded_pad_where_drc_would_pass_it(tmp_path):
+    """R2's GND pad, stranded: a via as near as it fits, its ring clear of
+    every SMD pad, joined to the pad's centre by a track."""
+    from kforge.board.edits import AddVia
+    from kforge.board.fixvias_plan import MASK_NM
+    from kforge.board.stitch_plan import plan_stitch
+
+    pcb = _board(tmp_path, _EDGE + _R2)
+    plan = plan_stitch(pcb, [_STRANDED], (600_000, 300_000), 250_000, 3 * MM, MM)
+    track, via = plan.edits
+    assert isinstance(via, AddVia) and (via.width, via.drill, via.net) == (
+        600_000, 300_000, "GND",
+    )  # fmt: skip
+    assert track == AddTrack((15_500_000, 10 * MM), via.at, 250_000, "F.Cu", "GND")
+    copper = Copper(pcb)
+    v = copper.via_candidate(via.at, 600_000, 300_000, "GND")
+    assert copper.via_blocker(v) is None
+    t = copper.candidate(track.start, track.end, 250_000, "F.Cu", "GND")
+    assert copper.blocker(t) is None
+    pads = [i for i in copper.items if i.kind == "pad"]
+    assert not any(
+        collide_circle(Circle(via.at, 300_000), s, 0) for p in pads for s in p.shapes
+    )
+    assert not any(
+        collide_circle(Circle(via.at, 150_000 + MASK_NM), s, 0)
+        for p in pads
+        for s in p.shapes
+    )
+    assert plan.added == [
+        {"label": "R2:2", "via": list(via.at), "track": [*track.start, *track.end]}
+    ]
+    assert plan.unplaced == []
+
+
+def test_stitch_joins_a_stranded_pad_to_a_via_of_its_net_close_by(tmp_path):
+    """A GND via 2 mm off: a straight track to it, and no new via."""
+    from kforge.board.stitch_plan import plan_stitch
+
+    via = (
+        '(via (at 17.5 10) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 2)'
+        ' (uuid "99999999-9999-4999-8999-999999999999"))\n'
+    )
+    pcb = _board(tmp_path, _EDGE + _R2 + via)
+    plan = plan_stitch(pcb, [_STRANDED], (600_000, 300_000), 250_000, 3 * MM, MM)
+    assert plan.edits == [
+        AddTrack((15_500_000, 10 * MM), (17_500_000, 10 * MM), 250_000, "F.Cu", "GND")
+    ]
+
+
+def test_stitch_names_a_stranded_pad_with_no_spot_in_reach(tmp_path):
+    from kforge.board.stitch_plan import plan_stitch
+
+    pcb = _board(tmp_path, _EDGE + _R2)
+    plan = plan_stitch(pcb, [_STRANDED], (600_000, 300_000), 250_000, 0, MM)
+    assert plan.edits == [] and plan.unplaced == ["R2:2"]
+
+
+def test_stitch_gives_a_pour_island_with_no_via_one(tmp_path):
+    """A GND pour on F.Cu filled as one island with no via in it: one via,
+    where its ring lies inside the island."""
+    from kforge.board.edits import AddVia
+    from kforge.board.stitch_plan import plan_islands
+
+    zone = (
+        '(zone (net 2) (net_name "GND") (layer "F.Cu")'
+        ' (uuid "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")'
+        " (polygon (pts (xy 2 2) (xy 8 2) (xy 8 8) (xy 2 8)))"
+        ' (filled_polygon (layer "F.Cu") (pts (xy 2 2) (xy 8 2) (xy 8 8) (xy 2 8))))\n'
+    )
+    pcb = _board(tmp_path, _EDGE + zone)
+    plan = plan_islands(pcb, ["GND"], (600_000, 300_000))
+    # The grid starts a ring's radius in from the top left; the first row's
+    # rings touch the top edge, which PointInside counts outside, so the
+    # via sits one step down.
+    assert plan.edits == [AddVia((2_300_000, 2_550_000), 600_000, 300_000, "GND")]
+    assert plan.added == [
+        {"label": "GND island", "via": [2_300_000, 2_550_000], "track": None}
+    ]
+
+
+_VIA_OFF_SMD = (
+    '(rule "via clear of SMD pads"\n'
+    "  (constraint physical_clearance (min 0.05mm))\n"
+    "  (condition \"A.Type == 'Via' && B.Type == 'Pad' && B.Pad_Type == 'SMD'\"))\n"
+)
+
+
+def test_a_physical_clearance_is_held_to_the_nanometre(tmp_path):
+    """KiCad's physical clearance test takes no epsilon off the rule
+    (drc_test_provider_physical_clearance.cpp, testItemAgainstItem), where
+    the copper clearance test does. kforge took it off both, so stitch put
+    a via 76 nm inside dyad.ink main's 0.05 mm via-to-SMD-pad rule, and
+    KiCad's DRC flagged it. A GND via above R2's own GND pad, whose top
+    edge is at y = 9.75 mm."""
+    pcb = _board(tmp_path, _EDGE + _R2, dru=_VIA_OFF_SMD)
+    copper = Copper(pcb)
+
+    def blocker(gap_nm: int):
+        y = 9_750_000 - 300_000 - gap_nm
+        return copper.via_blocker(
+            copper.via_candidate((15_500_000, y), 600_000, 300_000, "GND")
+        )
+
+    assert blocker(50_000 - 200) == "R2:2"
+    assert blocker(50_000 + 200) is None

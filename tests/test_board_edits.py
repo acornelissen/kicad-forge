@@ -200,3 +200,40 @@ def test_apply_moves_and_resizes_a_via(tmp_path):
     _check_via_edits(
         pcb, lambda edits: _run({"pcb": str(pcb), "edits": to_json(edits)}, "apply")
     )
+
+
+def test_an_added_via_travels_as_json():
+    from kforge.board.edits import AddVia
+
+    assert to_json([AddVia((1, 2), 600, 300, "GND")]) == [
+        {"op": "add_via", "at": [1, 2], "width": 600, "drill": 300, "net": "GND"},
+    ]
+
+
+def _check_added_via(pcb, run):
+    """Add a through via, on any backend: on every copper layer, at its
+    place, size and net."""
+    from kforge.board.edits import AddVia
+    from kforge.sexpr import parse_file
+
+    before = _vias(pcb)
+    run([AddVia((3_000_000, 4_000_000), 650_000, 350_000, "GND")])
+    after = _vias(pcb)
+    (new,) = [u for u in after if u not in before]
+    assert after[new][:3] == (("3", "4"), "0.65", "0.35")
+    node = next(n for n in parse_file(pcb).all("via") if n.first("uuid").atom() == new)
+    assert node.first("layers").atoms() == ["F.Cu", "B.Cu"]
+    assert all(before[u] == after[u] for u in before)
+
+
+@pytest.mark.kicad
+@pytest.mark.pcbnew
+def test_apply_adds_a_via(tmp_path):
+    from kforge.board import _run
+
+    src = __import__("pathlib").Path(__file__).parent.parent / "examples/qwiic-power"
+    pcb = tmp_path / "qwiic-power.kicad_pcb"
+    pcb.write_bytes((src / "qwiic-power.kicad_pcb").read_bytes())
+    _check_added_via(
+        pcb, lambda edits: _run({"pcb": str(pcb), "edits": to_json(edits)}, "apply")
+    )

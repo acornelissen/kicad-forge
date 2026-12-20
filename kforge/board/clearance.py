@@ -1584,7 +1584,8 @@ def _hits(
     first: bool | None = True,
 ) -> bool:
     """Whether the track comes nearer any of shapes than gap allows, less
-    the DRC's epsilon. `test` is what KiCad does with a clearance of 0:
+    the DRC's epsilon (but for a physical clearance, which KiCad holds
+    whole). `test` is what KiCad does with a clearance of 0:
     "copper" (another net's copper) tests none, not even for a short, so
     kforge keeps the track from touching it; "edge" and "hole" test for
     overlap; "physical" tests nothing. `first`: whether KiCad asks the
@@ -1593,9 +1594,14 @@ def _hits(
     settle."""
 
     def at(clearance: int) -> bool:
-        c = max(clearance, floor) - DRC_EPSILON
-        if test == "physical" and c + DRC_EPSILON <= 0:
-            return False
+        c = max(clearance, floor)
+        if test == "physical":
+            # drc_test_provider_physical_clearance.cpp collides at the
+            # rule itself, with no epsilon off it.
+            if c <= 0:
+                return False
+        else:
+            c -= DRC_EPSILON
         c = max(1, c) if test == "copper" else max(0, c)
         for s in shapes:
             if isinstance(seg, Circle):

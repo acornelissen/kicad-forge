@@ -12,6 +12,38 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge board stitch` decides in kforge, as KiCad's DRC would, and
+  runs on KiCad 11.** KiCad's DRC still names the stranded pads and
+  track ends; kforge now finds each one's island, the nearby copper to
+  join and the via spot from the board file (`kforge.board.stitch_plan`,
+  on `kforge.board.clearance`), and the backend only adds what it picks,
+  with a new edit, `AddVia`, and `AddTrack`. Pour islands are found in
+  the fill kicad-cli saves. The SWIG stitch mode is gone, `board stitch`
+  joins the commands `kforge doctor` lists for KiCad 11, and `fixvias
+  --plane-net` runs there too. What changed for a board:
+  - A via spot is held to the board's own rules: its net classes (the
+    larger of the two nets'), hole clearance, hole to hole, edge
+    clearance, rule areas and custom rules. The old step used one
+    clearance, a fixed 0.5 mm edge and 0.25 mm between holes, and KiCad's
+    DRC then took out what broke a rule it did not know. Old against new
+    on KiCad 10, on copies of the case-study boards with their plane nets'
+    vias removed: of 563 vias and tracks, 434 the same, 108 that DRC took
+    out of the old step's work now placed and kept, 18 kept by both at
+    another spot, 3 the old step tried and DRC took out now reported
+    unplaced up front; no new DRC finding either way.
+  - `--clearance` now defaults to none, as for widen and fixvias: given,
+    it is a floor on the copper clearances KiCad's rules give; it used to
+    replace them, at the nets' class clearance.
+  - A track end DRC names at a via of its own net is joined to the next
+    nearest copper; the old step drew a track 1 nm long to that via.
+
+- **A custom `physical_clearance` rule is held whole.** KiCad's physical
+  clearance test takes no epsilon off the rule, where its copper
+  clearance test does; kforge took it off both, so a via or track could
+  sit up to 0.5 um inside such a rule and KiCad's DRC flag it, as it
+  did on dyad.ink main, whose rule keeps a via 0.05 mm off every SMD
+  pad. This also applies to widen and fixvias.
+
 - **`kforge board fixvias` decides in kforge, as KiCad's DRC would, and
   runs on KiCad 11.** `kforge.board.clearance` now answers for a via too:
   its ring on each copper layer, its hole against other copper and other
@@ -38,7 +70,7 @@ sync` and then the gates.
   - A pad that has no copper (a paste window over an exposed pad) no
     longer counts as an SMD pad a via sits in.
   - A via both resized and taken out on a plane net counts once.
-  - `--plane-net` runs stitch afterwards, which still needs KiCad 10.
+  - `--plane-net` runs stitch afterwards, on KiCad 10 or 11.
 
 - **Track arcs collide as KiCad 10 measures them.** kforge's clearance
   check took a routed arc's sweep from its midpoint, and the absolute

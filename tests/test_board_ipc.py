@@ -306,3 +306,60 @@ def test_fixvias_on_kicad_11(tmp_path):
         assert got[e.uuid] == (e.at, e.width, e.drill)
     assert '(generator_version "11.' in boards[0].read_text()
     assert boards[0].read_bytes() == boards[1].read_bytes()
+
+
+@pytest.mark.kicad
+@pytest.mark.ipc
+def test_stitch_on_kicad_11(tmp_path):
+    """board stitch on KiCad 11: kforge picks the via spot and its track
+    from the file, the api-server adds them, kicad-cli refills, and the
+    same stitch on another copy gives the same bytes."""
+    from kforge.board import stitch
+    from kforge.board.edits import AddVia
+    from kforge.board.stitch_plan import plan_stitch
+    from kforge.sexpr import parse_file
+
+    boards = []
+    for name in ("a", "b"):
+        d = tmp_path / name
+        d.mkdir()
+        for f in EXAMPLE.glob("qwiic-power.kicad_*"):
+            shutil.copy(f, d / f.name)
+        boards.append(d / "qwiic-power.kicad_pcb")
+    target = {"kind": "near_pad", "ref": "C1", "pad": "2"}
+    plan = plan_stitch(boards[0], [target], (600_000, 300_000), 250_000, 3_000_000, 0)
+    (via,) = [e for e in plan.edits if isinstance(e, AddVia)]
+    for pcb in boards:
+        report = stitch(pcb, ["GND"], pads=["C1:2"], have_mm=0.0)
+        assert report.vias == 1 and report.tracks == 1 and report.unplaced == []
+    got = {
+        (
+            tuple(round(float(v) * 1e6) for v in n.first("at").atoms()[:2]),
+            round(float(n.first("size").atom()) * 1e6),
+            round(float(n.first("drill").atom()) * 1e6),
+            tuple(n.first("layers").atoms()),
+        )
+        for n in parse_file(boards[0]).all("via")
+    }
+    assert (via.at, via.width, via.drill, ("F.Cu", "B.Cu")) in got
+    assert '(generator_version "11.' in boards[0].read_text()
+    assert boards[0].read_bytes() == boards[1].read_bytes()
+
+
+@pytest.mark.kicad
+@pytest.mark.ipc
+def test_fixvias_with_a_plane_net_on_kicad_11(tmp_path):
+    """fixvias --plane-net runs stitch after it, which now runs on KiCad 11
+    too: it used to be refused there."""
+    from kforge.board import fixvias
+    from kforge.kicad import drc_json
+
+    pcb = _fixvias_copy(tmp_path / "a")
+    report = fixvias(pcb, plane_nets=["GND"])
+    assert report.vias == 2 and report.unplaced == []
+    assert not any(
+        "[GND]" in i["description"]
+        for v in drc_json(pcb).get("unconnected_items", [])
+        for i in v["items"]
+    )
+    assert '(generator_version "11.' in pcb.read_text()

@@ -214,10 +214,21 @@ class SetVia:
     drill: int
 
 
+@dataclass(frozen=True)
+class AddVia:
+    """A through via of `net` at `at`, `width` across its ring and `drill`
+    across its hole, with the same ring on every copper layer."""
+
+    at: tuple[int, int]
+    width: int
+    drill: int
+    net: str
+
+
 Edit = (
     Remove | Lock | NewBoard | SetOrigin | SetLayerType | EnableLayers | AddNets
     | AddFootprint | UpdateFootprint | Park | AddShape | AddZone | AddTrack
-    | SetTrack | SetVia
+    | SetTrack | SetVia | AddVia
 )  # fmt: skip
 
 _OPS: dict[type, str] = {
@@ -227,7 +238,7 @@ _OPS: dict[type, str] = {
     AddNets: "add_nets", AddFootprint: "add_footprint",
     UpdateFootprint: "update_footprint", Park: "park", AddShape: "add_shape",
     AddZone: "add_zone", AddTrack: "add_track", SetTrack: "set_track",
-    SetVia: "set_via",
+    SetVia: "set_via", AddVia: "add_via",
 }  # fmt: skip
 
 

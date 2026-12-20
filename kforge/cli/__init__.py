@@ -1554,10 +1554,10 @@ def _add_board_subcommand(subparsers) -> None:
     bstitch.add_argument("--pcb", required=True)
     bstitch.add_argument("--net", action="append", required=True, help="repeatable")
     bstitch.add_argument(
-        "--clearance",
-        type=float,
-        help="mm, to other nets; default: the nets' class clearance in the .kicad_pro",
-    )
+        "--clearance", type=float, default=None,
+        help="mm, the least clearance to other nets' copper; default: the board's"
+        " own rules (net classes, hole, edge, local and custom), which always apply",
+    )  # fmt: skip
     bstitch.add_argument(
         "--search", type=float, default=3.0, help="mm to look for a spot"
     )
