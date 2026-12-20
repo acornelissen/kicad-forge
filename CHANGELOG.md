@@ -12,6 +12,17 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge board widen` gives the same board far more reliably.** KiCad
+  10's DRC names different items of one finding from run to run (a
+  `connection_width` finding at a pad's neck named either of two track
+  ends beside it), and widen stepped back only the track at the item
+  named, so the result varied. It now steps back every widened track
+  within 3 mm of any item of a new spacing finding. The 3 mm is tuned,
+  not guaranteed: on dyad.ink half-b (3V3 at 0.5 mm) and ICARUS rev A
+  (VBAT and VLED at 0.5 mm) 4 of 4 runs gave identical files, where 1 mm
+  and 2 mm did not, and another board may need more. Some tracks come out
+  a step narrower than a run that happened to name the nearest one.
+
 - **`kforge board widen` decides in kforge, as KiCad's DRC would, and
   runs on KiCad 11.** A new module, `kforge.board.clearance`, works out
   from the board file the clearance KiCad's DRC applies between two items

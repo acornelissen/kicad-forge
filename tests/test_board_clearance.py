@@ -12,7 +12,7 @@ import pytest
 from kforge import ForgeError
 from kforge.board.clearance import Copper, Rules, Seg, collide
 from kforge.board.edits import AddTrack, SetTrack
-from kforge.board.widen_plan import plan_widen
+from kforge.board.widen_plan import finding_caps, plan_widen
 
 FIXTURES = Path(__file__).parent / "fixtures" / "board"
 MM = 1_000_000
@@ -299,3 +299,29 @@ def test_copper_never_overlaps_another_net_s_even_at_no_clearance(tmp_path):
     assert copper.blocker(t, skip=(vbus,)) is None
     t = copper.candidate(a, b, touching, "F.Cu", "VBUS")
     assert copper.blocker(t, skip=(vbus,)) == "track of GND"
+
+
+def test_finding_caps_depend_on_the_finding_not_on_the_item_named():
+    """DRC names different items of one finding from run to run: a pad and
+    one of two track ends beside it. The tracks stepped back are the same."""
+    widened = [
+        {"key": "a", "track": [0, 0, 5 * MM, 0], "width": 500_000, "orig": 250_000},
+        {
+            "key": "b",
+            "track": [0, MM // 2, 0, 3 * MM],
+            "width": 500_000,
+            "orig": 250_000,
+        },
+        {
+            "key": "far",
+            "track": [0, 20 * MM, 5 * MM, 20 * MM],
+            "width": 500_000,
+            "orig": 250_000,
+        },
+    ]
+    pad, end_a, end_b = (0.0, 0.0), (1.0, 0.0), (0.0, 1.0)
+    named_a = finding_caps(widened, [[pad, end_a]], 50_000, MM)
+    named_b = finding_caps(widened, [[end_b, pad]], 50_000, MM)
+    assert named_a == named_b
+    assert set(named_a) == {"a", "b"}
+    assert named_a["a"] == {"max": 450_000, "orig": 250_000}

@@ -1111,6 +1111,16 @@ SPACING = (
 )
 
 
+# How near a widened track must come to an item of a new spacing finding for
+# widen to step it back. DRC names only some of the items near a neck (a pad
+# and the track ends beside it, a millimetre or more apart), and a different
+# some each run, so this is wider than the neck. 3 mm is tuned, not derived:
+# on two boards (dyad.ink half-b, ICARUS rev A) 4 of 4 runs came out
+# identical at 3 mm and 1 mm and 2 mm did not. It does not guarantee the
+# same result on every board.
+FINDING_REACH_NM = 3_000_000
+
+
 def _near(px: float, py: float, group: dict) -> bool:
     nm = 1e-6
     if group["via"]:
@@ -1218,16 +1228,23 @@ def _cut_off(pcb: Path) -> set[tuple[int, int]]:
     }
 
 
-def _spacing_spots(pcb: Path) -> set[tuple[float, float]]:
+def _spacing_findings(pcb: Path) -> list[list[tuple[float, float]]]:
+    """Each spacing finding DRC reports, as the positions (mm) of its items."""
     from kforge.kicad import drc_json
 
-    return {
-        (round(item["pos"]["x"], 3), round(item["pos"]["y"], 3))
+    return [
+        [
+            (round(item["pos"]["x"], 3), round(item["pos"]["y"], 3))
+            for item in v["items"]
+            if "pos" in item
+        ]
         for v in drc_json(pcb).get("violations", [])
         if v["type"] in SPACING
-        for item in v["items"]
-        if "pos" in item
-    }
+    ]
+
+
+def _spacing_spots(pcb: Path) -> set[tuple[float, float]]:
+    return {s for f in _spacing_findings(pcb) for s in f}
 
 
 def _checked(pcb: Path, result: dict, before: set) -> StitchReport:
@@ -1533,7 +1550,7 @@ def widen(
     `passes` times. Any finding still left, and any connection the
     refilled pours lost, comes back as unplaced."""
     from kforge.board.edits import to_json
-    from kforge.board.widen_plan import plan_widen, pour_caps
+    from kforge.board.widen_plan import finding_caps, plan_widen, pour_caps
     from kforge.kicad import drc_json
 
     pcb = Path(pcb).resolve()
@@ -1564,9 +1581,10 @@ def widen(
     radius_nm: int | None = 2_000_000
     was_open = None
     for _ in range(passes):
-        spots = [s for s in _spacing_spots(pcb) if s not in before]
-        bad = [g for g in widened.values() if any(_near(x, y, g) for x, y in spots)]
-        caps = {g["key"]: {"max": g["width"] - step_nm, "orig": g["orig"]} for g in bad}
+        # DRC names different items of one finding from run to run, so
+        # every widened track near any item of a new finding steps back.
+        new = [f for f in _spacing_findings(pcb) if any(s not in before for s in f)]
+        caps = finding_caps(list(widened.values()), new, step_nm, FINDING_REACH_NM)
         # A pour the refill cut in two: step back what narrowed its channel.
         now_open = len(drc_json(pcb).get("unconnected_items", []))
         if now_open > open_before:

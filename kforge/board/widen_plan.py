@@ -123,6 +123,28 @@ def plan_widen(
     return edits, changed
 
 
+def finding_caps(
+    widened: list[dict],
+    findings: list[list[tuple[float, float]]],
+    step_nm: int,
+    reach_nm: int,
+) -> dict[str, dict]:
+    """The widened tracks to step back one step for DRC's new spacing
+    findings: each within reach_nm of any item a finding names (positions
+    in mm). DRC names different items of one finding from run to run, so
+    stepping back only the track at the one named would leave the result
+    to chance; every track near any of them goes back, and the same
+    findings give the same caps whatever order or choice of items they
+    name. Caps as plan_widen takes them."""
+    spots = [(round(x * 1e6), round(y * 1e6)) for f in findings for x, y in f]
+    caps = {}
+    for g in widened:
+        ax, ay, bx, by = g["track"]
+        if any(_point_sq((ax, ay), (bx, by), p) <= reach_nm * reach_nm for p in spots):
+            caps[g["key"]] = {"max": g["width"] - step_nm, "orig": g["orig"]}
+    return caps
+
+
 def pour_caps(
     pcb: Path,
     widened: list[dict],
