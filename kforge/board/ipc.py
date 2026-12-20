@@ -28,8 +28,15 @@ from kforge.sexpr import child_span
 
 # Steps this backend carries out. Any other is refused.
 MODES = frozenset({"apply", "export_dsn", "import_ses"})
-# The commands that run on KiCad 11 because of them, for kforge doctor.
-COMMANDS = ("board sync", "board unroute", "board clean", "board route")
+# The board commands that run on KiCad 11, for kforge doctor: those that
+# need the steps above, and board place, which needs no KiCad at all.
+COMMANDS = (
+    "board sync",
+    "board unroute",
+    "board clean",
+    "board route",
+    "board place",
+)
 
 # A headless server loads KiCad's libraries before it answers.
 _TIMEOUT_MS = 120_000

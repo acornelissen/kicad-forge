@@ -1322,101 +1322,6 @@ def _label_spots(box, lw, lh, gap):
                     yield right, cy + dx
 
 
-def _frame_of(board, plan):
-    """Board coordinates to the outline drawing's frame (mm, y up), whose
-    origin sync records for the board (_frame)."""
-    o = _frame_origin(board, plan)
-
-    def pt(v):
-        return [round(pcbnew.ToMM(v.x - o.x), 4), round(-pcbnew.ToMM(v.y - o.y), 4)]
-
-    def box(b):
-        a, c = (
-            pt(pcbnew.VECTOR2I(b.GetLeft(), b.GetTop())),
-            pt(pcbnew.VECTOR2I(b.GetRight(), b.GetBottom())),
-        )
-        return [min(a[0], c[0]), min(a[1], c[1]), max(a[0], c[0]), max(a[1], c[1])]
-
-    return pt, box
-
-
-def _polys(pt, polyset):
-    outlines, holes = [], []
-    for i in range(polyset.OutlineCount()):
-        o = polyset.Outline(i)
-        outlines.append([pt(o.CPoint(j)) for j in range(o.PointCount())])
-        for h in range(polyset.HoleCount(i)):
-            hole = polyset.Hole(i, h)
-            holes.append([pt(hole.CPoint(j)) for j in range(hole.PointCount())])
-    return outlines, holes
-
-
-def _courtyard(fp, back, box):
-    fp.BuildCourtyardCaches()
-    crt = fp.GetCourtyard(pcbnew.B_CrtYd if back else pcbnew.F_CrtYd)
-    if crt.OutlineCount() == 0:
-        return None
-    return box(crt.BBox())
-
-
-def _shapes_of(fp, pt, box):
-    """A two-pad part's pad offsets and courtyard box about its anchor, on
-    each side at each quarter turn, applied to a copy exactly as sync
-    places it: flip top-bottom to the side, then set the orientation."""
-    zero = pcbnew.VECTOR2I(0, 0)
-    origin_pt = pt(zero)
-    out = {}
-    for side in ("F", "B"):
-        c = pcbnew.FOOTPRINT(fp)
-        if c.IsFlipped() != (side == "B"):
-            c.Flip(c.GetPosition(), pcbnew.FLIP_DIRECTION_TOP_BOTTOM)
-        c.SetPosition(zero)
-        out[side] = {}
-        for turn in (0, 90, 180, 270):
-            c.SetOrientation(pcbnew.EDA_ANGLE(float(turn), pcbnew.DEGREES_T))
-            pads = {}
-            for p in c.Pads():
-                q = pt(p.GetPosition())
-                pads[p.GetNumber()] = [q[0] - origin_pt[0], q[1] - origin_pt[1]]
-            # The courtyard and the pads together: imported footprints draw
-            # the courtyard round the body and leave the pads outside it,
-            # and packed by courtyard alone a part's pads landed on its
-            # neighbour's. With no courtyard, the pads grown by a
-            # courtyard's usual 0.25 mm.
-            bs = [box(p.GetBoundingBox()) for p in c.Pads()]
-            pad_box = [
-                min(x[0] for x in bs),
-                min(x[1] for x in bs),
-                max(x[2] for x in bs),
-                max(x[3] for x in bs),
-            ]
-            b = _courtyard(c, side == "B", box)
-            if b is None:
-                b = [
-                    pad_box[0] - 0.25,
-                    pad_box[1] - 0.25,
-                    pad_box[2] + 0.25,
-                    pad_box[3] + 0.25,
-                ]
-            else:
-                b = [
-                    min(b[0], pad_box[0]),
-                    min(b[1], pad_box[1]),
-                    max(b[2], pad_box[2]),
-                    max(b[3], pad_box[3]),
-                ]
-            out[side][str(turn)] = {
-                "pads": pads,
-                "box": [
-                    b[0] - origin_pt[0],
-                    b[1] - origin_pt[1],
-                    b[2] - origin_pt[0],
-                    b[3] - origin_pt[1],
-                ],
-            }
-    return out
-
-
 def copper(plan_path, report_path):
     """Each requested net's copper on one layer, merged and fractured as
     KiCad's connection-width DRC builds it (zone fill, tracks, vias and pads
@@ -1497,98 +1402,6 @@ def layer_copper(plan_path, report_path):
         out[name] = chains
     with open(report_path, "w") as f:
         json.dump({"layers": out}, f)
-
-
-def layout(plan_path, report_path):
-    """The geometry kforge board place packs against, in the outline frame:
-    outline and holes, footprint rule areas per side, vias, outer tracks, and every
-    footprint's pads and courtyard (two-pad parts also at every turn)."""
-    with open(plan_path) as f:
-        plan = json.load(f)
-    board = _open(plan["pcb"])
-    if board is None:
-        raise SystemExit("cannot load " + plan["pcb"])
-    pt, box = _frame_of(board, plan)
-    edges = pcbnew.SHAPE_POLY_SET()
-    board.GetBoardPolygonOutlines(edges, False)
-    outline, holes = _polys(pt, edges)
-    keepouts = {"F": [], "B": []}
-    for z in board.Zones():
-        if not (z.GetIsRuleArea() and z.GetDoNotAllowFootprints()):
-            continue
-        polys, _ = _polys(pt, z.Outline())
-        for side, layer in (("F", pcbnew.F_Cu), ("B", pcbnew.B_Cu)):
-            if z.IsOnLayer(layer):
-                keepouts[side] += polys
-    vias = []
-    for t in board.GetTracks():
-        if t.GetClass() == "PCB_VIA":
-            # Which outer layers it reaches: a laser via between F.Cu and
-            # In1.Cu is no obstacle to a part on the back.
-            sides = [
-                s for s, l in (("F", pcbnew.F_Cu), ("B", pcbnew.B_Cu)) if t.IsOnLayer(l)
-            ]
-            d = round(pcbnew.ToMM(t.GetWidth(t.TopLayer())), 4)
-            vias.append(pt(t.GetPosition()) + [d, sides])
-    # Tracks on the outer layers, each as its straight run; an arc as the
-    # two chords through its middle, which is close enough to keep a pad off.
-    tracks = []
-    for t in board.GetTracks():
-        if t.GetClass() not in ("PCB_TRACK", "PCB_ARC"):
-            continue
-        side = {pcbnew.F_Cu: "F", pcbnew.B_Cu: "B"}.get(t.GetLayer())
-        if side is None:
-            continue
-        ends = [t.GetStart(), t.GetEnd()]
-        if t.GetClass() == "PCB_ARC":
-            ends.insert(1, t.GetMid())
-        width = round(pcbnew.ToMM(t.GetWidth()), 4)
-        for i in range(len(ends) - 1):  # no itertools.pairwise on Python 3.9
-            tracks.append(pt(ends[i]) + pt(ends[i + 1]) + [width, side, t.GetNetname()])
-    parts = {}
-    for fp in board.GetFootprints():
-        back = fp.IsFlipped()
-        pads = []
-        for p in fp.Pads():
-            sides = [
-                s for s, l in (("F", pcbnew.F_Cu), ("B", pcbnew.B_Cu)) if p.IsOnLayer(l)
-            ]
-            pads.append(
-                {
-                    "num": p.GetNumber(),
-                    "net": p.GetNetname(),
-                    "pos": pt(p.GetPosition()),
-                    "box": box(p.GetBoundingBox()),
-                    "sides": sides,
-                }
-            )
-        part = {
-            "side": "B" if back else "F",
-            "pos": pt(fp.GetPosition()),
-            "rot": fp.GetOrientationDegrees(),
-            "pads": pads,
-            "box": _courtyard(fp, back, box),
-            "shapes": {},
-            "locked": bool(fp.IsLocked()),
-        }
-        if len(pads) == 2:
-            part["shapes"] = _shapes_of(fp, pt, box)
-        parts[fp.GetReference()] = part
-    with open(report_path, "w") as f:
-        json.dump(
-            {
-                "outline": outline,
-                "holes": holes,
-                "keepouts": keepouts,
-                "vias": vias,
-                "tracks": tracks,
-                "clearance": round(
-                    pcbnew.ToMM(board.GetDesignSettings().m_MinClearance), 4
-                ),
-                "parts": parts,
-            },
-            f,
-        )
 
 
 def labels(plan_path, report_path):
@@ -1821,7 +1634,6 @@ MODES = {
     "widen": widen,
     "labels": labels,
     "join": join,
-    "layout": layout,
     "copper": copper,
     "layer_copper": layer_copper,
 }

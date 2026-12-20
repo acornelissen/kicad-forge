@@ -14,7 +14,7 @@ names what each missing piece blocks.
 | KiCad's symbol libraries | `kforge sch render`, SKiDL | the macOS app, or `/usr/share/kicad/symbols` | `KICAD10_SYMBOL_DIR` or `KICAD11_SYMBOL_DIR` |
 | KiCad's footprint libraries | every `kforge board` command | the macOS app, or `/usr/share/kicad/footprints` | `KICAD10_FOOTPRINT_DIR` or `KICAD11_FOOTPRINT_DIR` |
 | KiCad's 3D models | `kforge board step` | the macOS app, or `/usr/share/kicad/3dmodels` | `KICAD10_3DMODEL_DIR` or `KICAD11_3DMODEL_DIR` |
-| A Python that has KiCad's `pcbnew` | every `kforge board` command | the macOS app's own Python, or a system `python3` that can import it | `KFORGE_KICAD_PYTHON` |
+| A Python that has KiCad's `pcbnew` | every `kforge board` command but `board place` | the macOS app's own Python, or a system `python3` that can import it | `KFORGE_KICAD_PYTHON` |
 | [SKiDL](https://github.com/devbisme/skidl) 2.3 or 3.0 | writing the circuit as code | installed beside kforge by the `skidl` extra | |
 | Java 25 | `kforge board route` | `java` on `PATH` | `KFORGE_JAVA` |
 | [Freerouting](https://github.com/freerouting/freerouting) 2.4.1 | `kforge board route` | `~/.cache/kforge/freerouting-2.4.1.jar` | `KFORGE_FREEROUTING_JAR` |
@@ -202,8 +202,10 @@ time, and keeps every command working on KiCad 10:
   with: `uv pip install -r .github/kicad-python.txt` from a kicad-forge
   checkout.
 - `kforge doctor` names the board commands that run on KiCad 11 (so far
-  `board sync`, `board unroute`, `board clean` and `board route`). The
-  others say so and stop; run them with KiCad 10 by pointing `KFORGE_KICAD_CLI` and
+  `board sync`, `board unroute`, `board clean`, `board route` and
+  `board place`, which reads the board itself and needs no KiCad at all).
+  The others say so and stop; run them with KiCad 10 by pointing
+  `KFORGE_KICAD_CLI` and
   `KFORGE_KICAD_PYTHON` at it.
 - KiCad 11 saves boards in a format KiCad 10 cannot open.
 - On KiCad 11, `board sync` loads footprints through KiCad's own library

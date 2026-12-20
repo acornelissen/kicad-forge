@@ -1,8 +1,9 @@
 """kforge board place: pack each passive next to the pins it serves.
 
-The packer works on a geometry dump (kforge.board.place.Layout) that pcbnew
-writes for a real board; these tests build one by hand. Frame: the outline
-drawing's, mm, y up, as kforge board sync's placements use.
+The packer works on a board's geometry (kforge.board.place.Layout), which
+kforge.board.layout reads from a real board; most tests here build one by
+hand. Frame: the outline drawing's, mm, y up, as kforge board sync's
+placements use.
 """
 
 from __future__ import annotations
@@ -491,8 +492,6 @@ def _tutorial_board(tmp_path):
     return tmp_path / "board"
 
 
-@pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_packing_a_routed_board_again_moves_nothing(tmp_path, monkeypatch):
     """The tutorial board is routed. Its passives packed again must land
     where its committed pack.toml has them, or `mise run board` on a
@@ -506,8 +505,6 @@ def test_packing_a_routed_board_again_moves_nothing(tmp_path, monkeypatch):
     assert (board / "again.toml").read_text() == (board / "pack.toml").read_text()
 
 
-@pytest.mark.kicad
-@pytest.mark.pcbnew
 def test_a_part_added_to_a_routed_board_lands_clear_of_its_tracks(tmp_path):
     """The case that shipped a short: every part an anchor but one new 0603,
     which the packer put with a pad on a routed track."""

@@ -33,9 +33,10 @@ anchor pins on the same nets. This is that packer.
     go first, then parts with a ground pad (decoupling), then by reference.
     The same anchors always give the same placement.
 
-The geometry comes from pcbnew (kforge.board.layout), which applies each
-quarter turn and side exactly as kforge board sync will, so nothing here
-re-derives KiCad's flip or rotation. Frame: the outline drawing's, mm, y up.
+The geometry comes from the board file (kforge.board.layout), which works
+out each quarter turn and side the way pcbnew applies them when kforge
+board sync places a part, so nothing here re-derives KiCad's flip or
+rotation. Frame: the outline drawing's, mm, y up.
 """
 
 from __future__ import annotations
@@ -63,7 +64,7 @@ Point = tuple[float, float]
 
 @dataclass
 class Layout:
-    """A board's geometry for packing, as pcbnew reports it (see the module
+    """A board's geometry for packing, as pcbnew would report it (see the module
     docstring for the frame). Each part: side, pos, rot, pads (num, net,
     pos, box, sides), box (its courtyard, or None), and for a two-pad part
     `shapes[side][turn]`: pad offsets and courtyard box about its anchor."""
@@ -536,16 +537,11 @@ def write_placements(path: Path, placements: dict[str, tuple]) -> None:
 
 
 def board_layout(pcb: Path) -> Layout:
-    """The board's geometry, read through pcbnew (kforge.board._swig39's
-    layout mode)."""
-    from kforge.board import _run
+    """The board's geometry, read from the board file
+    (kforge.board.layout): no KiCad needed."""
+    from kforge.board.layout import read_layout
 
-    d = _run({"pcb": str(Path(pcb).resolve())}, "layout")
-    return Layout(
-        outline=d["outline"], holes=d["holes"], keepouts=d["keepouts"],
-        vias=d["vias"], parts=d["parts"], tracks=d.get("tracks", []),
-        clearance=d.get("clearance"),
-    )  # fmt: skip
+    return read_layout(Path(pcb))
 
 
 def dxf_keepouts(path: Path, layer: str) -> list[list[list[float]]]:

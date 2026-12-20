@@ -35,6 +35,14 @@ sync` and then the gates.
     sets neither, and read back after it saves: if KiCad did not keep them,
     the sync fails. Footprints come from KiCad's library tables, which
     must name every library the netlist uses.
+- **`kforge board place` reads the board itself and runs on KiCad 11, or
+  with no KiCad at all.** The geometry it packs against (outline and
+  holes, rule areas, vias, tracks, pads, courtyards, and each two-pad part
+  at every side and turn) came from pcbnew; kforge now works it out from
+  the board file as pcbnew does, Clipper (`pyclipper`) for the polygons.
+  On KiCad 10 it reads the same geometry pcbnew gave on the example,
+  dyad.ink, MRBP, ICARUS and IDEN45 boards (a round courtyard can come out
+  0.1 um apart), and board place writes the same placements.
 
 ## 0.5.0 (2026-12-19)
 
