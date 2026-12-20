@@ -84,6 +84,9 @@ class Footprint:
     attrs: frozenset[str]
     pads: tuple[tuple[str, str], ...]  # (number, net or "")
     has_models: bool
+    # name -> where the field sits: x, y in the part's own frame (nm), its
+    # angle to the part, its layer, whether hidden
+    labels: dict[str, tuple[int, int, float, str, bool]] = field(default_factory=dict)
 
 
 @dataclass
@@ -139,10 +142,12 @@ def _footprint(fp: Node, names: dict[str, str]) -> Footprint:
     attr = fp.first("attr")
     lock = fp.first("locked")
     fields = {}
+    labels = {}
     for p in fp.all("property"):
         a = p.atoms()
         if len(a) >= 2:
             fields[a[0]] = (a[1], _hidden(p))
+            labels[a[0]] = _label(p, at[2])
 
     def text(head: str) -> str:
         n = fp.first(head)
@@ -168,6 +173,24 @@ def _footprint(fp: Node, names: dict[str, str]) -> Footprint:
         attrs=frozenset(attr.atoms()) if attr is not None else frozenset(),
         pads=tuple(pads),
         has_models=fp.first("model") is not None,
+        labels=labels,
+    )
+
+
+def _label(prop: Node, turn: float) -> tuple[int, int, float, str, bool]:
+    """Where a footprint's field sits. KiCad 10 and 11 alike write its
+    (at X Y A) with X Y in the footprint's frame and A on the board's."""
+    at = prop.first("at")
+    a = at.atoms() if at is not None else []
+    xy = _xy(at) or (0, 0)
+    angle = float(a[2]) if len(a) > 2 else 0.0
+    layer = prop.first("layer")
+    return (
+        xy[0],
+        xy[1],
+        round((angle - turn) % 360.0, 6),
+        layer.atom() if layer is not None and layer.atoms() else "",
+        _hidden(prop),
     )
 
 
@@ -312,6 +335,44 @@ def read_board(pcb: Path) -> Board:
             board.drawings.append(d)
     board.nets.discard("")
     return board
+
+
+def moved_fields(before: Board, after: Board, edits: list[Edit]) -> list[str]:
+    """The parts whose fields a sync's edits moved, turned, put on another
+    layer or hid where the sync did not mean to, by reference. An updated
+    part keeps every field where it was, hiding only those the netlist
+    names; a replaced part keeps its reference label (ipc._keep_label). A
+    part the sync flips is not judged: a flip mirrors its fields."""
+    old = {fp.uuid: fp for fp in before.footprints}
+    now = {fp.ref: fp for fp in after.footprints}
+    moved = []
+    for e in edits:
+        if isinstance(e, UpdateFootprint):
+            was = old[e.uuid]
+            names = tuple(was.labels)
+        elif isinstance(e, AddFootprint) and e.replaces:
+            was = old[e.replaces]
+            names = ("Reference",) if "Reference" in was.labels else ()
+        else:
+            continue
+        if e.place is not None and e.place.back != was.back:
+            continue
+        hidden = {k for k, _ in e.describe.fields}
+        saved = now.get(was.ref)
+        for name in names:
+            a = was.labels[name]
+            b = saved.labels.get(name) if saved is not None else None
+            if (
+                b is None
+                or abs(a[0] - b[0]) > 1
+                or abs(a[1] - b[1]) > 1
+                or _turn(a[2], b[2]) > 1e-3
+                or a[3] != b[3]
+                or (name not in hidden and a[4] != b[4])
+            ):
+                moved.append(was.ref)
+                break
+    return sorted(moved)
 
 
 # ---------------------------------------------------------------- the plan

@@ -107,6 +107,20 @@ def _check_version(root: Node, path: Path) -> None:
         )
 
 
+# From this board file version (KiCad 11) a footprint's zones are written in
+# the footprint's own frame, as its drawings always were; before, on the
+# board. Their fills stay on the board in both (KiCad's
+# FIRST_FP_AFFINE_TRANSFORM, pcb_io_kicad_sexpr.h).
+_FOOTPRINT_FRAME_ZONES = 20260616
+
+
+def _zones_in_footprint_frame(root: Node) -> bool:
+    node = root.first("version")
+    if node is None or not node.atoms() or not node.atom().isdigit():
+        return False
+    return int(node.atom()) >= _FOOTPRINT_FRAME_ZONES
+
+
 def _net_names(root: Node) -> dict[str, str]:
     """KiCad 9's net table, number -> name. KiCad 10 has none: it writes the
     name wherever a net is used."""
@@ -519,16 +533,19 @@ def _is_edge_cuts(node: Node) -> bool:
     return bool(layer and layer.atoms() and layer.atom() == "Edge.Cuts")
 
 
-def _to_board(fp: Node, x: float, y: float) -> Node:
-    """A point of a footprint's own frame as a board-frame (xy X Y) node,
-    moved the way kforge.model.vias.absolute_point moves a pad."""
+def _board_point(fp: Node, x: float, y: float) -> tuple[float, float]:
+    """A point of a footprint's own frame on the board, moved the way
+    kforge.model.vias.absolute_point moves a pad."""
     x0, y0, rot = placement(fp) or (0.0, 0.0, 0.0)
     rad = math.radians(-rot)
     cos_r, sin_r = math.cos(rad), math.sin(rad)
-    return Node(
-        "xy",
-        [repr(x0 + x * cos_r - y * sin_r), repr(y0 + x * sin_r + y * cos_r)],
-    )
+    return x0 + x * cos_r - y * sin_r, y0 + x * sin_r + y * cos_r
+
+
+def _to_board(fp: Node, x: float, y: float) -> Node:
+    """A point of a footprint's own frame as a board-frame (xy X Y) node."""
+    bx, by = _board_point(fp, x, y)
+    return Node("xy", [repr(bx), repr(by)])
 
 
 def _footprint_drawing(fp: Node, node: Node, head: str) -> Node:
@@ -929,12 +946,15 @@ def _forbids(zone: Node) -> frozenset[str]:
 def _rule_areas(root: Node) -> tuple[RuleArea, ...]:
     """Every rule area that forbids something, the board's own and those
     drawn inside footprints (a card socket's "card path")."""
-    owners = [("", z) for z in root.all("zone")]
+    owners = [("", None, z) for z in root.all("zone")]
+    # A footprint's own, moved onto the board when the file has them in
+    # the footprint's frame.
+    moved = _zones_in_footprint_frame(root)
     for fp in root.all("footprint"):
         ref = fp.properties().get("Reference", "")
-        owners += [(ref, z) for z in fp.all("zone")]
+        owners += [(ref, fp if moved else None, z) for z in fp.all("zone")]
     out = []
-    for ref, zone in owners:
+    for ref, frame, zone in owners:
         forbids = _forbids(zone)
         if not forbids:
             continue
@@ -946,6 +966,8 @@ def _rule_areas(root: Node) -> tuple[RuleArea, ...]:
         points = tuple(
             (float(xy.atoms()[0]), float(xy.atoms()[1])) for xy in pts.all("xy")
         )
+        if frame is not None:
+            points = tuple(_board_point(frame, x, y) for x, y in points)
         if len(points) >= 3:
             layers = tuple(layers_node.atoms()) if layers_node else ()
             out.append(RuleArea(ref=ref, layers=layers, points=points, forbids=forbids))

@@ -35,6 +35,18 @@ sync` and then the gates.
     sets neither, and read back after it saves: if KiCad did not keep them,
     the sync fails. Footprints come from KiCad's library tables, which
     must name every library the netlist uses.
+  - The fields of every part a sync updates or reloads are read back from
+    the saved board. If one moved, turned, changed layer or was hidden
+    where the sync did not mean to, the board is put back as it was and
+    the sync fails, naming the parts. KiCad 11.0.0-rc1 sets a footprint's
+    text through its API without its angle (fixed after rc1), so there a
+    sync that updates a part on the back, or one with a field turned
+    against it, fails: run it with KiCad 10 until a later KiCad 11.
+- On a KiCad 11 board, a rule area drawn inside a footprint is read where
+  it is on the board. KiCad 11 writes a footprint's zones in the
+  footprint's own frame, and read as board points they sat near the
+  board's origin, where PCB-ESCAPE took a footprint's no-track or no-via
+  area to block pads it does not.
 - **PCB-DRC says where a neck or a sliver is on KiCad 11 too.** On KiCad
   11, which has no pcbnew, kforge merges each net's copper (for
   `connection_width`) and each layer's copper (for `copper_sliver`) from

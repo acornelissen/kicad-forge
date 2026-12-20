@@ -190,3 +190,42 @@ def test_sync_on_kicad_11(tmp_path):
     assert plane.layers == ("In1.Cu",) and plane.is_filled
     assert sum(z.is_keepout for z in design.zone_outlines) == 1
     assert len(re.findall(r'\(layer "Edge.Cuts"\)', text)) >= 4
+
+
+def _rc1() -> bool:
+    import subprocess
+
+    from kforge.kicad import kicad_cli
+
+    about = subprocess.run(
+        [kicad_cli(), "version", "--format", "about"],
+        capture_output=True, text=True, check=False,
+    ).stdout  # fmt: skip
+    return "11.0.0-rc1" in about
+
+
+@pytest.mark.kicad
+@pytest.mark.ipc
+def test_sync_on_kicad_11_keeps_every_field_where_it_was(tmp_path):
+    """A sync that changes three parts' values keeps their fields where
+    they were. KiCad 11.0.0-rc1 sets a footprint's text through its API
+    without its angle (fixed after rc1), so there sync refuses, names the
+    parts, and leaves the board as it was."""
+    from kforge.board import sync
+    from kforge.board.sync_plan import read_board
+
+    pcb = tmp_path / "fields.kicad_pcb"
+    pcb.write_bytes((FIX / "kicad11" / "fields-11.kicad_pcb").read_bytes())
+    before = pcb.read_bytes()
+    if _rc1():
+        with pytest.raises(ForgeError, match=r"3 parts \(J1, R1, U1\)"):
+            sync(FIX / "kicad11" / "fields.net", pcb)
+        assert pcb.read_bytes() == before
+        return
+    was = {f.ref: f for f in read_board(pcb).footprints}
+    sync(FIX / "kicad11" / "fields.net", pcb)
+    now = {f.ref: f for f in read_board(pcb).footprints}
+    assert (now["J1"].value, now["U1"].value) == ("CONN4", "NE555")
+    for ref in ("J1", "R1", "U1"):
+        kept = {k: v for k, v in was[ref].labels.items() if k != "LCSC"}
+        assert {k: now[ref].labels[k] for k in kept} == kept

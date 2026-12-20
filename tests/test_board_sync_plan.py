@@ -2,6 +2,8 @@
 the netlist, the board as kforge reads it and the libraries, with no KiCad.
 """
 
+from pathlib import Path
+
 import pytest
 
 from kforge import ForgeError
@@ -10,6 +12,7 @@ from kforge.board.edits import (
     AddNets,
     AddShape,
     AddZone,
+    Describe,
     EnableLayers,
     NewBoard,
     Park,
@@ -20,7 +23,7 @@ from kforge.board.edits import (
     UpdateFootprint,
     to_json,
 )
-from kforge.board.sync_plan import nm, plan_sync, read_board
+from kforge.board.sync_plan import moved_fields, nm, plan_sync, read_board
 from kforge.model.footprint_lib import own_exclusions
 
 R0603 = """(footprint "R_0603"
@@ -389,3 +392,82 @@ def test_a_drawing_on_a_layer_the_board_has_not_turned_on_turns_it_on(tmp_path):
         isinstance(e, EnableLayers)
         for e in plan_sync(_plan(tmp_path, [_part(lib, "R1")])).edits
     )
+
+
+# --- the fields a sync keeps
+
+KICAD11 = Path(__file__).parent / "fixtures" / "kicad11"
+
+
+def _update(board, ref, fields=(), place=None):
+    """The update sync plans for `ref` on `board`, saying `fields`."""
+    fp = next(f for f in board.footprints if f.ref == ref)
+    said = Describe(
+        ref=ref, value=fp.value, fields=tuple(fields), path="", sheet="",
+        sheet_file="", dnp=False, out_of_bom=False, out_of_pos=False, pads=(),
+        no_model=False,
+    )  # fmt: skip
+    return UpdateFootprint(fp.uuid, said, place)
+
+
+def test_a_fields_place_reads_the_same_from_kicad_10_and_11():
+    """KiCad 11 writes a footprint's own items in its frame; a field's
+    (at X Y A) was already: X Y in the part's frame, A on the board."""
+    old = read_board(KICAD11 / "fields-10.kicad_pcb")
+    new = read_board(KICAD11 / "fields-11.kicad_pcb")
+    assert {f.ref: f.labels for f in old.footprints} == {
+        f.ref: f.labels for f in new.footprints
+    }
+    j1 = next(f for f in old.footprints if f.ref == "J1")
+    # J1 is turned 90; its reference reads level on the board.
+    assert j1.labels["Reference"] == (3_000_000, 2_000_000, 270.0, "F.SilkS", False)
+    assert j1.labels["Value"][2] == 315.0
+
+
+def test_fields_kicad_turned_in_an_update_are_found():
+    """KiCad 11.0.0-rc1 sets a footprint's text from its API without its
+    angle (fixed after rc1): sync's update of three parts turned every
+    field of each to the part's own angle. fields-11-synced is that board."""
+    before = read_board(KICAD11 / "fields-11.kicad_pcb")
+    after = read_board(KICAD11 / "fields-11-synced.kicad_pcb")
+    edits = [_update(before, ref) for ref in ("J1", "R1", "U1")]
+    assert moved_fields(before, after, edits) == ["J1", "R1", "U1"]
+    # Only the parts the sync updated are its to answer for.
+    assert moved_fields(before, after, edits[1:2]) == ["R1"]
+    assert moved_fields(before, after, []) == []
+
+
+def test_fields_kicad_10_kept_in_an_update_pass():
+    """The same sync on KiCad 10 changes the values and hides U1's LCSC
+    field, as sync says, and keeps every field where it was."""
+    before = read_board(KICAD11 / "fields-10.kicad_pcb")
+    after = read_board(KICAD11 / "fields-10-synced.kicad_pcb")
+    edits = [_update(before, "J1"), _update(before, "R1"),
+             _update(before, "U1", [("LCSC", "C46749")])]  # fmt: skip
+    assert moved_fields(before, after, edits) == []
+    # A field sync does not hide, hidden, is a change it did not mean.
+    edits[2] = _update(before, "U1")
+    assert moved_fields(before, after, edits) == ["U1"]
+
+
+def test_a_replaced_part_answers_for_its_reference_label_only():
+    """A footprint reloaded from its library takes the library's fields,
+    but keeps the old copy's reference label (ipc._keep_label)."""
+    before = read_board(KICAD11 / "fields-11.kicad_pcb")
+    after = read_board(KICAD11 / "fields-11-synced.kicad_pcb")
+    old = {f.ref: f.uuid for f in before.footprints}
+    replace = [
+        AddFootprint("lib:X", "lib", _update(before, ref).describe, replaces=old[ref])
+        for ref in ("J1", "C1")
+    ]
+    # C1's label was not touched; J1's was turned.
+    assert moved_fields(before, after, replace) == ["J1"]
+
+
+def test_a_part_the_sync_flips_is_not_held_to_its_old_fields():
+    """Flipping a part mirrors its fields; where they end is KiCad's."""
+    before = read_board(KICAD11 / "fields-11.kicad_pcb")
+    after = read_board(KICAD11 / "fields-11-synced.kicad_pcb")
+    u1 = next(f for f in before.footprints if f.ref == "U1")
+    front = Place(*u1.at, rotation=u1.rotation, back=False)
+    assert moved_fields(before, after, [_update(before, "U1", place=front)]) == []

@@ -751,3 +751,25 @@ def test_a_footprint_scaled_by_kicad_11_is_refused(tmp_path):
     so the board is refused rather than measured wrong."""
     with pytest.raises(ForgeError, match=r"R1.*scale"):
         load_pcb(_scaled(tmp_path, "1 -1"))
+
+
+def test_a_footprints_zones_read_in_board_coordinates_from_kicad_10_and_11():
+    """KiCad 11 (board files from 20260616) writes a footprint's zone
+    outlines in the footprint's own frame; KiCad 10 wrote them on the
+    board. Read as board points, U1's keepout on an 11 board sat by the
+    board's origin. zones-10 is a board pcbnew 10 saved (mkzones.py), U1
+    turned 30 and U2 on the back turned 90, each owning a keepout and a
+    filled copper zone; zones-11 is it after `kicad-cli pcb upgrade` of
+    11.0.0-rc1. Fills stay on the board's frame in both."""
+    old = load_pcb(KICAD11 / "zones-10.kicad_pcb")
+    new = load_pcb(KICAD11 / "zones-11.kicad_pcb")
+    u1, u2 = new.rule_areas
+    assert (u1.ref, u2.ref) == ("U1", "U2")
+    assert u1.points[0] == pytest.approx((20.366025, 13.633975), abs=1e-5)
+    flat = [v for p in u2.points for v in p]
+    assert flat == pytest.approx([41, 24, 41, 21, 38, 21, 38, 24])
+    for a, b in zip(old.rule_areas, new.rule_areas, strict=True):
+        assert (a.ref, a.layers, a.forbids) == (b.ref, b.layers, b.forbids)
+        assert [v for p in b.points for v in p] == pytest.approx(
+            [v for p in a.points for v in p], abs=2e-6
+        )

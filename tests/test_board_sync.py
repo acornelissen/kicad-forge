@@ -114,6 +114,25 @@ def test_resync_keeps_positions_replaces_changed_footprints_removes_stale(tmp_pa
 
 @pytest.mark.kicad
 @pytest.mark.pcbnew
+def test_an_update_keeps_every_field_where_it_was(tmp_path):
+    """Fields turned away from their parts (J1's and R1's references level
+    on the board, J1's value at 45, U1's on the back) stay where they are
+    when sync changes the parts' values, and the values change."""
+    from kforge.board.sync_plan import read_board
+
+    pcb = tmp_path / "fields.kicad_pcb"
+    pcb.write_bytes((FIX / "kicad11" / "fields-10.kicad_pcb").read_bytes())
+    before = {f.ref: f for f in read_board(pcb).footprints}
+    sync(FIX / "kicad11" / "fields.net", pcb)
+    after = {f.ref: f for f in read_board(pcb).footprints}
+    assert (after["J1"].value, after["U1"].value) == ("CONN4", "NE555")
+    for ref in ("J1", "R1", "U1"):
+        was = {k: v for k, v in before[ref].labels.items() if k != "LCSC"}
+        assert {k: after[ref].labels[k] for k in was} == was
+
+
+@pytest.mark.kicad
+@pytest.mark.pcbnew
 def test_resync_removes_a_stale_part_and_still_updates_the_rest(tmp_path):
     """Removing a footprint corrupts SWIG's type registry for the rest of
     the process, so a sync that removed a stale part first and then set the

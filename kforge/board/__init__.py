@@ -455,7 +455,7 @@ def sync(
     }
     from kforge.board.backend import select
     from kforge.board.edits import to_json
-    from kforge.board.sync_plan import plan_sync
+    from kforge.board.sync_plan import moved_fields, plan_sync, read_board
 
     # Decided here, from kforge's own reading of the board and the
     # libraries, before anything is written; the backend only carries the
@@ -471,10 +471,25 @@ def sync(
     # starts from and the pass, as they did when each was a step of its own
     # (_swig39._seed); KiCad 11 names them from the same (ipc.named).
     if planned.edits:
+        before = pcb.read_bytes() if pcb.exists() else None
+        was = read_board(pcb) if before is not None else None
         backend.run(
             {"pcb": str(pcb), "edits": to_json(planned.edits), "seed_step": "sync"},
             "apply",
         )
+        # The fields of the parts it changed, as saved: KiCad 11.0.0-rc1
+        # turns a footprint's text set through its API, without a word.
+        moved = [] if was is None else moved_fields(was, read_board(pcb), planned.edits)
+        if moved and before is not None:
+            pcb.write_bytes(before)
+            raise ForgeError(
+                f"{backend.name} turned or moved fields of {len(moved)} parts "
+                f"({', '.join(moved[:8])}{', ...' if len(moved) > 8 else ''}) "
+                f"that sync keeps where they are, so {pcb.name} is left as it "
+                "was. KiCad 11.0.0-rc1 sets a footprint's text through its API "
+                "without its angle (fixed after rc1, in KiCad commit b29b6329); "
+                "run board sync with KiCad 10 or a later KiCad 11"
+            )
     if kept is not None:
         pro.write_bytes(kept)
     # The frame this sync placed by, kept for the next one.

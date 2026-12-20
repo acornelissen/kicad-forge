@@ -247,3 +247,24 @@ def test_a_field_on_copper_refuses(tmp_path):
         '  (property "Reference" "U9" (at 0 0) (layer "F.Cu")))\n'
     )
     assert "U9" in _refusal(_board(tmp_path, fp), layer_check=True)
+
+
+def test_a_footprints_zone_fill_reads_the_same_from_kicad_10_and_11():
+    """KiCad 11 writes a footprint's zone outline in the footprint's frame
+    but its fill, as before, on the board: the copper read is the same
+    from a board pcbnew 10 saved and from it upgraded by KiCad 11's
+    kicad-cli (kicad11/mkzones.py). KiCad 11 writes the zones in another
+    order."""
+    kicad11 = Path(__file__).parent / "fixtures" / "kicad11"
+    fills = []
+    for name in ("zones-10", "zones-11"):
+        board = _Board(kicad11 / f"{name}.kicad_pcb")
+        fills.append(
+            sorted(
+                (layer, board.fill(zone, layer, ""))
+                for zone, _ in board.zones()
+                for layer in ("F.Cu", "B.Cu")
+            )
+        )
+    assert sum(len(f) for _, f in fills[0]) == 2
+    assert fills[0] == fills[1]
