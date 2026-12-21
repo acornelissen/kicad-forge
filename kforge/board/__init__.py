@@ -62,6 +62,10 @@ class RouteReport:
     # Pads on a net within the edge clearance, which the router cannot
     # reach (router.pads_inside_edge), as "REF:NUMBER".
     inside_edge: list[str] = field(default_factory=list)
+    # Named nets with nothing unconnected, so left as they were (route
+    # with nets); when every named net is, the router did not run.
+    complete: list[str] = field(default_factory=list)
+    ran: bool = True
 
 
 @dataclass
@@ -1330,7 +1334,12 @@ def route(
     written once, after the router has answered: a router that fails
     leaves it as it was.
 
-    With `nets`, only those are routed: their unlocked tracks and vias go,
+    With `nets`, only those are routed. A named net with nothing
+    unconnected (kforge.board.connectivity) is left as it is, held like
+    any other net, and named in the report; when every named net is, the
+    router does not run. To re-route a whole net, unroute it first (or
+    route the whole board with fresh=True). Of the rest, their unlocked
+    tracks and vias go,
     their locked ones stay where they are (to re-route those, unlock them
     first), every other track and via is held where it is, and of what
     the router brings back only those nets' copper is kept. Another net
@@ -1349,16 +1358,28 @@ def route(
 
     pcb = Path(pcb).resolve()
     jar = Path(jar)
-    if not jar.exists():
-        raise ForgeError(f"Freerouting not found at {jar}; set KFORGE_FREEROUTING_JAR")
     nets = list(nets)
     if nets and fresh:
         raise ForgeError(
             "--fresh deletes every unlocked track, and --net keeps all but "
             "its own nets: pass one or the other"
         )
+    complete: list[str] = []
     if nets:
         _require(pcb, nets=nets)
+        complete = _whole_nets(pcb, nets)
+        nets = [n for n in nets if n not in complete]
+        if not nets:
+            items = routed_items(pcb)
+            return RouteReport(
+                tracks=sum(i.kind == "segment" for i in items),
+                vias=sum(i.kind == "via" for i in items),
+                log="",
+                complete=complete,
+                ran=False,
+            )
+    if not jar.exists():
+        raise ForgeError(f"Freerouting not found at {jar}; set KFORGE_FREEROUTING_JAR")
     java = require_java()
     design = load_pcb(pcb)
     edge = _edge_clearance_mm(pcb)
@@ -1467,7 +1488,23 @@ def route(
         vias=sum(i.kind == "via" for i in after),
         log="\n".join(log),
         inside_edge=router.pads_inside_edge(design, edge),
+        complete=complete,
     )
+
+
+def _whole_nets(pcb: Path, nets: list[str]) -> list[str]:
+    """Of nets, those with nothing unconnected: all their copper is one
+    cluster of the ratsnest, as kforge.board.connectivity reads the board
+    (zones as last filled). None when the board's copper cannot be read
+    that way, so every net is routed as asked."""
+    from kforge.board.clearance import Copper
+    from kforge.board.connectivity import clusters
+
+    try:
+        found = clusters(Copper(pcb), nets)
+    except ForgeError:
+        return []
+    return [n for n in nets if sum(c.in_ratsnest for c in found[n]) == 1]
 
 
 # ---------------------------------------------------------------- stitch

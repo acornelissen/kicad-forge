@@ -3345,6 +3345,10 @@ def test_route_net_hands_the_router_every_other_nets_tracks_fixed(
     for suffix in (".kicad_pcb", ".kicad_pro"):
         shutil.copy(ex / f"qwiic-power{suffix}", tmp_path / f"b{suffix}")
     pcb = tmp_path / "b.kicad_pcb"
+    # A whole net is left alone, so SDA is opened first.
+    from kforge.board import unroute
+
+    unroute(pcb, nets=["SDA"])
     dsn = _router_input(tmp_path / "run", pcb, monkeypatch, nets=["SDA"])
     wiring = dsn[dsn.index("(wiring") :]
     kinds = re.findall(
@@ -3366,7 +3370,7 @@ def test_route_net_keeps_the_named_nets_locked_copper_and_reroutes_the_rest(
     import shutil
 
     from kforge.board import _run
-    from kforge.board.edits import Lock, routed_items, to_json
+    from kforge.board.edits import Lock, Remove, routed_items, to_json
 
     ex = Path(__file__).parent.parent / "examples" / "qwiic-power"
     for suffix in (".kicad_pcb", ".kicad_pro"):
@@ -3374,13 +3378,64 @@ def test_route_net_keeps_the_named_nets_locked_copper_and_reroutes_the_rest(
     pcb = tmp_path / "b.kicad_pcb"
     sda = [i for i in routed_items(pcb) if i.net == "SDA" and i.kind == "segment"]
     assert len(sda) > 1
-    _run({"pcb": str(pcb), "edits": to_json([Lock((sda[0].uuid,))])}, "apply")
+    # One SDA track locked, another taken away: a whole net is left alone.
+    edits = [Lock((sda[0].uuid,)), Remove((sda[1].uuid,))]
+    _run({"pcb": str(pcb), "edits": to_json(edits)}, "apply")
     dsn = _router_input(tmp_path / "run", pcb, monkeypatch, nets=["SDA"])
     wiring = dsn[dsn.index("(wiring") :]
     kinds = re.findall(
         r"\(wire \(path [^()]*\)\(net ([^()]*)\)\(type (\w+)\)\)", wiring
     )
     assert [k for n, k in kinds if n == "SDA"] == ["fix"]
+
+
+def test_route_net_leaves_a_net_with_nothing_unconnected_alone(tmp_path, monkeypatch):
+    """route --net handed a net that was already whole to the router all
+    the same: on MRBP it took SDA's unlocked stubs away and left R8's pad
+    open. A named net with nothing unconnected (kforge's own connectivity)
+    is left as it is and named; when every named net is, nothing runs."""
+    import shutil
+
+    from kforge.board import route
+
+    ex = Path(__file__).parent.parent / "examples" / "qwiic-power"
+    for suffix in (".kicad_pcb", ".kicad_pro"):
+        shutil.copy(ex / f"qwiic-power{suffix}", tmp_path / f"b{suffix}")
+    pcb = tmp_path / "b.kicad_pcb"
+    ran = tmp_path / "ran"
+    java = _fake_java(tmp_path, f'touch "{ran}"; exit 1')
+    monkeypatch.setenv("KFORGE_JAVA", str(java))
+    jar = tmp_path / "freerouting.jar"
+    jar.write_bytes(b"")
+    before = pcb.read_bytes()
+    report = route(pcb, jar=jar, nets=["SDA", "SCL"])
+    assert report.complete == ["SDA", "SCL"]
+    assert not ran.exists()
+    assert pcb.read_bytes() == before
+
+
+@pytest.mark.kicad
+def test_route_net_routes_the_named_net_that_is_open_and_holds_the_whole_one(
+    tmp_path, monkeypatch
+):
+    """Of two named nets, the one with nothing unconnected is held like
+    any other net; the open one is routed."""
+    import shutil
+
+    from kforge.board import unroute
+
+    ex = Path(__file__).parent.parent / "examples" / "qwiic-power"
+    for suffix in (".kicad_pcb", ".kicad_pro"):
+        shutil.copy(ex / f"qwiic-power{suffix}", tmp_path / f"b{suffix}")
+    pcb = tmp_path / "b.kicad_pcb"
+    unroute(pcb, nets=["SCL"])
+    dsn = _router_input(tmp_path / "run", pcb, monkeypatch, nets=["SDA", "SCL"])
+    wiring = dsn[dsn.index("(wiring") :]
+    kinds = re.findall(
+        r"\(wire \(path [^()]*\)\(net ([^()]*)\)\(type (\w+)\)\)", wiring
+    )
+    assert {k for n, k in kinds if n == "SDA"} == {"fix"}
+    assert [k for n, k in kinds if n == "SCL"] == []
 
 
 @pytest.mark.kicad

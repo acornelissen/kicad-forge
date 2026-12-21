@@ -1544,7 +1544,8 @@ def _add_board_subcommand(subparsers) -> None:
     broute.add_argument(
         "--net", action="append",
         help="route only this net's unlocked copper, holding all other copper "
-        "and its locked copper; repeatable",
+        "and its locked copper; a net with nothing unconnected is left as it "
+        "is; repeatable",
     )  # fmt: skip
     broute.set_defaults(func=_cmd_board_route)
 
@@ -2393,6 +2394,15 @@ def _cmd_board_route(args: argparse.Namespace) -> int:
         Path(args.pcb), jar=jar, passes=args.passes, fresh=args.fresh,
         nets=args.net or [],
     )  # fmt: skip
+    if report.complete:
+        print(
+            "nothing unconnected, so left as they are: "
+            + ", ".join(report.complete)
+            + " (to re-route one, unroute it first: kforge board unroute --net NET)"
+        )
+    if not report.ran:
+        print(f"nothing to route: {args.pcb} is unchanged")
+        return 0
     print(report.log)
     print(f"routed: {report.tracks} tracks, {report.vias} vias -> {args.pcb}")
     if report.inside_edge:

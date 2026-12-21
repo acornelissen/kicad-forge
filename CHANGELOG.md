@@ -12,6 +12,12 @@ sync` and then the gates.
 
 ## Unreleased
 
+- `board route --net` leaves a named net with nothing unconnected as it
+  is, held like any other net, and names it. When every named net is
+  whole, the router does not run and the board is unchanged. It used to
+  hand a whole net to the router anyway: on MRBP that took SDA's
+  unlocked stubs away and left a pad open. To re-route a whole net,
+  `board unroute --net` it first.
 - `board route --net` keeps the named nets' locked tracks and vias where
   they are, fixed for the router, and re-routes only their unlocked
   copper. It used to take them away locked or not, so a hand route
