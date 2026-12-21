@@ -12,6 +12,14 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **The check after `stitch` and `fanout` takes out every group near a
+  new finding.** DRC names different items of one finding from run to
+  run, so the check could keep a via one run and take it out the next.
+  It now takes out every added via and track within 3 mm of any item a
+  new finding names, the reach `widen` already uses. The reach is tuned,
+  not guaranteed: ICARUS rev A now stitches to the same bytes on 5 of 5
+  runs (it gave two boards before), at the cost of one more pour-island
+  via taken out there; MRBP and dyad.ink come out unchanged.
 - **PCB-ARMED fails a net class with a 0 mm track width.** A class written
   with a zero width routes tracks with no copper. The finding is keyed
   `netclass:<name>` and says to set the width in Board Setup > Net Classes.

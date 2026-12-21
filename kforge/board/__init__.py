@@ -1258,22 +1258,20 @@ CHECKED = SPACING + ("solder_mask_bridge",)
 FINDING_REACH_NM = 3_000_000
 
 
-def _near(px: float, py: float, group: dict) -> bool:
-    nm = 1e-6
+def _within(px: float, py: float, group: dict, reach_nm: int) -> bool:
+    """Whether the group's via or track comes within reach_nm of the point
+    (mm)."""
+    from kforge.board.clearance import _point_sq
+
+    p = (round(px * 1e6), round(py * 1e6))
+    reach2 = reach_nm * reach_nm
     if group["via"]:
-        vx, vy = group["via"][0] * nm, group["via"][1] * nm
-        if abs(vx - px) < 0.02 and abs(vy - py) < 0.02:
+        vx, vy = group["via"]
+        if (vx - p[0]) ** 2 + (vy - p[1]) ** 2 <= reach2:
             return True
     if group["track"]:
-        ax, ay, bx, by = (c * nm for c in group["track"])
-        dx, dy = bx - ax, by - ay
-        length2 = dx * dx + dy * dy
-        t = (
-            0.0
-            if length2 == 0
-            else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length2))
-        )
-        if (ax + t * dx - px) ** 2 + (ay + t * dy - py) ** 2 < 0.02**2:
+        ax, ay, bx, by = group["track"]
+        if _point_sq((ax, ay), (bx, by), p) <= reach2:
             return True
     return False
 
@@ -1394,14 +1392,25 @@ def _checked_spots(pcb: Path) -> set[tuple[float, float]]:
 
 def _checked(pcb: Path, result: dict, before: set) -> StitchReport:
     """Hold everything stitch or fanout added to KiCad's own DRC: any group
-    (a via and its track) a CHECKED finding lands on is taken out again and
+    (a via and its track) near a new CHECKED finding is taken out again and
     reported as unplaced, so the board never keeps a violation kforge made.
     Findings already on the board beforehand (`before`, _checked_spots)
     are not kforge's."""
 
     added = result.pop("added")
-    spots = [s for s in _checked_spots(pcb) if s not in before]
-    bad = [g for g in added if any(_near(x, y, g) for x, y in spots)]
+    # DRC names different items of one finding from run to run (ICARUS rev
+    # A: a pad and a track in some runs, the pad and a via stitch joined in
+    # others), so every group within FINDING_REACH_NM of any item of a new
+    # finding goes, whichever items this run named.
+    spots = [
+        s
+        for f in _spacing_findings(pcb, CHECKED)
+        if any(s not in before for s in f)
+        for s in f
+    ]
+    bad = [
+        g for g in added if any(_within(x, y, g, FINDING_REACH_NM) for x, y in spots)
+    ]
     if bad:
         _remove(pcb, bad)
         result["vias"] -= sum(1 for g in bad if g["via"])
