@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from kforge.model.necks import find_necks
+from kforge.model.necks import find_necks, neck_pairs
 
 MM = 1_000_000
 LIMIT = 88_000  # a 0.1 mm rule less KiCad's epsilon, as PCB-DRC asks
@@ -126,3 +126,41 @@ def test_board_necks_counts_a_footprint_s_own_zone(tmp_path):
     assert "(footprint" in pcb.read_text() and pcb.read_text().count("(zone") == 2
 
     assert board_necks(pcb, [("GND", "F.Cu", 0.1)])[("GND", "F.Cu")] == []
+
+
+def test_of_two_vertices_at_one_point_the_one_kicad_meets_first_is_paired():
+    """Where a fracture puts two vertices at one point, both are as near as
+    each other to a kink, and which one KiCad pairs it with decides whether
+    the pair is kept: the first it meets walking its z-order list up from
+    the kink, then down, keeping the first of equals (POLYGON_TEST::getKink,
+    VERTEX::zSort). kforge took the first in its own grid's order and lost
+    a neck KiCad reports (ICARUS rev A after a widen: 2 of 3)."""
+    import json
+    from pathlib import Path
+
+    data = json.loads(
+        (Path(__file__).parent / "fixtures/board/necks-twin.json").read_text()
+    )
+    limit = data["min_nm"] - 2 * (data["epsilon_nm"] + data["max_error_nm"] + 500)
+    found = find_necks([tuple(p) for p in data["chain"]], limit)
+    assert sorted(round(n.width / MM, 4) for n in found) == data["drc_widths_mm"]
+
+
+def test_every_pair_the_search_could_report_holds_what_it_reports():
+    """neck_pairs: where the outline starts decides which of a crowd of
+    necks is reported; every pair any start could give is there, the
+    ones reported among them."""
+    import json
+    from pathlib import Path
+
+    data = json.loads(
+        (Path(__file__).parent / "fixtures/board/necks-twin.json").read_text()
+    )
+    limit = data["min_nm"] - 2 * (data["epsilon_nm"] + data["max_error_nm"] + 500)
+    chain = [tuple(p) for p in data["chain"]]
+    pairs = {(n.a, n.b) for n in neck_pairs(chain, limit)}
+    pairs |= {(b, a) for a, b in pairs}
+    assert {(n.a, n.b) for n in find_necks(chain, limit)} <= pairs
+    for k in range(0, len(chain), 37):
+        turned = chain[k:] + chain[:k]
+        assert {(n.a, n.b) for n in find_necks(turned, limit)} <= pairs

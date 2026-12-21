@@ -87,8 +87,24 @@ def test_fanout_runs_each_stub_straight_out_at_its_class_sizes(tmp_path):
         AddVia(out_g, 600_000, 300_000, "GND", locked=True),
     ]
     assert plan.added == [
-        {"label": "R2:1", "via": list(out_v), "track": [*vbus, *out_v]},
-        {"label": "R2:2", "via": list(out_g), "track": [*gnd, *out_g]},
+        {
+            "label": "R2:1",
+            "net": "VBUS",
+            "via": list(out_v),
+            "radius": 400_000,
+            "track": [*vbus, *out_v],
+            "layer": "F.Cu",
+            "half": 150_000,
+        },
+        {
+            "label": "R2:2",
+            "net": "GND",
+            "via": list(out_g),
+            "radius": 300_000,
+            "track": [*gnd, *out_g],
+            "layer": "F.Cu",
+            "half": 100_000,
+        },
     ]
     assert plan.unplaced == []
     _clear(pcb, plan)

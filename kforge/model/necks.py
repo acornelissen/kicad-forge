@@ -7,7 +7,11 @@ into one polygon, fractures it into single outlines, and looks at each
 concave vertex for another vertex closer than the minimum width. A pair is
 a neck when the copper on each side of the cut between them reaches the
 limit away in both x and y ("substantial"), so a sharp corner or a thin tip
-is not one. The neck's position is the pair's midpoint.
+is not one. The neck's position is the pair's midpoint. Each vertex in a
+pair, and its neighbours, is in no other pair; so where two candidates are
+equally near (two vertices at one point, where a fracture joins a hole),
+which one is taken decides what else is found, and is taken as KiCad takes
+it, in the order of its z-order list (libs/kimath vertex_set.h, .cpp).
 
 Pure geometry on integer coordinates (KiCad's nanometres, y down), so it
 runs anywhere; kforge.board's copper mode supplies the outlines.
@@ -37,7 +41,11 @@ class Neck:
 
 class _Outline:
     """One fractured outline as KiCad's VERTEX_SET lists it: wound one way,
-    exact repeats dropped, each vertex keeping its index in the chain."""
+    exact repeats dropped, each vertex keeping its index in the chain, and
+    the vertices also in z-order (Morton code over the chain's box, then x,
+    y and index: VERTEX::zSort), which decides which of two equally near
+    vertices a kink pairs with, and where a walk round the outline goes on
+    at a point two vertices share."""
 
     def __init__(self, chain: list[Point]):
         n = len(chain)
@@ -57,11 +65,24 @@ class _Outline:
             self.pts.pop()
             self.idx.pop()
         self.n = len(self.pts)
-        # Vertices sharing a point: where a fracture joins a hole to the
-        # outline, KiCad walks on round the edge it is on, not across.
-        self.twins: dict[Point, list[int]] = {}
-        for v, p in enumerate(self.pts):
-            self.twins.setdefault(p, []).append(v)
+        xs = [p[0] for p in chain] or [0]
+        ys = [p[1] for p in chain] or [0]
+        self.box = (min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
+        self.z = [self.z_order(x, y) for x, y in self.pts]
+        self.zlist = sorted(
+            range(self.n),
+            key=lambda v: (self.z[v], self.pts[v][0], self.pts[v][1], self.idx[v]),
+        )
+        self.zpos = [0] * self.n
+        for k, v in enumerate(self.zlist):
+            self.zpos[v] = k
+
+    def z_order(self, x: float, y: float) -> int:
+        """VERTEX_SET::zOrder: the Morton code of a point in the box."""
+        x0, y0, w, h = self.box
+        fx = min(1.0, max(0.0, (x - x0) / w)) if w else 0.0
+        fy = min(1.0, max(0.0, (y - y0) / h)) if h else 0.0
+        return _spread(int(fx * 32767.0)) | (_spread(int(fy * 32767.0)) << 1)
 
     def next(self, v: int) -> int:
         return (v + 1) % self.n
@@ -69,17 +90,33 @@ class _Outline:
     def prev(self, v: int) -> int:
         return (v - 1) % self.n
 
+    def next_z(self, v: int) -> int | None:
+        k = self.zpos[v] + 1
+        return self.zlist[k] if k < self.n else None
+
+    def prev_z(self, v: int) -> int | None:
+        k = self.zpos[v] - 1
+        return self.zlist[k] if k >= 0 else None
+
     def next_outline(self, v: int) -> int:
+        """getNextOutlineVertex: at a fracture point, on round the edge it
+        is on, not across."""
         p, nxt = self.pts[v], self.pts[self.next(v)]
-        for t in self.twins[p]:
-            if t != v and self.pts[self.prev(t)] == nxt and p[1] == nxt[1]:
+        for t in (self.next_z(v), self.prev_z(v)):
+            if (
+                t is not None
+                and self.pts[t] == p
+                and self.pts[self.prev(t)] == nxt
+                and p[1] == nxt[1]
+            ):
                 return self.next(t)
         return self.next(v)
 
     def prev_outline(self, v: int) -> int:
+        """getPrevOutlineVertex."""
         p = self.pts[v]
-        for t in self.twins[p]:
-            if t != v and p[1] == self.pts[self.prev(v)][1]:
+        for t in (self.next_z(v), self.prev_z(v)):
+            if t is not None and self.pts[t] == p and p[1] == self.pts[self.prev(v)][1]:
                 return self.prev(t)
         return self.prev(v)
 
@@ -117,42 +154,80 @@ class _Outline:
         )
 
 
+def _spread(v: int) -> int:
+    """A 16-bit number's bits spread to every other bit (zOrder's
+    interleave)."""
+    v = (v | (v << 8)) & 0x00FF00FF
+    v = (v | (v << 4)) & 0x0F0F0F0F
+    v = (v | (v << 2)) & 0x33333333
+    return (v | (v << 1)) & 0x55555555
+
+
+class _Search:
+    """POLYGON_TEST on one outline: the vertices near each, by a grid."""
+
+    def __init__(self, chain: list[Point], limit: float):
+        self.o = _Outline(chain)
+        self.limit = limit
+        self.cell = max(1, int(limit))
+        self.grid: dict[tuple[int, int], list[int]] = {}
+        for v, (x, y) in enumerate(self.o.pts):
+            self.grid.setdefault((x // self.cell, y // self.cell), []).append(v)
+
+    def kinks(self, v: int) -> list[int]:
+        """getKink: the vertices nearest v that pair with it, first the one
+        KiCad takes. KiCad walks the z-order list up from v, then down, and
+        keeps the first of the nearest; the grid finds the same vertices
+        (every one within limit is in the z range), visited in that order.
+        Several are as near where vertices share a point."""
+        o, limit, cell = self.o, self.limit, self.cell
+        if o.locally_inside(o.prev(v), o.next(v)):
+            return []  # not a concave vertex
+        x, y = o.pts[v]
+        near = [
+            w
+            for gx in (x // cell - 1, x // cell, x // cell + 1)
+            for gy in (y // cell - 1, y // cell, y // cell + 1)
+            for w in self.grid.get((gx, gy), ())
+        ]
+        up = sorted((w for w in near if o.zpos[w] > o.zpos[v]), key=o.zpos.__getitem__)
+        down = sorted(
+            (w for w in near if o.zpos[w] < o.zpos[v]),
+            key=o.zpos.__getitem__,
+            reverse=True,
+        )
+        best: list[int] = []
+        best_d2 = limit * limit
+        for w in up + down:
+            d2 = (o.pts[w][0] - x) ** 2 + (o.pts[w][1] - y) ** 2
+            if (
+                abs(o.idx[w] - o.idx[v]) > 1
+                and 0 < d2 <= best_d2
+                and (d2 < best_d2 or best)
+                and o.locally_inside(w, v)
+                and o.substantial(w, v, limit)
+                and o.substantial(v, w, limit)
+            ):
+                if d2 < best_d2:
+                    best, best_d2 = [], d2
+                best.append(w)
+        return best
+
+
 def find_necks(chain: list[Point], limit: float) -> list[Neck]:
     """Every neck narrower than `limit` in one fractured outline, as KiCad's
     POLYGON_TEST::FindPairs finds them."""
-    o = _Outline(chain)
+    search = _Search(chain, limit)
+    o = search.o
     if o.n < 4:
         return []
-    cell = max(1, int(limit))
-    grid: dict[tuple[int, int], list[int]] = {}
-    for v, (x, y) in enumerate(o.pts):
-        grid.setdefault((x // cell, y // cell), []).append(v)
-
-    def kink(v: int) -> int | None:
-        if o.locally_inside(o.prev(v), o.next(v)):
-            return None  # not a concave vertex
-        x, y = o.pts[v]
-        best, best_d2 = None, limit * limit
-        for gx in (x // cell - 1, x // cell, x // cell + 1):
-            for gy in (y // cell - 1, y // cell, y // cell + 1):
-                for w in grid.get((gx, gy), ()):
-                    d2 = (o.pts[w][0] - x) ** 2 + (o.pts[w][1] - y) ** 2
-                    if (
-                        abs(o.idx[w] - o.idx[v]) > 1
-                        and 0 < d2 < best_d2
-                        and o.locally_inside(w, v)
-                        and o.substantial(w, v, limit)
-                        and o.substantial(v, w, limit)
-                    ):
-                        best, best_d2 = w, d2
-        return best
-
     pairs: set[tuple[int, int]] = set()
     hits: set[int] = set()
     for v in range(1, o.n):
         if v in hits:
             continue
-        w = kink(v)
+        found = search.kinks(v)
+        w = found[0] if found else None
         if w is None or w in hits:
             continue
         pair = (o.idx[v], o.idx[w])
@@ -162,3 +237,19 @@ def find_necks(chain: list[Point], limit: float) -> list[Neck]:
         hits.update({v, w, o.next(v), o.prev(v), o.next(w), o.prev(w)})
     by_index = {o.idx[v]: o.pts[v] for v in range(o.n)}
     return [Neck(by_index[i], by_index[j]) for i, j in sorted(pairs)]
+
+
+def neck_pairs(chain: list[Point], limit: float) -> list[Neck]:
+    """Every pair find_necks could report, whichever way round the outline
+    it is met. KiCad's DRC merges a net's copper from its items in the
+    order of their addresses in memory, so its outline can start at
+    another vertex from run to run; each pair found keeps its vertices and
+    their neighbours from any other, so where necks crowd it reports a
+    different few of them (ICARUS rev A, GND on In2.Cu: necks of 0.0183,
+    0.0267 and 0.0464 mm in 11 runs of 12, of 0.0183 twice and 0.0267 in
+    the other). Every concave vertex with its nearest partners."""
+    search = _Search(chain, limit)
+    o = search.o
+    if o.n < 4:
+        return []
+    return [Neck(o.pts[v], o.pts[w]) for v in range(o.n) for w in search.kinks(v)]

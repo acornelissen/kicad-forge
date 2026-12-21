@@ -3,11 +3,14 @@
 Every through via grows to its net class's via where it is smaller. A via
 whose centre sits in an SMD pad, whose ring reaches one on a board not
 declared for via-in-pad, that KiCad's DRC names in a spacing or size
-finding, or that would collide where it is once grown, moves to the nearest spot round it where KiCad's DRC would
-pass it (kforge.board.clearance) and its ring keeps clear of every SMD pad;
-a track joins it there from each track end and pad it met. A via that
-finds no spot stays (at its own size if it cannot grow there), or on a
-plane net is taken out for stitch to join again.
+finding or would name in a neck's (near a neck kforge finds), or that would
+collide where it is once grown, moves to the nearest spot round it where
+KiCad's DRC would pass it (kforge.board.clearance), its ring keeps clear of
+every SMD pad, and it makes no neck in its net's copper
+(kforge.board.connection_width); a track joins it there from each track
+end and pad it met. A via that finds no spot stays (at its own size if it
+cannot grow there), or on a plane net is taken out for stitch to join
+again.
 
 The result is a list of kforge.board.edits primitives for a backend to
 carry out, and what to report.
@@ -27,6 +30,7 @@ from kforge.board.clearance import (
     Seg,
     pad_reaches,
 )
+from kforge.board.connection_width import BoardNeck, Local, min_width, names_via
 from kforge.board.copper import _moved, _rot
 from kforge.board.edits import AddTrack, Edit, Remove, SetVia
 from kforge.model.from_pcb import _via_protection_declared
@@ -69,11 +73,16 @@ def plan_fixvias(
     floor_nm: int = 0,
     search_nm: int = 3_000_000,
     plane_nets: tuple[str, ...] = (),
+    necks: list[BoardNeck] | tuple = (),
 ) -> Plan:
     """The edits that fix the board's through vias. `flagged`: the spots of
-    the vias KiCad's DRC names in a spacing or size finding; floor_nm: a
-    floor on every copper clearance, on top of the board's rules."""
+    the vias KiCad's DRC names in a spacing or size finding; `necks`: the
+    necks on the board, kforge's (connection_width.necks), for the vias a
+    neck's finding would name; floor_nm: a floor on every copper clearance,
+    on top of the board's rules."""
     copper = Copper(pcb)
+    local = Local(copper)
+    least = min_width(pcb) if necks else 0
     plan = Plan()
     in_pad_ok = _via_protection_declared(copper.board.root)
     vias = [i for i in copper.items if i.kind == "via"]
@@ -106,7 +115,7 @@ def plan_fixvias(
         )
         flag = any(
             abs(old[0] - x) <= 1000 and abs(old[1] - y) <= 1000 for x, y in flagged
-        )
+        ) or any(names_via(old, _width(node) // 2, n, least) for n in necks)
         if not host and not touch and not flag and grows:
             # DRC, which knows every rule, decides whether a via is crowded.
             if resized:
@@ -141,7 +150,9 @@ def plan_fixvias(
             new = [(old, layer, w, host) for layer, w in ends.items()]
             new += [(_centre(p), _pad_layer(p), JOIN_NM, [p]) for p in joins]
             if all(_track_fits(copper, a, pos, w, layer, net, skip, floor_nm)
-                   for a, layer, w, skip in new):  # fmt: skip
+                   for a, layer, w, skip in new) and not _necks(
+                local, via, pos, width, new
+            ):  # fmt: skip
                 spot = pos, new
                 break
         if spot is not None:
@@ -212,6 +223,17 @@ def _fits(
     cand.flashes = via.flashes or frozenset(via.layers)
     cand.layers = tuple(n for n in copper.board.order if n in via.layers)
     return copper.via_blocker(cand, floor=floor, skip=(via,)) is None
+
+
+def _necks(local: Local, via: Item, at: Point, width: int, new: list) -> bool:
+    """Whether the via at `at`, with the tracks that join it there, would
+    make a neck in its net's copper on any layer it flashes."""
+    for layer in sorted(via.flashes or via.layers):
+        add: list[dict] = [{"via": (at, width)}]
+        add += [{"track": (a, at, w)} for a, lay, w, _ in new if lay == layer]
+        if local.made(via.net, layer, add, drop=(via,)):
+            return True
+    return False
 
 
 def _track_fits(

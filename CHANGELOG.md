@@ -40,6 +40,32 @@ sync` and then the gates.
   carrying on from a locked one went over fixed. On MRBP a plain route
   left three unlocked copies of locked tracks stacked on them. Such a
   path is now cut where the lock changes.
+- `widen`, `stitch`, `fanout` and `fixvias` find necks (copper narrower
+  than the board's minimum connection width) themselves, and give the
+  same board every run. KiCad's DRC names a different few of the items
+  near a neck from run to run, and the steps went by those: one ICARUS
+  rev A widen in five kept a track a step narrower. Now:
+  - A track or via a step is about to add that would graze its own net's
+    copper into a neck (as a dyad.ink main join past J5:10's corner did)
+    is passed over for the next spot or width.
+  - After the refill, a new neck kforge finds takes out (or steps back)
+    whatever was added within reach of it: the board's largest clearance,
+    the thickest zone minimum or widest thermal gap, and twice the arc
+    error. The 3 mm reach, tuned on two boards, is gone; any other
+    finding takes out only the via or track it names. "New" is against
+    the board before the step with its pours filled afresh.
+  - `fixvias` moves a via any neck's finding could name (within the
+    minimum of the neck), not the one this run's report happened to.
+  - KiCad's report is the cross-check: a neck it reports that kforge's
+    search could not have reported puts the board back and refuses.
+    KiCad's own report varies where necks crowd (ICARUS rev A: one DRC
+    run in twelve reports a different two of three), so any pair the
+    search could report from any start counts.
+  - A `.kicad_dru` with a `connection_width` rule is refused by these
+    steps: kforge does not tell which minimum a neck falls under.
+- kforge's neck search pairs a kink with the vertex KiCad's does where
+  two lie at one point (a fracture joint), in KiCad's z-order. It missed
+  one of three necks on ICARUS rev A's GND after a widen.
 
 ## 0.5.1 (2026-12-21)
 

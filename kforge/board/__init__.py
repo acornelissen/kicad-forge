@@ -29,6 +29,7 @@ import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from kforge import ForgeError
 from kforge.board.dxf import read_dxf
@@ -37,6 +38,9 @@ from kforge.config import env
 from kforge.kicad import library_dir, refill_zones
 from kforge.model import ZoneOutline
 from kforge.sch.netlist import load_netlist_file
+
+if TYPE_CHECKING:
+    from kforge.board.connection_width import Found
 
 BUNDLED_PYTHON = "/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/3.9/bin/python3"
 BUNDLED_FOOTPRINTS = "/Applications/KiCad/KiCad.app/Contents/SharedSupport/footprints"
@@ -579,27 +583,31 @@ def _has_pcbnew() -> bool:
     return isinstance(select(), SwigBackend)
 
 
-# KiCad widens its DRC epsilon by ADVANCED_CFG's ExtraClearance (0.0005 mm
-# by default) before doubling it for a neck between two knockouts.
-_EXTRA_CLEARANCE_NM = 500
+def neck_copper(pcb: Path, sets: list[tuple[str, str]]) -> dict:
+    """Each (net, layer)'s copper as KiCad's connection-width check merges
+    and fractures it: pcbnew's own on KiCad 10, kforge.board.copper's on
+    KiCad 11. {"epsilon", "max_error", "sets": [{"net", "layer",
+    "chains"}]}, in the order asked."""
+    from kforge.board.copper import net_copper
+
+    if _has_pcbnew():
+        return _run(
+            {"pcb": str(Path(pcb).resolve()),
+             "sets": [{"net": n, "layer": layer} for n, layer in sets]},
+            "copper",
+        )  # fmt: skip
+    return net_copper(Path(pcb), sets)
 
 
 def board_necks(pcb: Path, wanted: list[tuple[str, str, float]]) -> dict:
     """Where KiCad's connection_width DRC finds necks: for each (net, layer,
     minimum width in mm), the necks narrower than it, as KiCad's own check
     finds them (kforge.model.necks), keyed by (net, layer)."""
-    from kforge.board.copper import net_copper
+    from kforge.board.connection_width import EXTRA_CLEARANCE_NM
     from kforge.model.necks import find_necks
 
-    if _has_pcbnew():
-        d = _run(
-            {"pcb": str(Path(pcb).resolve()),
-             "sets": [{"net": n, "layer": layer} for n, layer, _ in wanted]},
-            "copper",
-        )  # fmt: skip
-    else:
-        d = net_copper(Path(pcb), [(n, layer) for n, layer, _ in wanted])
-    epsilon = 2 * (d["epsilon"] + d["max_error"] + _EXTRA_CLEARANCE_NM)
+    d = neck_copper(pcb, [(n, layer) for n, layer, _ in wanted])
+    epsilon = 2 * (d["epsilon"] + d["max_error"] + EXTRA_CLEARANCE_NM)
     out = {}
     for (net, layer, min_mm), s in zip(wanted, d["sets"]):
         limit = min_mm * 1_000_000 - epsilon
@@ -1503,9 +1511,10 @@ def stitch(
     kforge decides every via and track from its own reading of the board
     (kforge.board.stitch_plan); the backend only adds them, and kicad-cli
     fills the pours. KiCad's DRC checks the reading, and stitch refuses
-    where the two disagree on what is joined. DRC also has the last word:
-    a via or track a new spacing finding lands on is taken out again and
-    reported unplaced.
+    where the two disagree on what is joined. After the refill, a via or
+    track a new spacing finding names, or that could have made a new neck
+    kforge finds (kforge.board.connection_width), is taken out again and
+    reported unplaced; see _checked.
     """
     from kforge.board.connectivity import check_against_drc
     from kforge.board.edits import to_json
@@ -1535,7 +1544,7 @@ def stitch(
         via = (round(via_pad_mm * 1e6), round(via_drill_mm * 1e6))
     track = None if track_mm is None else round(track_mm * 1e6)
     floor_nm = round(clearance_mm * 1e6) if clearance_mm is not None else 0
-    before = _checked_spots(pcb)
+    before = _before(pcb, nets)
     plan = plan_stitch(
         pcb, targets, via, track, round(search_mm * 1e6), round(have_mm * 1e6),
         floor_nm,
@@ -1584,14 +1593,10 @@ SPACING = (
 CHECKED = SPACING + ("solder_mask_bridge",)
 
 
-# How near a widened track must come to an item of a new spacing finding for
-# widen to step it back. DRC names only some of the items near a neck (a pad
-# and the track ends beside it, a millimetre or more apart), and a different
-# some each run, so this is wider than the neck. 3 mm is tuned, not derived:
-# on two boards (dyad.ink half-b, ICARUS rev A) 4 of 4 runs came out
-# identical at 3 mm and 1 mm and 2 mm did not. It does not guarantee the
-# same result on every board.
-FINDING_REACH_NM = 3_000_000
+# How near a group must come to an item a spacing finding names to be the
+# one named: KiCad's report gives positions to the micron, and names a
+# track by a point on it and a via by its centre.
+HIT_NM = 1_000
 
 
 def _within(px: float, py: float, group: dict, reach_nm: int) -> bool:
@@ -1700,53 +1705,125 @@ def _cut_off(pcb: Path) -> set[tuple[int, int]]:
 
 
 def _spacing_findings(
-    pcb: Path, types: tuple[str, ...] = SPACING
+    report: dict, types: tuple[str, ...] = SPACING
 ) -> list[list[tuple[float, float]]]:
-    """Each spacing finding DRC reports (or each of `types`), as the
-    positions (mm) of its items."""
-    from kforge.kicad import drc_json
-
+    """Each spacing finding in a DRC report (or each of `types`), as the
+    positions (mm) of the items it names, zones aside: KiCad places a zone
+    at any point of it. connection_width is left out: a neck's finding
+    names a different few of the items near it from run to run, so the
+    steps go by the necks kforge finds itself (_necks_made)."""
     return [
         [
             (round(item["pos"]["x"], 3), round(item["pos"]["y"], 3))
             for item in v["items"]
-            if "pos" in item
+            if "pos" in item and not item.get("description", "").startswith("Zone")
         ]
-        for v in drc_json(pcb).get("violations", [])
-        if v["type"] in types
+        for v in report.get("violations", [])
+        if v["type"] in types and v["type"] != "connection_width"
     ]
 
 
 def _spacing_spots(pcb: Path) -> set[tuple[float, float]]:
-    return {s for f in _spacing_findings(pcb) for s in f}
+    from kforge.kicad import drc_json
+
+    return {s for f in _spacing_findings(drc_json(pcb)) for s in f}
 
 
 def _checked_spots(pcb: Path) -> set[tuple[float, float]]:
     """Where the findings _checked goes by already are, before a step."""
-    return {s for f in _spacing_findings(pcb, CHECKED) for s in f}
+    from kforge.kicad import drc_json
+
+    return {s for f in _spacing_findings(drc_json(pcb), CHECKED) for s in f}
 
 
-def _checked(pcb: Path, result: dict, before: set) -> StitchReport:
-    """Hold everything stitch or fanout added to KiCad's own DRC: any group
-    (a via and its track) near a new CHECKED finding is taken out again and
-    reported as unplaced, so the board never keeps a violation kforge made.
-    Findings already on the board beforehand (`before`, _checked_spots)
-    are not kforge's."""
+@dataclass
+class _Before:
+    """The board before a step, as the check after it compares: the spots
+    of the findings already there (_checked_spots), kforge's necks on the
+    nets the step can change, those nets, and the files to put back if
+    KiCad's report cannot be squared with kforge's necks."""
+
+    spots: set[tuple[float, float]]
+    necks: Found
+    nets: set[str]
+    files: dict[Path, bytes]
+
+
+def _before(pcb: Path, nets, *, spots: bool = True) -> _Before:
+    """_Before for a step on `nets`: a neck can come in their copper, or in
+    a pour of any net the step's copper cuts into. Read from a copy with
+    its pours filled afresh, as the board after the step will be: a fill
+    saved by an older KiCad, or before the last edit, has necks of its own
+    a step did not make (ICARUS rev A: two of five moved by a refill
+    alone). With spots false, the findings are not read."""
+    from kforge.board import connection_width as cw
+
+    nets = set(nets) | cw.zone_nets(pcb)
+    files = {
+        f: f.read_bytes() for f in (pcb, pcb.with_suffix(".kicad_pro")) if f.exists()
+    }
+    with tempfile.TemporaryDirectory() as td:
+        copy = Path(td) / pcb.name
+        for f in (pcb, *(pcb.with_suffix(e) for e in (".kicad_pro", ".kicad_dru"))):
+            if f.exists():
+                shutil.copyfile(f, Path(td) / f.name)
+        if "(zone" in files[pcb].decode(errors="replace"):
+            refill_zones(copy)
+        found = _checked_spots(copy) if spots else set()
+        return _Before(found, cw.necks(copy, nets), nets, files)
+
+
+def _necks_made(pcb: Path, report: dict, before: _Before) -> list:
+    """The necks on before's nets that were not on the board before the step,
+    as kforge finds them. KiCad's report (DRC run on the board as it is now)
+    is the cross-check: a connection_width finding none of kforge's necks
+    accounts for puts the board back as it was and refuses, as kforge
+    would otherwise decide on copper it does not see as KiCad does."""
+    from kforge.board import connection_width as cw
+    from kforge.board.copper import _Board
+
+    violations = report.get("violations", [])
+    found = cw.necks(pcb, before.nets | cw.drc_nets(violations))
+    missed = []
+    if any(v.get("type") == "connection_width" for v in violations):
+        missed = cw.unexplained(violations, found, _Board(pcb).aliases)
+    if missed:
+        for f, data in before.files.items():
+            f.write_bytes(data)
+        raise ForgeError(
+            "KiCad's DRC reports a neck kforge does not find ("
+            + "; ".join(missed)
+            + "), so kforge cannot tell what made it; the board is as it was"
+        )
+    return [n for n in cw.new_necks(found, before.necks) if n.net in before.nets]
+
+
+def _checked(pcb: Path, result: dict, before: _Before) -> StitchReport:
+    """Hold everything stitch or fanout added to the board as KiCad checks
+    it: a group (a via and its track) is taken out again and reported
+    unplaced when a new CHECKED finding names it, or when it comes near
+    enough to a new neck to have made it (connection_width.near, within
+    fill_reach). The neck is kforge's own, the same every run; the items a
+    finding names are those two items KiCad found apart, which do not
+    change. Findings and necks on the board beforehand are not kforge's."""
+    from kforge.board import connection_width as cw
+    from kforge.kicad import drc_json
 
     added = result.pop("added")
-    # DRC names different items of one finding from run to run (ICARUS rev
-    # A: a pad and a track in some runs, the pad and a via stitch joined in
-    # others), so every group within FINDING_REACH_NM of any item of a new
-    # finding goes, whichever items this run named.
+    report = drc_json(pcb)
     spots = [
         s
-        for f in _spacing_findings(pcb, CHECKED)
-        if any(s not in before for s in f)
+        for f in _spacing_findings(report, CHECKED)
+        if any(s not in before.spots for s in f)
         for s in f
     ]
-    bad = [
-        g for g in added if any(_within(x, y, g, FINDING_REACH_NM) for x, y in spots)
-    ]
+    bad = [g for g in added if any(_within(x, y, g, HIT_NM) for x, y in spots)]
+    made = _necks_made(pcb, report, before)
+    if made:
+        reach = cw.fill_reach(pcb)
+        bad += [
+            g for g in added if g not in bad and any(cw.near(g, n, reach) for n in made)
+        ]
     if bad:
         _remove(pcb, bad)
         result["vias"] -= sum(1 for g in bad if g["via"])
@@ -1793,9 +1870,9 @@ def fanout(
     kforge decides every stub and via from its own reading of the board
     (kforge.board.fanout_plan, on kforge.board.clearance: the clearances,
     hole, edge and rule-area rules KiCad applies); the backend only adds
-    them, and kicad-cli fills the pours. KiCad's DRC has the last word: a
-    stub or via a new spacing finding lands on is taken out again and
-    reported unplaced."""
+    them, and kicad-cli fills the pours. After the refill, a stub or via a
+    new spacing finding names, or that could have made a new neck, is
+    taken out again and reported unplaced; see _checked."""
     from kforge.board.edits import to_json
     from kforge.board.fanout_plan import plan_fanout
 
@@ -1805,12 +1882,12 @@ def fanout(
     def nm(mm: float | None) -> int | None:
         return None if mm is None else round(mm * 1e6)
 
-    before = _checked_spots(pcb)
     plan = plan_fanout(
         pcb, list(refs), list(nets or []), width=nm(width_mm),
         via_size=(nm(via_pad_mm), nm(via_drill_mm)), length=round(length_mm * 1e6),
         via=via, to_pour=to_pour, reach_mm=reach_mm, floor_nm=nm(clearance_mm) or 0,
     )  # fmt: skip
+    before = _before(pcb, {g["net"] for g in plan.added})
     if plan.edits:
         # The new items get ids that follow from the board and the step
         # (_swig39._seed, ipc.named); kicad-cli refills the pours after.
@@ -1989,7 +2066,8 @@ def fixvias(
 ) -> StitchReport:
     """Bring every through via up to its net class's via, and move any via
     sitting in an SMD pad, whose ring reaches one on a board not declared
-    for via-in-pad, that KiCad's DRC names in a spacing or size finding, or
+    for via-in-pad, that KiCad's DRC names in a spacing or size finding (a
+    neck's: one near enough to a neck kforge finds for KiCad to name it), or
     that would collide where it is once grown, to the nearest spot where KiCad's DRC would pass it and its
     ring clears every SMD pad; the tracks and pads that met it are joined
     to it again. A via DRC is content with that keeps its size, or grows
@@ -2003,24 +2081,33 @@ def fixvias(
     floor on every copper clearance. The backend only moves, resizes and
     removes vias and adds tracks. Returns how many vias changed and any
     that found no spot."""
-    from kforge.board.edits import to_json
+    from kforge.board import connection_width as cw
+    from kforge.board.edits import routed_items, to_json
     from kforge.board.fixvias_plan import plan_fixvias
     from kforge.kicad import drc_json
 
     pcb = Path(pcb).resolve()
+    # A neck's finding names a different few of the vias near it from run to
+    # run (connection_width.py), so those are kforge's: every via KiCad's
+    # finding could name. Every other finding names the vias it is about.
     flagged = [
         (round(item["pos"]["x"] * 1e6), round(item["pos"]["y"] * 1e6))
         for v in drc_json(pcb).get("violations", [])
         if v["type"] in SPACING + ("via_diameter", "annular_width")
+        and v["type"] != "connection_width"
         for item in v["items"]
         if item.get("description", "").startswith("Via")
     ]
+    via_nets = {i.net for i in routed_items(pcb) if i.kind == "via" and i.net}
     plan = plan_fixvias(
         pcb,
         flagged,
         floor_nm=round(clearance_mm * 1e6) if clearance_mm is not None else 0,
         search_nm=round(search_mm * 1e6),
         plane_nets=tuple(plane_nets or ()),
+        # Any neck KiCad's search could report, whichever of a crowd of
+        # them a run reports.
+        necks=list(cw.necks(pcb, via_nets | cw.zone_nets(pcb)).pairs),
     )
     if plan.edits:
         _run(
@@ -2056,22 +2143,28 @@ def widen(
 
     kforge decides each width from its own reading of the board, and the
     backend only sets them (kforge.board.widen_plan); kicad-cli refills the
-    pours. KiCad's DRC has the last word: a widened track a new spacing
-    finding lands on (a pour neck the refill made) steps down and is
-    checked again, and when the refill loses a connection, each widened
+    pours. Then a widened track a new spacing finding names, or near enough
+    to a new neck kforge finds to have made it (a pour neck the refill
+    made; kforge.board.connection_width), steps down and is checked again;
+    KiCad's DRC reporting a neck kforge does not find puts the board back
+    and refuses. When the refill loses a connection, each widened
     track that narrowed a pour's channel below what it fills steps back
     until the channel opens (kforge.board.widen_plan.pour_caps), up to
     `passes` times. Any finding still left, and any connection the
     refilled pours lost, comes back as unplaced."""
+    from kforge.board import connection_width as cw
     from kforge.board.edits import to_json
-    from kforge.board.widen_plan import finding_caps, plan_widen, pour_caps
+    from kforge.board.widen_plan import finding_caps, neck_caps, plan_widen, pour_caps
     from kforge.kicad import drc_json
 
     pcb = Path(pcb).resolve()
     _require(pcb, nets=nets)
-    before = _spacing_spots(pcb)
-    open_before = len(drc_json(pcb).get("unconnected_items", []))
+    report = drc_json(pcb)
+    before = {s for f in _spacing_findings(report) for s in f}
+    open_before = len(report.get("unconnected_items", []))
     cut_before = _cut_off(pcb)
+    necks_before = _before(pcb, nets, spots=False)
+    reach = cw.fill_reach(pcb)
     width_nm = round(width_mm * 1e6)
     step_nm = round(step_mm * 1e6)
     floor_nm = round(clearance_mm * 1e6) if clearance_mm is not None else 0
@@ -2095,12 +2188,17 @@ def widen(
     radius_nm: int | None = 2_000_000
     was_open = None
     for _ in range(passes):
-        # DRC names different items of one finding from run to run, so
-        # every widened track near any item of a new finding steps back.
-        new = [f for f in _spacing_findings(pcb) if any(s not in before for s in f)]
-        caps = finding_caps(list(widened.values()), new, step_nm, FINDING_REACH_NM)
+        report = drc_json(pcb)
+        # A new finding names the widened track it is about; a new neck,
+        # which kforge finds itself, steps back every widened track that
+        # could have made it.
+        new = [f for f in _spacing_findings(report) if any(s not in before for s in f)]
+        caps = finding_caps(list(widened.values()), new, step_nm, HIT_NM)
+        made = _necks_made(pcb, report, necks_before)
+        for key, cap in neck_caps(list(widened.values()), made, step_nm, reach).items():
+            caps.setdefault(key, cap)
         # A pour the refill cut in two: step back what narrowed its channel.
-        now_open = len(drc_json(pcb).get("unconnected_items", []))
+        now_open = len(report.get("unconnected_items", []))
         if now_open > open_before:
             if radius_nm is not None and was_open is not None and now_open >= was_open:
                 radius_nm *= 2
@@ -2122,12 +2220,18 @@ def widen(
         for key in caps:
             widened.pop(key, None)
         widened.update({g["key"]: g for g in again if g["width"] > g["orig"]})
+    report = drc_json(pcb)
     unplaced = [
         f"DRC finding at {x:.2f},{y:.2f} after widening"
-        for x, y in _spacing_spots(pcb)
+        for x, y in sorted({s for f in _spacing_findings(report) for s in f})
         if (x, y) not in before
     ]
-    open_after = len(drc_json(pcb).get("unconnected_items", []))
+    unplaced += [
+        f"neck of {n.net} on {n.layer} at {n.at[0] / 1e6:.2f},{n.at[1] / 1e6:.2f}"
+        " after widening"
+        for n in _necks_made(pcb, report, necks_before)
+    ]
+    open_after = len(report.get("unconnected_items", []))
     if open_after > open_before:
         unplaced.append(
             f"{open_after - open_before} connection(s) lost in the refilled pours"

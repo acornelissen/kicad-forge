@@ -1,7 +1,8 @@
 """What board widen changes, decided from kforge's own reading of the board.
 
 Each straight track on the nets goes to the target width, or the widest step
-below it that KiCad's DRC would pass (kforge.board.clearance), and never
+below it that KiCad's DRC would pass (kforge.board.clearance) and that makes
+no neck in its own net's copper (kforge.board.connection_width), and never
 less than it had. The last stretch into a pad narrower than the target is
 split off first and kept no wider than the pad: a wide track on one end of
 a two-pad part heats that end faster in reflow and can tombstone it.
@@ -25,6 +26,7 @@ from kforge.board.clearance import (
     _point_sq,
     collide,
 )
+from kforge.board.connection_width import Local
 from kforge.board.edits import AddTrack, Edit, SetTrack
 
 Point = tuple[int, int]
@@ -70,6 +72,7 @@ def plan_widen(
     earlier pass back towards its original width; when caps are given, only
     those tracks are touched and no pad necks are split."""
     copper = Copper(pcb)
+    local = Local(copper)
     wanted = set(nets)
     pads = [
         i for i in copper.items if i.kind == "pad" and i.connected and i.net in wanted
@@ -101,7 +104,9 @@ def plan_widen(
         while w > orig:
             cand = copper.candidate(t.a, t.b, w, t.layer, t.net, t.uuid or None)
             skip = (t.item,) if t.item is not None else ()
-            if copper.blocker(cand, floor=floor_nm, skip=skip) is None:
+            if copper.blocker(cand, floor=floor_nm, skip=skip) is None and not (
+                local.made(t.net, t.layer, [{"track": (t.a, t.b, w)}], drop=skip)
+            ):
                 break
             w -= step_nm
         w = max(w, orig)
@@ -116,6 +121,8 @@ def plan_widen(
                 "key": key,
                 "width": w,
                 "orig": orig,
+                "layer": t.layer,
+                "half": w // 2,
             }
         )
     edits: list[Edit] = [AddTrack(s.a, s.b, s.width, s.layer, s.net) for s in stubs]
@@ -131,11 +138,9 @@ def finding_caps(
 ) -> dict[str, dict]:
     """The widened tracks to step back one step for DRC's new spacing
     findings: each within reach_nm of any item a finding names (positions
-    in mm). DRC names different items of one finding from run to run, so
-    stepping back only the track at the one named would leave the result
-    to chance; every track near any of them goes back, and the same
-    findings give the same caps whatever order or choice of items they
-    name. Caps as plan_widen takes them."""
+    in mm), every one of them, so the same findings give the same caps
+    whatever order they name their items in. Caps as plan_widen takes
+    them."""
     spots = [(round(x * 1e6), round(y * 1e6)) for f in findings for x, y in f]
     caps = {}
     for g in widened:
@@ -143,6 +148,25 @@ def finding_caps(
         if any(_point_sq((ax, ay), (bx, by), p) <= reach_nm * reach_nm for p in spots):
             caps[g["key"]] = {"max": g["width"] - step_nm, "orig": g["orig"]}
     return caps
+
+
+def neck_caps(
+    widened: list[dict],
+    necks: list,
+    step_nm: int,
+    reach_nm: int,
+) -> dict[str, dict]:
+    """The widened tracks to step back one step for the new necks kforge
+    found after the refill (kforge.board.connection_width): each that comes
+    near enough to one to have made it (connection_width.near, within
+    reach_nm of its copper). Caps as plan_widen takes them."""
+    from kforge.board.connection_width import near
+
+    return {
+        g["key"]: {"max": g["width"] - step_nm, "orig": g["orig"]}
+        for g in widened
+        if any(near(g, n, reach_nm) for n in necks)
+    }
 
 
 def pour_caps(

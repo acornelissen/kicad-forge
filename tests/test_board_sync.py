@@ -3515,7 +3515,7 @@ def test_a_stitched_via_that_bridges_solder_mask_is_taken_out(tmp_path, monkeypa
     """IDEN45's timer board's 5 mm class via opened a mask bridge that the
     board kept: a solder_mask_bridge on an added item takes it out, as a
     spacing finding does."""
-    from kforge.board import _checked
+    from kforge.board import _Before, _checked
 
     pcb = tmp_path / "b.kicad_pcb"
     monkeypatch.setattr("kforge.kicad.drc_json", lambda *a, **k: _bridge_at(10, 20))
@@ -3523,19 +3523,19 @@ def test_a_stitched_via_that_bridges_solder_mask_is_taken_out(tmp_path, monkeypa
     monkeypatch.setattr("kforge.board._remove", lambda p, g, **k: removed.extend(g))
     group = {"label": "GND island", "via": [10_000_000, 20_000_000], "track": None}
     result = {"vias": 1, "tracks": 0, "unplaced": [], "added": [group]}
-    report = _checked(pcb, result, set())
+    report = _checked(pcb, result, _Before(set(), [], set(), {}))
     assert removed == [group]
     assert (report.vias, report.unplaced) == (0, ["GND island (DRC)"])
 
 
 def test_a_mask_bridge_already_on_the_board_is_not_stitch_s(tmp_path, monkeypatch):
-    from kforge.board import _checked, _checked_spots
+    from kforge.board import _Before, _checked, _checked_spots
 
     pcb = tmp_path / "b.kicad_pcb"
     monkeypatch.setattr("kforge.kicad.drc_json", lambda *a, **k: _bridge_at(10, 20))
     removed = []
     monkeypatch.setattr("kforge.board._remove", lambda p, g, **k: removed.extend(g))
-    before = _checked_spots(pcb)
+    before = _Before(_checked_spots(pcb), [], set(), {})
     group = {"label": "GND island", "via": [10_000_000, 20_000_000], "track": None}
     result = {"vias": 1, "tracks": 0, "unplaced": [], "added": [group]}
     assert _checked(pcb, result, before).vias == 1 and removed == []

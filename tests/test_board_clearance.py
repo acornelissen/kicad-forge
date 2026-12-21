@@ -658,7 +658,15 @@ def test_stitch_drops_a_via_beside_a_stranded_pad_where_drc_would_pass_it(tmp_pa
         for s in p.shapes
     )
     assert plan.added == [
-        {"label": "R2:2", "via": list(via.at), "track": [*track.start, *track.end]}
+        {
+            "label": "R2:2",
+            "net": "GND",
+            "via": list(via.at),
+            "radius": 300_000,
+            "track": [*track.start, *track.end],
+            "layer": "F.Cu",
+            "half": 125_000,
+        }
     ]
     assert plan.unplaced == []
 
@@ -705,7 +713,13 @@ def test_stitch_gives_a_pour_island_with_no_via_one(tmp_path):
     # via sits one step down.
     assert plan.edits == [AddVia((2_300_000, 2_550_000), 600_000, 300_000, "GND")]
     assert plan.added == [
-        {"label": "GND island", "via": [2_300_000, 2_550_000], "track": None}
+        {
+            "label": "GND island",
+            "net": "GND",
+            "via": [2_300_000, 2_550_000],
+            "radius": 300_000,
+            "track": None,
+        }
     ]
 
 

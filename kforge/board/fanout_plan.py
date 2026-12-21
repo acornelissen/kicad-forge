@@ -10,8 +10,9 @@ for, if any), in order from the middle of each row outwards:
     at a time, up to 1.5 mm more: a dogbone, so the outer pads of a
     fine-pitch field escape on diagonals and their vias stagger. The first
     where KiCad's DRC would pass the stub and the via
-    (kforge.board.clearance), and the via's ring keeps clear of every SMD
-    pad, is taken.
+    (kforge.board.clearance), the via's ring keeps clear of every SMD
+    pad, and neither makes a neck in the net's copper
+    (kforge.board.connection_width), is taken.
   * With to_pour, a link to its own net's pour (a kforge:pour zone)
     instead: a lead length_nm straight out, then straight on to the
     nearest point inside the pour within reach that fits, with a via there
@@ -22,8 +23,8 @@ earlier run and is left alone. Everything is locked, so the router keeps
 it and unroute leaves it.
 
 The result is kforge.board.edits primitives for a backend to carry out,
-and what each group added was for, so KiCad's DRC can take a group out
-again (kforge.board._checked).
+and what each group added was for, so the check after the refill can take
+a group out again (kforge.board._checked).
 """
 
 from __future__ import annotations
@@ -44,6 +45,7 @@ from kforge.board.clearance import (
     _inside,
     _uuid,
 )
+from kforge.board.connection_width import Local
 from kforge.board.copper import _moved, _rot
 from kforge.board.edits import AddTrack, AddVia, Edit
 from kforge.board.fixvias_plan import _centre, _pad_layer
@@ -60,8 +62,9 @@ POUR_TRIES = 3000  # the nearest spots tried
 @dataclass
 class Plan:
     edits: list[Edit] = field(default_factory=list)
-    # Each group added: {"label", "via": [x, y] | None, "track": [ax, ay, bx,
-    # by] | None}, in nm, as kforge.board._checked and _remove read them.
+    # Each group added: {"label", "net", "via": [x, y] | None, "radius",
+    # "track": [ax, ay, bx, by] | None, "layer", "half" its width}, in nm, as
+    # kforge.board._checked and _remove read them.
     added: list[dict] = field(default_factory=list)
     unplaced: list[str] = field(default_factory=list)
 
@@ -93,6 +96,7 @@ class _Fanout:
             for i in copper.items
             if i.kind == "track" and isinstance(i.shapes[0], Seg) and _locked(i)
         }
+        self.local = Local(copper)
         self.plan = Plan()
 
     def width_of(self, net: str) -> int:
@@ -123,6 +127,26 @@ class _Fanout:
         t = self.copper.candidate(a, b, self.width_of(net), layer, net)
         return self.copper.blocker(t, floor=self.floor)
 
+    def makes_neck(
+        self, net: str, tracks: list[tuple[Point, Point, str]], via: Point | None
+    ) -> bool:
+        """Whether the tracks, and the via at their end, would make a neck in
+        net's copper (kforge.board.connection_width): a stub that grazes a
+        pad of its own net beside it does."""
+        w = self.width_of(net)
+        ring = None if via is None else {"via": (via, self.via_of(net)[0])}
+        layers = list(self.copper.board.order) if via is not None else []
+        layers += [lay for _, _, lay in tracks if lay not in layers]
+        for layer in layers:
+            add: list[dict] = [
+                {"track": (a, b, w)} for a, b, lay in tracks if lay == layer
+            ]
+            if ring is not None:
+                add.append(ring)
+            if add and self.local.made(net, layer, add):
+                return True
+        return False
+
     def via_blocker(self, at: Point, net: str) -> str | None:
         """What stops a via of net at `at`, or None. Its ring and hole also
         keep off every SMD pad, its own pad's included: a via in a pad's
@@ -143,7 +167,7 @@ class _Fanout:
         track: tuple[Point, Point, str] | None = None,
     ) -> None:
         """Add a locked track, a locked via, or both, as one group."""
-        group: dict = {"label": label, "via": None, "track": None}
+        group: dict = {"label": label, "via": None, "track": None, "net": net}
         if track is not None:
             a, b, layer = track
             w = self.width_of(net)
@@ -151,13 +175,13 @@ class _Fanout:
             self.copper.replace(None, self.copper.track_item(t))
             self.starts.add(a)
             self.plan.edits.append(AddTrack(a, b, w, layer, net, locked=True))
-            group["track"] = [a[0], a[1], b[0], b[1]]
+            group.update(track=[a[0], a[1], b[0], b[1]], layer=layer, half=w // 2)
         if via is not None:
             width, drill = self.via_of(net)
             cand = self.copper.via_candidate(via, width, drill, net)
             self.copper.replace(None, self.copper.via_item(cand))
             self.plan.edits.append(AddVia(via, width, drill, net, locked=True))
-            group["via"] = [via[0], via[1]]
+            group.update(via=[via[0], via[1]], radius=width // 2)
         self.plan.added.append(group)
 
 
@@ -237,6 +261,10 @@ def _dogbone(
             what = f.track_blocker(centre, end, layer, net)
             if what is None and via:
                 what = f.via_blocker(end, net)
+            if what is None and f.makes_neck(
+                net, [(centre, end, layer)], end if via else None
+            ):
+                what = "a neck in its net's copper"
             if what is not None:
                 seen[what] = seen.get(what, 0) + 1
                 continue
@@ -292,8 +320,12 @@ def _to_pour(
     for _, p, same in cands[:POUR_TRIES]:
         for path in ((centre, p), (centre, esc, p)):
             segs = list(zip(path, path[1:]))  # noqa: RUF007 - the pairs, in order
-            if all(f.track_blocker(a, b, layer, net) is None for a, b in segs) and (
-                same or f.via_blocker(p, net) is None
+            if (
+                all(f.track_blocker(a, b, layer, net) is None for a, b in segs)
+                and (same or f.via_blocker(p, net) is None)
+                and not f.makes_neck(
+                    net, [(a, b, layer) for a, b in segs], None if same else p
+                )
             ):
                 for i, (a, b) in enumerate(segs):
                     last = i == len(segs) - 1

@@ -15,16 +15,17 @@ decided here, from the board file, so the same board gets the same edits:
     own cluster, within reach that KiCad's DRC would pass, else a via on the
     nearest spot round it where DRC would pass the via and its track
     (kforge.board.clearance) and the via's ring keeps clear of every SMD
-    pad. A board declared for via-in-pad may, as a last resort, take a via
-    in one of the island's own pads.
+    pad; neither may make a neck in the net's copper
+    (kforge.board.connection_width). A board declared for via-in-pad may,
+    as a last resort, take a via in one of the island's own pads.
   * A pad named on the command line gets a via of its own beside it, or
     at its centre (in_pad, a plugged and capped build only).
   * Once the pours are refilled, every outer-layer pour island of the
     nets that holds no via of its net gets one (plan_islands).
 
 The result is kforge.board.edits primitives for a backend to carry out,
-and what each group added was for, so KiCad's DRC can take a group out
-again.
+and what each group added was for, so the check after the refill can take
+a group out again.
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ from pathlib import Path
 
 from kforge import ForgeError
 from kforge.board.clearance import Circle, Copper, Item, Seg, _inside, collide_circle
+from kforge.board.connection_width import Local
 from kforge.board.connectivity import Cluster, clusters
 from kforge.board.copper import _on, _xy
 from kforge.board.edits import AddTrack, AddVia, Edit
@@ -56,8 +58,9 @@ GRID_NM = 250_000  # the spots tried in a pour island, a grid this far apart
 @dataclass
 class Plan:
     edits: list[Edit] = field(default_factory=list)
-    # Each group added: {"label", "via": [x, y] | None, "track": [ax, ay, bx,
-    # by] | None}, in nm, as kforge.board._checked and _remove read them.
+    # Each group added: {"label", "net", "via": [x, y] | None, "radius",
+    # "track": [ax, ay, bx, by] | None, "layer", "half" its width}, in nm, as
+    # kforge.board._checked and _remove read them.
     added: list[dict] = field(default_factory=list)
     unplaced: list[str] = field(default_factory=list)
 
@@ -82,6 +85,7 @@ class _Stitcher:
         self.in_pad_ok = _via_protection_declared(copper.board.root)
         self.routed = [i for i in copper.items if i.kind in ("track", "arc", "via")]
         self.pads = [i for i in copper.items if i.kind == "pad"]
+        self.local = Local(copper)
         self.plan = Plan()
 
     # --- what is there
@@ -174,6 +178,24 @@ class _Stitcher:
         t = self.copper.candidate(a, b, self.width_of(net), layer, net)
         return self.copper.blocker(t, floor=self.floor) is None
 
+    def makes_neck(
+        self, net: str, track: tuple[Point, Point, str], via: Point | None = None
+    ) -> bool:
+        """Whether the track, and the via at its end, would make a neck in
+        net's copper (kforge.board.connection_width): a track that grazes
+        a pad of its own net does (dyad.ink main, J5:9's join beside
+        J5:10's corner)."""
+        a, b, layer = track
+        new: dict = {"track": (a, b, self.width_of(net))}
+        ring: dict | None = None if via is None else {"via": (via, self.via_of(net)[0])}
+        if self.local.made(net, layer, [new] + ([ring] if ring else [])):
+            return True
+        return ring is not None and any(
+            self.local.made(net, other, [ring])
+            for other in self.copper.board.order
+            if other != layer
+        )
+
     # --- adding
 
     def add(
@@ -185,7 +207,7 @@ class _Stitcher:
     ) -> None:
         """Add a track, a via, or both, as one group. Each goes first among
         the tracks, as pcbnew's board.Add put it, the track then the via."""
-        group: dict = {"label": label, "via": None, "track": None}
+        group: dict = {"label": label, "via": None, "track": None, "net": net}
         if track is not None:
             a, b, layer = track
             w = self.width_of(net)
@@ -194,7 +216,7 @@ class _Stitcher:
             self.copper.replace(None, item)
             self.routed.insert(0, item)
             self.plan.edits.append(AddTrack(a, b, w, layer, net))
-            group["track"] = [a[0], a[1], b[0], b[1]]
+            group.update(track=[a[0], a[1], b[0], b[1]], layer=layer, half=w // 2)
         if via is not None:
             width, drill = self.via_of(net)
             cand = self.copper.via_candidate(via, width, drill, net)
@@ -202,7 +224,7 @@ class _Stitcher:
             self.copper.replace(None, item)
             self.routed.insert(0, item)
             self.plan.edits.append(AddVia(via, width, drill, net))
-            group["via"] = [via[0], via[1]]
+            group.update(via=[via[0], via[1]], radius=width // 2)
         self.plan.added.append(group)
 
 
@@ -349,13 +371,17 @@ def _stranded(
             return ((p[0] - a[0]) ** 2 + (p[1] - a[1]) ** 2) ** 0.5
 
         for q in sorted((q for q in near if 0 < dist(q) <= reach), key=dist):
-            if s.track_fits(a, q, layer, net):
+            if s.track_fits(a, q, layer, net) and not s.makes_neck(net, (a, q, layer)):
                 s.add(net, label, track=(a, q, layer))
                 return True, members
     for a, ahalf in anchors:
         start = ahalf + s.via_of(net)[0] // 2 + STEP_NM
         for pos in around(a, start, ahalf + reach):
-            if s.via_blocker(pos, net) is None and s.track_fits(a, pos, layer, net):
+            if (
+                s.via_blocker(pos, net) is None
+                and s.track_fits(a, pos, layer, net)
+                and not s.makes_neck(net, (a, pos, layer), pos)
+            ):
                 s.add(net, label, via=pos, track=(a, pos, layer))
                 return True, members
     if s.in_pad_ok:
@@ -403,8 +429,10 @@ def _named(s: _Stitcher, target: dict, reach: int, have: int) -> None:
             continue
         start = half + s.via_of(net)[0] // 2 + STEP_NM
         for pos in around(centre, start, half + reach):
-            if s.via_blocker(pos, net) is None and s.track_fits(
-                centre, pos, layer, net
+            if (
+                s.via_blocker(pos, net) is None
+                and s.track_fits(centre, pos, layer, net)
+                and not s.makes_neck(net, (centre, pos, layer), pos)
             ):
                 s.add(net, label, via=pos, track=(centre, pos, layer))
                 break
