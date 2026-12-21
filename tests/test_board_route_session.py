@@ -27,12 +27,13 @@ def _route(tmp_path, monkeypatch, form: str):
     ses = FIX / ("qwiic-power-fresh.ses" if form == "fresh" else "qwiic-power-sda.ses")
     given = tmp_path / "given.dsn"
     java = tmp_path / "java"
-    # route runs java -jar JAR -de DSN -do SES ...
+    # route runs java [JVM options] -jar JAR -de DSN -do SES ...
     java.write_text(
         "#!/bin/sh\n"
         'case "$1" in\n'
         "  -version) echo 'openjdk version \"25.0.1\"' >&2 ;;\n"
-        f'  *) cp "$4" "{given}"; cp "{ses}" "$6" ;;\n'
+        '  *) while [ "$1" != -de ]; do shift; done\n'
+        f'     cp -f "$2" "{given}"; cp -f "{ses}" "$4" ;;\n'
         "esac\n"
     )
     java.chmod(java.stat().st_mode | stat.S_IEXEC)
@@ -43,6 +44,11 @@ def _route(tmp_path, monkeypatch, form: str):
     if form == "fresh":
         report = route(pcb, jar=jar, fresh=True)
     else:
+        # route --net leaves a net with nothing unconnected alone, and SDA
+        # is whole on the example: open it so the router is asked for it.
+        from kforge.board import unroute
+
+        unroute(pcb, nets=["SDA"])
         report = route(pcb, jar=jar, nets=["SDA"])
     after = routed_items(pcb)
     assert "(place U1 " in given.read_text()  # KiCad's export reached the router
