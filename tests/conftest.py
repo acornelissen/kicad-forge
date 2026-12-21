@@ -118,3 +118,12 @@ def l45(corpus) -> Path:
 @pytest.fixture
 def icarus() -> Path:
     return ICARUS
+
+
+@pytest.fixture
+def stock_footprints() -> Path:
+    """KiCad's own footprint folder, found as kforge finds it."""
+    from kforge.board import BUNDLED_FOOTPRINTS
+    from kforge.kicad import library_dir
+
+    return Path(library_dir("footprints") or BUNDLED_FOOTPRINTS)

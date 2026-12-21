@@ -277,16 +277,14 @@ def test_cli_refuses_a_placement_without_coordinates(tmp_path):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew  # reads the stock footprint library from KICAD10_FOOTPRINT_DIR or the macOS bundle path, which the KiCad 11 job has neither of
-def test_refresh_reloads_a_changed_library_footprint_and_keeps_its_place(tmp_path):
+def test_refresh_reloads_a_changed_library_footprint_and_keeps_its_place(
+    tmp_path, stock_footprints
+):
     """A library fix must reach the board without rebuilding it: a rebuilt
     board loses everything set only in the board file, such as its stackup."""
-    import os
     import shutil
 
-    from kforge.board import BUNDLED_FOOTPRINTS
-
-    stock = Path(os.environ.get("KICAD10_FOOTPRINT_DIR") or BUNDLED_FOOTPRINTS)
+    stock = stock_footprints
     lib = tmp_path / "t.pretty"
     lib.mkdir()
     shutil.copy(stock / "Resistor_SMD.pretty" / "R_0603_1608Metric.kicad_mod", lib)

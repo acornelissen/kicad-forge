@@ -321,20 +321,20 @@ def test_packing_keep_outs_come_from_a_drawing_and_keep_their_shape(tmp_path):
 
 
 @pytest.mark.kicad
-@pytest.mark.pcbnew  # reads the stock footprint library from KICAD10_FOOTPRINT_DIR or the macOS bundle path, which the KiCad 11 job has neither of
-def test_a_packed_part_s_box_covers_pads_its_courtyard_misses(tmp_path):
+def test_a_packed_part_s_box_covers_pads_its_courtyard_misses(
+    tmp_path, stock_footprints
+):
     """Imported footprints drew the courtyard round the body only; packed
     by courtyard, a part's pads landed on its neighbour's. A part's packing
     box is its courtyard and its pads together."""
-    import os
     import shutil
     from pathlib import Path
 
-    from kforge.board import BUNDLED_FOOTPRINTS, sync
+    from kforge.board import sync
     from kforge.board.place import board_layout
 
     fix = Path(__file__).parent / "fixtures"
-    stock = Path(os.environ.get("KICAD10_FOOTPRINT_DIR") or BUNDLED_FOOTPRINTS)
+    stock = stock_footprints
     lib = tmp_path / "t.pretty"
     lib.mkdir()
     fp = lib / "R_0603_1608Metric.kicad_mod"
