@@ -2405,6 +2405,13 @@ def _cmd_board_route(args: argparse.Namespace) -> int:
         return 0
     print(report.log)
     print(f"routed: {report.tracks} tracks, {report.vias} vias -> {args.pcb}")
+    if report.closed:
+        print("closed with a straight stub: " + ", ".join(report.closed))
+    if report.still_open:
+        print(
+            "the router could not close; lay it by hand: "
+            + ", ".join(report.still_open)
+        )
     if report.inside_edge:
         print(
             "inside the edge clearance, so out of the router's reach: "

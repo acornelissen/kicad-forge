@@ -12,6 +12,18 @@ sync` and then the gates.
 
 ## Unreleased
 
+- `board route` closes a pad the router left open with one straight
+  stub to the nearest point of a track of its own net, at the net class
+  width, when the stub keeps every rule kforge checks and KiCad's DRC
+  finds nothing new on it. No vias, no bends. The stub only closes a
+  gap too narrow for another track: no longer than the pad's half-extent
+  plus a class-width track with its clearance on both sides, plus the
+  target track's half width. The output lists each closed pad, and names
+  each pad it could not close, with the distance when it was over that
+  cap, so you lay it by hand. Freerouting 2.4.1 cannot end a
+  connection in the middle of an existing track: it lands at the
+  track's middle, finds no contact there, and deletes the trace again
+  on every pass. On MRBP that left R8:1 open below a locked hand route.
 - `board route --net` leaves a named net with nothing unconnected as it
   is, held like any other net, and names it. When every named net is
   whole, the router does not run and the board is unchanged. It used to

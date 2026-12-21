@@ -77,6 +77,18 @@ keep-outs. The same board then routes the same on both. A locked track
 always reaches the router fixed, also where KiCad joins it into one path
 with unlocked ones.
 
+After the router, route closes each pad still open on a net it routed
+with one straight stub to the nearest point of a same-net track, if the
+stub keeps every rule and KiCad's DRC finds nothing new on it, and only
+across a gap too narrow for another track: from the pad's centre, its
+half-extent plus a class-width track with its clearance on both sides plus
+the target track's half width. A wider gap is routing space, and route
+names the pad with the distance. Freerouting
+2.4.1 cannot end a connection in the middle of an existing track, so such
+a pad came back open every pass. The output lists each pad it closed
+("closed with a straight stub") and each one it could not ("the router
+could not close; lay it by hand").
+
 Freerouting runs with nothing sent off the machine: `-da` turns off its
 usage data, and its release check goes to a proxy on 127.0.0.1 that is
 not there.

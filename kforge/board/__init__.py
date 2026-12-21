@@ -66,6 +66,10 @@ class RouteReport:
     # with nets); when every named net is, the router did not run.
     complete: list[str] = field(default_factory=list)
     ran: bool = True
+    # Pads the router left open that route closed with a straight stub
+    # (_close_open_pads), and those it could not, as "REF:NUMBER".
+    closed: list[str] = field(default_factory=list)
+    still_open: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -1477,6 +1481,12 @@ def route(
         _put_back(routed, pcb)
     if "(zone" in pcb.read_text():
         refill_zones(pcb)
+    routed_nets = sorted(wanted) or sorted(
+        {land.net for p in design.parts.values() for land in p.lands if land.net}
+    )
+    closed, still_open = _close_open_pads(pcb, routed_nets)
+    if closed:
+        after = routed_items(pcb)
     log = summary[-3:]
     if dropped:
         log.append(
@@ -1489,7 +1499,39 @@ def route(
         log="\n".join(log),
         inside_edge=router.pads_inside_edge(design, edge),
         complete=complete,
+        closed=closed,
+        still_open=still_open,
     )
+
+
+def _close_open_pads(pcb: Path, nets: list[str]) -> tuple[list[str], list[str]]:
+    """Close what the router left open on nets with one straight stub a
+    pad, where the stub keeps every rule (kforge.board.close_plan, which
+    names the Freerouting 2.4.1 fault this works round), and hold each
+    stub to KiCad's DRC as stitch and fanout do (_checked): one a new
+    finding names, or that could have made a neck, comes out again.
+    Returns the pads closed and the pads still open. A board kforge cannot
+    read that way is left as the router left it, its open pads unnamed."""
+    from kforge.board.close_plan import plan_close
+    from kforge.board.edits import to_json
+
+    try:
+        plan = plan_close(pcb, nets)
+    except ForgeError:
+        return [], []
+    still_open = list(plan.open)
+    if not plan.edits:
+        return [], still_open
+    before = _before(pcb, {g["net"] for g in plan.added})
+    _run(
+        {"pcb": str(pcb), "edits": to_json(plan.edits), "seed_step": "close"},
+        "apply",
+    )
+    result = {"vias": 0, "tracks": len(plan.added), "unplaced": [], "added": plan.added}
+    report = _checked(pcb, result, before)
+    refused = {u.removesuffix(" (DRC)") for u in report.unplaced}
+    closed = [g["label"] for g in plan.added if g["label"] not in refused]
+    return closed, still_open + sorted(refused)
 
 
 def _whole_nets(pcb: Path, nets: list[str]) -> list[str]:
