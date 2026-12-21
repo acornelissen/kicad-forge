@@ -60,6 +60,11 @@ sync` and then the gates.
     error. The 3 mm reach, tuned on two boards, is gone; any other
     finding takes out only the via or track it names. "New" is against
     the board before the step with its pours filled afresh.
+    A neck whose two ends both lie on the copper's outline from before
+    (to 2 nm, the rounding of two readings of one point) is not new: the
+    copper there did not move, only where the fill's fracture bridge
+    runs. On KiCad 11 a widen on ICARUS rev A had reported one such neck
+    on GND, 0.6 mm from the nearest widened track.
   - `fixvias` moves a via any neck's finding could name (within the
     minimum of the neck), not the one this run's report happened to.
   - KiCad's report is the cross-check: a neck it reports that kforge's

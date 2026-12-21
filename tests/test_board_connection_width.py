@@ -124,6 +124,32 @@ def test_a_neck_the_search_could_have_reported_before_is_not_new():
     assert cw.new_necks(_found(crowded), _found(old, pairs=[crowded])) == []
 
 
+def test_a_neck_whose_ends_were_on_the_outline_before_is_not_new():
+    """ICARUS rev A, KiCad 11: a widen far from GND's copper on In2.Cu moves
+    where the outline's fracture bridge runs, and a neck crossing it is
+    found after only. Its ends were on the outline before, so the copper
+    there is as it was: the step did not make it."""
+    data = json.loads(
+        (Path(__file__).parent / "fixtures/board/necks-bridge.json").read_text()
+    )
+    limit = cw.flag_width(data["min_nm"], data["max_error_nm"])
+    before = cw.found_in("GND", "In2.Cu", [data["before"]], limit)
+    after = cw.found_in("GND", "In2.Cu", [data["after"]], limit)
+    bridge = [n for n in after.necks if n not in before.pairs]
+    assert [round(n.width) for n in bridge] == [46402]
+    assert cw.new_necks(after, before) == []
+
+
+def test_an_end_off_the_old_outline_by_more_than_rounding_is_new():
+    """Two readers of the same copper round each coordinate to a whole nm,
+    so a point can be up to 1.4 nm off; any more is copper that moved."""
+    edge = [(0, 0), (1 * MM, 0), (1 * MM, 1 * MM), (0, 1 * MM)]
+    before = cw.Found([], set(), {("GND", "F.Cu"): [edge]})
+    on = _neck(a=(0, 500_000), b=(1 * MM - 2, 500_000))
+    off = _neck(a=(0, 500_000), b=(1 * MM - 3, 500_000))
+    assert cw.new_necks(_found(on, off), before) == [off]
+
+
 def test_near_reaches_a_via_or_track_on_the_neck_s_layer():
     n = _neck(a=(0, 0), b=(50_000, 0))
     via = {"via": [0, 400_000], "radius": 200_000, "track": None}

@@ -25,13 +25,13 @@ from __future__ import annotations
 import json
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pyclipper
 
 from kforge import ForgeError
-from kforge.board.clearance import Rules, _seg_sq
+from kforge.board.clearance import Rules, _point_sq, _seg_sq
 from kforge.board.copper import (
     ARC_HIGH_DEF,
     DRC_EPSILON,
@@ -50,6 +50,14 @@ Point = tuple[int, int]
 # ADVANCED_CFG m_ExtraClearance (0.0005 mm by default), which KiCad adds to
 # its DRC epsilon before doubling it for a neck between two knockouts.
 EXTRA_CLEARANCE_NM = 500
+
+# How far a point of one reading of some copper can be from the outline of
+# another reading of the same copper. Each reader rounds every coordinate
+# to a whole nm, so the same vertex can be 1 nm off on each axis, sqrt(2)
+# nm apart: pcbnew's and kforge.board.copper's outlines of ICARUS rev A's
+# GND on In2.Cu have one 1.4 nm apart, and kforge.board.copper's on two
+# machines one 1 nm apart. The next whole nm up.
+ON_OUTLINE_NM = 2
 
 # How far round a new track or via the up-front check (made) merges its
 # net's copper. The copper is cut off there, which can change what the
@@ -127,6 +135,7 @@ class Found:
 
     necks: list[BoardNeck]
     pairs: set[BoardNeck]
+    outlines: dict[tuple[str, str], list[list[Point]]] = field(default_factory=dict)
 
 
 def necks(pcb: Path, nets: set[str] | list[str]) -> Found:
@@ -143,13 +152,22 @@ def necks(pcb: Path, nets: set[str] | list[str]) -> Found:
     sets = [(n, layer) for n in sorted(nets) for layer in _Board(pcb).order]
     d = neck_copper(pcb, sets)
     limit = flag_width(least, d["max_error"])
-    found, pairs = [], set()
+    out = Found([], set())
     for (net, layer), s in zip(sets, d["sets"]):
-        for chain in s["chains"]:
-            ring = [(p[0], p[1]) for p in chain]
-            found += [_neck(net, layer, k) for k in find_necks(ring, limit)]
-            pairs |= {_neck(net, layer, k) for k in neck_pairs(ring, limit)}
-    return Found(found, pairs | set(found))
+        one = found_in(net, layer, s["chains"], limit)
+        out.necks += one.necks
+        out.pairs |= one.pairs
+        out.outlines |= one.outlines
+    return out
+
+
+def found_in(net: str, layer: str, chains, limit: int) -> Found:
+    """The necks narrower than limit in one net's fractured copper on one
+    layer (chains of [x, y] in nm)."""
+    rings = [[(p[0], p[1]) for p in chain] for chain in chains]
+    found = [_neck(net, layer, k) for ring in rings for k in find_necks(ring, limit)]
+    pairs = {_neck(net, layer, k) for ring in rings for k in neck_pairs(ring, limit)}
+    return Found(found, pairs | set(found), {(net, layer): rings})
 
 
 def _neck(net: str, layer: str, k) -> BoardNeck:
@@ -158,10 +176,38 @@ def _neck(net: str, layer: str, k) -> BoardNeck:
 
 
 def new_necks(after: Found, before: Found) -> list[BoardNeck]:
-    """The necks in after that before could not have reported: necks whose
-    two ends were a pair before are where they were, whichever of a crowd
-    of them the search happens to report."""
-    return [n for n in after.necks if n not in before.pairs]
+    """The necks in after that the step made. Not one whose two ends were a
+    pair before, whichever of a crowd of them the search happens to report;
+    nor one whose two ends both lie on the outline before (within
+    ON_OUTLINE_NM): the copper at both ends is where it was, and only the
+    fracture moved, which a refill does to copper the step never touched
+    (ICARUS rev A on KiCad 11: GND's bridge on In2.Cu moved, and a 0.0464 mm
+    neck across it came with it)."""
+    return [
+        n for n in after.necks if n not in before.pairs and not _was_there(n, before)
+    ]
+
+
+def _was_there(neck: BoardNeck, before: Found) -> bool:
+    rings = before.outlines.get((neck.net, neck.layer), [])
+    return all(_on_outline(p, rings) for p in (neck.a, neck.b))
+
+
+def _on_outline(p: Point, rings: list[list[Point]]) -> bool:
+    most = ON_OUTLINE_NM * ON_OUTLINE_NM
+    for ring in rings:
+        for a, b in zip(ring, ring[1:] + ring[:1]):
+            if (
+                min(a[0], b[0]) - ON_OUTLINE_NM
+                <= p[0]
+                <= max(a[0], b[0]) + ON_OUTLINE_NM
+                and min(a[1], b[1]) - ON_OUTLINE_NM
+                <= p[1]
+                <= max(a[1], b[1]) + ON_OUTLINE_NM
+                and _point_sq(a, b, p) <= most
+            ):
+                return True
+    return False
 
 
 def zone_nets(pcb: Path) -> set[str]:
