@@ -2394,6 +2394,12 @@ def _cmd_board_route(args: argparse.Namespace) -> int:
     )  # fmt: skip
     print(report.log)
     print(f"routed: {report.tracks} tracks, {report.vias} vias -> {args.pcb}")
+    if report.inside_edge:
+        print(
+            "inside the edge clearance, so out of the router's reach: "
+            + ", ".join(report.inside_edge)
+            + " (lead them out first: kforge board fanout)"
+        )
     return 0
 
 

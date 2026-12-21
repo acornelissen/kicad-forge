@@ -1043,6 +1043,178 @@ def test_edge_keep_outs_that_do_not_add_up_are_refused():
         _as_kicad_10_exports(short, edge_clearance_mm=0.5)
 
 
+def _router_tokens(dsn: str) -> list[str]:
+    """The router's input as Freerouting reads it: its tokens, without the
+    file's own name and the exporter's version."""
+    dsn = re.sub(r"\(pcb [^\n]*\n", "", dsn, count=1)
+    dsn = re.sub(r'\(host_version "[^"]*"\)', "", dsn)
+    return re.findall(r'"[^"\n]*"|[()]|[^\s()]+', dsn)
+
+
+def test_kicad_11s_routing_and_zones_reach_the_router_as_kicad_10_writes_them():
+    """KiCad 11's export gives the router a board's existing routing in
+    another form than 10's: each track and via as protected wiring, which
+    Freerouting may not move (10 writes route, which it may), each track as
+    a wire of its own (10 joins a run of them into one path), every number
+    to 10 significant figures (10: 6), and a zone with a hole as one
+    outline with a zero-width cut to it (10: the outline and a window).
+    The router routed the same board differently on the two. Put as 10
+    writes it, 11's input is 10's, down to a locked track 10 hands over as
+    route because it carries on from an unlocked one."""
+    from kforge.board import _as_kicad_10_exports
+
+    k10 = (ROUTER_DSN / "wiring-10.dsn").read_text()
+    k11 = (ROUTER_DSN / "wiring-11.dsn").read_text()
+    zones = load_pcb(ROUTER_DSN / "wiring.kicad_pcb").zone_outlines
+    out = _as_kicad_10_exports(k11, edge_clearance_mm=0.5, zones=zones)
+    assert _router_tokens(out) == _router_tokens(k10)
+    assert _as_kicad_10_exports(k10, edge_clearance_mm=0.5, zones=zones) == k10
+
+
+def test_kicad_11s_routing_reaches_the_router_in_the_boards_own_order():
+    """KiCad 11 saves a track it was asked over its API to lock in another
+    place among the board's tracks than KiCad 10 does, so `route --net`
+    exported them in another order on 11; Freerouting, given the same
+    wiring in another order, routed the example's SDA and SCL another way.
+    The wiring goes to the router in the order the board had them."""
+    from kforge.board import _as_kicad_10_exports
+    from kforge.board.edits import routed_items
+
+    k10 = (ROUTER_DSN / "wiring-10.dsn").read_text()
+    k11 = (ROUTER_DSN / "wiring-11.dsn").read_text()
+    lines = k11.split("\n")
+    after = lines.index("  (wiring")
+    wiring = [i for i, ln in enumerate(lines) if ln.startswith("    (wire (path")]
+    vias = [i for i, ln in enumerate(lines) if i > after and ln.startswith("    (via ")]
+    for picked in (wiring, vias):
+        moved = [lines[i] for i in picked][::-1]
+        for i, ln in zip(picked, moved):
+            lines[i] = ln
+    shuffled = "\n".join(lines)
+    assert shuffled != k11
+    board = ROUTER_DSN / "wiring.kicad_pcb"
+    out = _as_kicad_10_exports(
+        shuffled, 0.5, load_pcb(board).zone_outlines, routed_items(board)
+    )
+    assert _router_tokens(out) == _router_tokens(k10)
+
+
+def test_dsn_holds_the_edge_clearance_off_the_outline_and_its_cutouts():
+    """Freerouting keeps its own 0.5 mm from the outline (its default
+    copper_to_edge_clearance_um) and only the default clearance from a
+    cutout, whatever the board asks: on the example with 1.0 mm asked for,
+    it ran four tracks 0.75 to 0.98 mm from the edge. The router is now
+    given the board's clearance as a class on the outline and on each
+    cutout, the same on KiCad 10's input and 11's."""
+    from kforge.board import _as_kicad_10_exports, _edge_clearance
+
+    for name in ("router-10.dsn", "router-11.dsn"):
+        dsn = _as_kicad_10_exports((ROUTER_DSN / name).read_text(), 1.0)
+        out = " ".join(_edge_clearance(dsn, 1.0).split())
+        assert "(clearance 1000 (type kforgeedge_default))" in out
+        boundary = out[out.index("(boundary") : out.index("(plane")]
+        assert boundary.endswith("(clearance_class kforgeedge) ) ")
+        (cutout,) = re.findall(
+            r'\(keepout "" \(polygon signal [^()]*\)(?: \([^()]*\))*\)', out
+        )
+        assert cutout.endswith("(clearance_class kforgeedge))")
+        # A rule area is not the edge: it keeps the clearance it had.
+        (area,) = re.findall(r"\(wire_keepout [^\n]*?\)\)", out)
+        assert "clearance_class" not in area
+
+
+def test_dsn_edge_clearance_follows_the_board_even_below_freeroutings_own():
+    """Freerouting's own 0.5 mm is too much for a board that asks 0.3 mm,
+    and none at all must stay none: the class says exactly what the board
+    says."""
+    from kforge.board import _as_kicad_10_exports, _edge_clearance
+
+    dsn = _as_kicad_10_exports((ROUTER_DSN / "router-10.dsn").read_text(), 0.5)
+    assert "(clearance 300 (type kforgeedge_default))" in _edge_clearance(dsn, 0.3)
+    assert "(clearance 0 (type kforgeedge_default))" in _edge_clearance(dsn, 0.0)
+    assert "(clearance 125.5 (type" in _edge_clearance(dsn, 0.1255)
+
+
+def test_route_names_the_pads_inside_the_edge_clearance():
+    """A pad on a net whose copper lies within the edge clearance cannot be
+    reached by the router, which keeps every trace that far from the edge
+    (Freerouting 2.4.1 has no exception for a pad): on the example at
+    2.0 mm, eight connections came back open. route names them, so they can
+    be fanned out first."""
+    from kforge.board.router import pads_inside_edge
+
+    ex = Path(__file__).parent.parent / "examples" / "qwiic-power"
+    design = load_pcb(ex / "qwiic-power.kicad_pcb")
+    assert pads_inside_edge(design, 0.5) == []
+    # J2's and J3's mounting pads are 0.725 mm from the edge, J1's shield
+    # 0.81 mm (KiCad's DRC with 1.0 mm asked for); D1 is 1.155 mm away.
+    at_1 = pads_inside_edge(design, 1.0)
+    assert {p.split(":")[0] for p in at_1} == {"J1", "J2", "J3"}
+    assert "J2:MP" in at_1 and "J3:MP" in at_1
+    assert {"D1:1", "D1:2"} <= set(pads_inside_edge(design, 2.0))
+
+
+@pytest.mark.kicad
+@pytest.mark.skipif(
+    not FREEROUTING.exists() or _java_major() < 25,
+    reason="needs Freerouting 2.4 cached and Java 25 (KFORGE_JAVA)",
+)
+def test_route_keeps_tracks_the_boards_edge_clearance_from_the_edge(tmp_path):
+    """The example with 1.0 mm asked from copper to the edge: Freerouting
+    held only its own 0.5 mm and left four tracks 0.75 to 0.98 mm from it,
+    each a copper_edge_clearance finding."""
+    import json
+    import shutil
+
+    from kforge.board import route
+    from kforge.kicad import drc_json
+
+    ex = Path(__file__).parent.parent / "examples" / "qwiic-power"
+    for suffix in (".kicad_pcb", ".kicad_pro"):
+        shutil.copy(ex / f"qwiic-power{suffix}", tmp_path / f"b{suffix}")
+    pro = tmp_path / "b.kicad_pro"
+    settings = json.loads(pro.read_text())
+    settings["board"]["design_settings"]["rules"]["min_copper_edge_clearance"] = 1.0
+    pro.write_text(json.dumps(settings, indent=2))
+    pcb = tmp_path / "b.kicad_pcb"
+    report = route(pcb, jar=FREEROUTING, passes=20, fresh=True)
+    routed = [
+        v["description"]
+        for v in drc_json(pcb)["violations"]
+        if v["type"] == "copper_edge_clearance"
+        and any(
+            i["description"].startswith(("Track", "Via", "Arc")) for i in v["items"]
+        )
+    ]
+    assert routed == []
+    assert {p.split(":")[0] for p in report.inside_edge} == {"J1", "J2", "J3"}
+
+
+def test_freerouting_is_run_with_no_way_out_to_the_network():
+    """Freerouting 2.4.1 sends usage data by default (allow_telemetry is
+    true in its user profile) and checks GitHub for a newer release on
+    every start. Its documented -da turns the first off; the second has
+    no switch, so its HTTP client is pointed at a proxy on this machine
+    that is not there."""
+    from kforge.board import _freerouting_command
+
+    cmd = _freerouting_command(
+        "java", Path("fr.jar"), Path("b.dsn"), Path("b.ses"), passes=7
+    )
+    jar = cmd.index("-jar")
+    assert cmd[:jar] == [
+        "java",
+        "-Dhttps.proxyHost=127.0.0.1",
+        "-Dhttps.proxyPort=9",
+        "-Dhttp.proxyHost=127.0.0.1",
+        "-Dhttp.proxyPort=9",
+    ]
+    assert cmd[jar:] == [
+        "-jar", "fr.jar", "-de", "b.dsn", "-do", "b.ses", "-mp", "7",
+        "--gui.enabled=false", "-da",
+    ]  # fmt: skip
+
+
 @pytest.mark.kicad
 def test_dsn_export_reports_each_pour_as_a_polygon_to_keep_clear(tmp_path):
     """A pour is copper the router cannot see as an obstacle: on dyad.ink Rev
@@ -2374,8 +2546,11 @@ def _router_input(tmp_path, pcb, monkeypatch, **route_args) -> str:
 
     tmp_path.mkdir(exist_ok=True)
     kept = tmp_path / "given.dsn"
-    # route runs java -jar JAR -de DSN ...: the DSN is the fourth argument.
-    java = _fake_java(tmp_path, f'cp "$4" "{kept}"; exit 1')
+    # route runs java [JVM options] -jar JAR -de DSN ...: the DSN follows -de.
+    java = _fake_java(
+        tmp_path,
+        f'while [ "$1" != -de ]; do shift; done; cp "$2" "{kept}"; exit 1',
+    )
     monkeypatch.setenv("KFORGE_JAVA", str(java))
     jar = tmp_path / "freerouting.jar"
     jar.write_bytes(b"")

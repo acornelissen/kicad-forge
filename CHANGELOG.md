@@ -12,6 +12,23 @@ sync` and then the gates.
 
 ## Unreleased
 
+- `board route` keeps copper the board's copper-to-edge clearance off
+  the outline and every cutout. Freerouting had held its own 0.5 mm from
+  the outline and only the default clearance from cutouts, so a board
+  asking more than 0.5 mm could come back with copper_edge_clearance
+  findings. On a board asking less (0.3 mm), the router now gets the extra
+  room. `route` names each pad on a net that sits inside that clearance:
+  the router cannot reach it. Fan those pads out first.
+- `board route` runs Freerouting with its usage data off (`-da`). Its
+  release check goes to a proxy on 127.0.0.1 that is not there. Nothing
+  about the board leaves the machine.
+- On KiCad 11, `board route` gives Freerouting the board's existing
+  tracks and vias as KiCad 10 does: as routing it may move (11 marks them
+  protected), with runs joined into paths and numbers to six figures. A
+  zone with a hole becomes a plane with a window again. Before this, a
+  route without `--fresh`, or with `--net`, could leave copper on 11 that
+  it would have moved on 10.
+
 ## 0.5.1 (2026-12-21)
 
 Upgrading from 0.5.0: no file format changes, but several routing

@@ -54,6 +54,26 @@ dangling, locked fanout vias included (KiCad's own cleanup skips locked ones).
 `kforge board route` also tells Freerouting `(control (via_at_smd off))`, which
 KiCad's export leaves unset, so it no longer drops vias inside SMD pads.
 
+The router keeps copper the board's copper-to-edge clearance
+(`min_copper_edge_clearance`) off the outline and every cutout. On its own,
+Freerouting would keep 0.5 mm from the outline and only the default
+clearance from a cutout, whatever the board asks. A custom
+`edge_clearance` rule is not passed on. A pad on a net that sits closer to
+the edge than that clearance (an edge connector, a part in a notch) cannot
+be reached by the router. `route` names those pads after it runs. Lead each
+one out of the band first with a locked stub (`kforge board fanout`, or by
+hand), and give the stub a rule that lets it sit there.
+
+On KiCad 11, route puts the export back into KiCad 10's form before
+Freerouting reads it: existing tracks and vias as routing the router may
+move (11 marks them protected), runs of tracks joined into paths, numbers
+to six figures, zones as planes with their holes as windows, and no edge
+keep-outs. The same board then routes the same on both.
+
+Freerouting runs with nothing sent off the machine: `-da` turns off its
+usage data, and its release check goes to a proxy on 127.0.0.1 that is
+not there.
+
 KiCad's export also drops a pad's own clearance (Pad Properties, Clearance
 Overrides). `board route` passes it on: a pad on no net (a fiducial) becomes
 a keep-out of the pad grown by its clearance, and a pad on a net gets a

@@ -163,6 +163,12 @@ echo "251101c3eeac22d7e7dfcf6796603279e5d1000283eb82d8f093780f7afc6aa9  $HOME/.c
 kforge's routing was written against that release. Another version may
 route differently or need a different Java.
 
+Freerouting sends usage data and asks GitHub for its latest release
+whenever it starts. kforge runs it with neither: it passes `-da`,
+Freerouting's switch for the usage data, and points Java's HTTP proxy
+at `127.0.0.1:9`, since the release check has no switch. Nothing about
+your board leaves the machine.
+
 ## Check it
 
 Run `kforge doctor` in a board repo:

@@ -33,6 +33,7 @@ from kforge.board.dxf import read_dxf
 from kforge.board.project import keep_frame, kept_frame
 from kforge.config import env
 from kforge.kicad import library_dir, refill_zones
+from kforge.model import ZoneOutline
 from kforge.sch.netlist import load_netlist_file
 
 BUNDLED_PYTHON = "/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/3.9/bin/python3"
@@ -52,6 +53,9 @@ class RouteReport:
     tracks: int
     vias: int
     log: str  # Freerouting's own summary lines
+    # Pads on a net within the edge clearance, which the router cannot
+    # reach (router.pads_inside_edge), as "REF:NUMBER".
+    inside_edge: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -688,6 +692,33 @@ def require_java() -> str:
     return exe
 
 
+# Freerouting's HTTP client is pointed here: a proxy on this machine that
+# nothing should be listening on, so its release check goes nowhere.
+_NO_PROXY = ("127.0.0.1", "9")
+
+
+def _freerouting_command(
+    java: str, jar: Path, dsn: Path, ses: Path, *, passes: int
+) -> list[str]:
+    """Freerouting 2.4.1 headless, with nothing sent off the machine. It
+    sends usage data unless told not to (allow_telemetry defaults to true
+    in its user profile): -da is its documented switch for that
+    (docs/command_line_arguments.md; GlobalSettings.applyCommandLineArguments).
+    It also asks GitHub for its latest release on every start
+    (VersionChecker, run from Freerouting.main), with no switch: the JVM's
+    proxy settings point that request at a port on this machine instead,
+    and Freerouting keeps a proxy the JVM was given
+    (NetworkProxyConfig.configure sets one only where none is set)."""
+    host, port = _NO_PROXY
+    return [
+        java,
+        f"-Dhttps.proxyHost={host}", f"-Dhttps.proxyPort={port}",
+        f"-Dhttp.proxyHost={host}", f"-Dhttp.proxyPort={port}",
+        "-jar", str(jar), "-de", str(dsn), "-do", str(ses),
+        "-mp", str(passes), "--gui.enabled=false", "-da",
+    ]  # fmt: skip
+
+
 def _no_vias_in_pads(dsn: str) -> str:
     """Tell Freerouting not to drop vias inside SMD pads. KiCad's export
     leaves via_at_smd unset, and the router's default puts them there."""
@@ -766,13 +797,78 @@ def _no_edge_keepouts(dsn: str, edge_clearance_mm: float) -> str:
     )
 
 
-def _zone_planes(dsn: str) -> str:
+def _um6(nm: int) -> str:
+    """A length as KiCad 10's export writes it: micrometres to six
+    significant figures (%.6g in specctra.h), never "-0"."""
+    text = f"{nm / 1000:.6g}"
+    return "0" if text == "-0" else text
+
+
+def _plane_rings(zone: ZoneOutline, layer: str) -> str:
+    """A zone's outline and its holes as KiCad 10's export writes a plane
+    (specctra_export.cpp, 10.0: the zone's first outline as drawn, each
+    hole a window), y up, closed."""
+
+    def ring(points) -> str:
+        nm = [(round(x * 1e6), round(y * 1e6)) for x, y in points]
+        nm.append(nm[0])
+        return "  ".join(f"{_um6(x)} {_um6(-y)}" for x, y in nm)
+
+    rings = zone.outline
+    text = f"(polygon {layer} 0  {ring(rings[0])})"
+    for hole in rings[1:]:
+        text += f"\n      (window (polygon {layer} 0  {ring(hole)}))"
+    return text
+
+
+def _drawn_zone(polygon: str, net: str, zones) -> ZoneOutline | None:
+    """The zone of zones whose outline KiCad 11 fractured into polygon, the
+    text of its `(polygon LAYER 0 x y ...)`: on net (11 names a zone with
+    no net @:no_net_N), on that layer, and with every corner it draws
+    among the polygon's (fracturing adds corners where it cuts to a hole,
+    and takes none away). None when no one zone's outline fits."""
+    words = polygon[len("(polygon ") : -1].split()
+    layer = words[0]
+    nums = words[2:]
+    corners = {
+        (round(float(x) * 1000), round(-float(y) * 1000))
+        for x, y in zip(nums[::2], nums[1::2])
+    }
+    netless = net.startswith("@:no_net_")
+    found = {
+        z.outline: z
+        for z in zones
+        if not z.is_keepout
+        and z.outline
+        and (not z.net if netless else z.net == net.strip('"'))
+        and _zone_on(z, layer)
+        and {(round(x * 1e6), round(y * 1e6)) for r in z.outline for x, y in r}
+        <= corners
+    }
+    return next(iter(found.values())) if len(found) == 1 else None
+
+
+def _zone_on(zone: ZoneOutline, layer: str) -> bool:
+    """Whether a zone declares a layer, as a board file writes its
+    layers: by name, F&B.Cu for both outer ones or *.Cu for all."""
+    outer = ("F.Cu", "B.Cu")
+    return any(
+        d == layer or d == "*.Cu" or (d == "F&B.Cu" and layer in outer)
+        for d in zone.layers
+    )
+
+
+def _zone_planes(dsn: str, zones=()) -> str:
     """KiCad 11's export gives the router each copper zone as protected
     wiring, `(wire (polygon ...)(net N)(type protect))`; KiCad 10's gave it
     as a plane, `(plane N (polygon ...))`, after the outline. Both are that
     net's copper to the router, but it routes them differently, so each
-    goes back to being a plane. The session KiCad 11 reads back skips
-    wiring polygons, so nothing changes on the way back."""
+    goes back to being a plane. 11 also fractures a zone with a hole into
+    one outline with a zero-width cut to it, where 10 writes the outline
+    as drawn and the hole as a window: given the board's zones (kforge's
+    own reading), the plane is written from the zone as 10 writes it. The
+    session KiCad 11 reads back skips wiring polygons, so nothing changes
+    on the way back."""
     at = dsn.find("\n  (wiring")
     if at == -1:
         return dsn
@@ -788,6 +884,11 @@ def _zone_planes(dsn: str) -> str:
         nets = [p[len("(net ") : -1] for p in parts if p.startswith("(net ")]
         if len(nets) != 1:
             raise ForgeError("the router's input has a zone with no net")
+        zone = _drawn_zone(parts[0], nets[0], zones)
+        if zone is not None:
+            planes.append(f"(plane {nets[0]} {_plane_rings(zone, parts[0].split()[1])}")
+            planes[-1] += "\n    )" if len(zone.outline) > 1 else ")"
+            continue
         windows = "".join(f"\n      {p}" for p in parts if p.startswith("(window "))
         planes.append(
             f"(plane {nets[0]} {parts[0]}" + (windows + "\n    )" if windows else ")")
@@ -803,11 +904,174 @@ def _zone_planes(dsn: str) -> str:
     return dsn[:after] + "".join(f"\n    {p}" for p in planes) + dsn[after:]
 
 
-def _as_kicad_10_exports(dsn: str, edge_clearance_mm: float) -> str:
+_WIRE = re.compile(
+    r"\(wire \(path (\S+) (\S+)  (\S+) (\S+)  (\S+) (\S+)\)"
+    r'\(net ("[^"\n]*"|[^\s()]+)\)\(type (\w+)\)\)'
+)
+_VIA = re.compile(r'\(via (?:"[^"\n]*"|\S+) [^()]*\(net (?:"[^"\n]*"|[^\s()]+)\)')
+
+
+def _nm_at(x: str, y: str) -> tuple[int, int]:
+    """A point of the router's input (micrometres, y up) in the board's
+    nanometres (y down)."""
+    return round(float(x) * 1000), round(-float(y) * 1000)
+
+
+def _in_board_order(items: list[str], order) -> list[str]:
+    """The router's tracks, or its vias, in the order the board has them
+    (order: kforge.board.edits.routed_items of the board, in file order).
+    KiCad 10 keeps a board's order through route's edits; KiCad 11 saves a
+    track it was asked over its API to lock in another place, and
+    Freerouting given the same wiring in another order routes it another
+    way. An item the board does not have keeps its place after the rest."""
+    places: dict[tuple, list[int]] = {}
+    for i, r in enumerate(order):
+        key = (r.net, r.at) if r.kind == "via" else (r.net, r.ends)
+        places.setdefault(key, []).append(i)
+
+    def key_of(item: str) -> tuple:
+        m = _WIRE.fullmatch(item)
+        if m:
+            _, _, x0, y0, x1, y1, net, _ = m.groups()
+            return (net.strip('"'), (*_nm_at(x0, y0), *_nm_at(x1, y1)))
+        words = item.split()
+        net = item[item.rindex("(net ") + 5 : item.rindex(")(type")]
+        return (net.strip('"'), _nm_at(words[2], words[3]))
+
+    ranked = []
+    for n, item in enumerate(items):
+        found = places.get(key_of(item))
+        ranked.append((found.pop(0) if found else len(order) + n, item))
+    return [item for _, item in sorted(ranked)]
+
+
+def _routing_as_kicad_10(dsn: str, order=()) -> str:
+    """KiCad 11's export writes the board's tracks and vias as protected
+    wiring, which Freerouting may not move, and each track as a wire of its
+    own (specctra_export.cpp, 11.0.0-rc1). 10 writes them as route, which
+    it may, and joins each run of tracks in the board's order that carries
+    on from the last (same net, width and layer, starting where it ended)
+    into one path, of the kind of the run's first track: a locked track
+    goes over as fix, or as route if it carries on from an unlocked one.
+    Both are put as 10 writes them, in the board's order (order, as
+    _in_board_order takes it) where it is given."""
+    at = dsn.find("\n  (wiring")
+    if at == -1:
+        return dsn
+    start = at + len("\n  ")
+    end = _dsn_end(dsn, start)
+    wires, vias = [], []
+    for a, b in _dsn_blocks(dsn, start + 1, end - 1):
+        item = dsn[a:b]
+        if _WIRE.fullmatch(item):
+            wires.append(item)
+        elif _VIA.match(item):
+            if item.endswith("(type protect))"):
+                item = item[: -len("(type protect))")] + "(type route))"
+            vias.append(item)
+        else:
+            raise ForgeError(
+                "the router's input has wiring KiCad 11 does not write: " + item[:60]
+            )
+    if order:
+        wires, vias = _in_board_order(wires, order), _in_board_order(vias, order)
+    paths: list[list] = []  # layer, width, net, kind, points
+    for m in (_WIRE.fullmatch(item) for item in wires):
+        if m is None:
+            raise ForgeError("the router's input lost a track")
+        layer, width, x0, y0, x1, y1, net, kind = m.groups()
+        last = paths[-1] if paths else None
+        if last and last[:3] == [layer, width, net] and last[4][-1] == (x0, y0):
+            last[4].append((x1, y1))
+        else:
+            kind = "fix" if kind == "fix" else "route"
+            paths.append([layer, width, net, kind, [(x0, y0), (x1, y1)]])
+    text = []
+    for layer, width, net, kind, points in paths:
+        path = "  ".join(f"{x} {y}" for x, y in points)
+        text.append(f"(wire (path {layer} {width}  {path})(net {net})(type {kind}))")
+    body = "".join(f"\n    {w}" for w in text + vias)
+    return dsn[:start] + "(wiring" + body + "\n  )" + dsn[end:]
+
+
+_FIGURES = re.compile(r'"[^"\n]*"|(?<=[\s(])-?\d+\.\d+(?=[\s)]|$)')
+
+
+def _six_figures(dsn: str) -> str:
+    """KiCad 10's export writes a length to six significant figures, 11's
+    to ten (FormatDouble2Str in 11.0.0-rc1's specctra.h): 1244.998, where
+    10 wrote 1245. Each number 11 writes with more than six goes back to
+    six; a part's place, which both write in full, is left as it is."""
+
+    def six(m: re.Match) -> str:
+        text = m.group(0)
+        if text.startswith('"'):
+            return text
+        digits = text.lstrip("-").replace(".", "").lstrip("0")
+        if len(digits) <= 6:
+            return text
+        out = f"{float(text):.6g}"
+        return "0" if out == "-0" else out
+
+    lines = dsn.split("\n")
+    for i, line in enumerate(lines):
+        if not line.lstrip().startswith("(place "):
+            lines[i] = _FIGURES.sub(six, line)
+    return "\n".join(lines)
+
+
+def _as_kicad_10_exports(dsn: str, edge_clearance_mm: float, zones=(), order=()) -> str:
     """The router's input as KiCad 10 writes it, from either KiCad's
     export: route's behaviour was set and proven on KiCad 10's, and the
-    same board routes the same on both. KiCad 10's own is left as it is."""
-    return _zone_planes(_no_edge_keepouts(dsn, edge_clearance_mm))
+    same board routes the same on both. KiCad 10's own is left as it is.
+    zones are the board's zones as kforge reads them, for the planes, and
+    order its tracks and vias (edits.routed_items), for the wiring."""
+    m = _EXPORTER_MAJOR.search(dsn)
+    if not m or int(m.group(1)) < 11:
+        return dsn
+    dsn = _zone_planes(_no_edge_keepouts(dsn, edge_clearance_mm), zones)
+    return _six_figures(_routing_as_kicad_10(dsn, order))
+
+
+_EDGE_CLASS = "kforgeedge"
+_CUTOUT = re.compile(r'(\(keepout "" \(polygon signal 0 [^()]*\))\)')
+
+
+def _edge_clearance(dsn: str, edge_clearance_mm: float) -> str:
+    """Tell the router to keep copper the board's copper-to-edge clearance
+    off the outline and off each cutout, from either KiCad's export as
+    KiCad 10 writes it (_as_kicad_10_exports).
+
+    Without it Freerouting 2.4.1 holds its own 0.5 mm from the outline
+    (copper_to_edge_clearance_um, applied when the outline has no
+    clearance class, which KiCad never gives it) and only the default
+    clearance from a cutout, whatever the board asks. So the outline and
+    every cutout (each `(keepout "" (polygon signal ...))` KiCad writes)
+    get a clearance class of their own, made in the structure's rule as
+    the clearance between it and the default class: a class must be made
+    there, as the outline and keep-outs are read before the network's
+    classes, and each net class made later starts as a copy of the
+    default's, so holds it too (Structure.setClearanceRule and
+    ClearanceMatrix.appendClass, Freerouting 2.4.1)."""
+    um = f"{round(edge_clearance_mm * 1000, 3):g}"
+    start = dsn.find("(boundary")
+    end = dsn.find("\n  (placement")
+    rule = dsn.rfind("\n    (rule", 0, end)
+    if start == -1 or end == -1 or rule == -1:
+        raise ForgeError("the router's input is not laid out as KiCad writes it")
+    rule_end = _dsn_end(dsn, rule + 5)
+    dsn = (
+        dsn[: rule_end - 1].rstrip()
+        + f"\n      (clearance {um} (type {_EDGE_CLASS}_default))\n    )"
+        + dsn[rule_end:]
+    )
+    outline_end = _dsn_end(dsn, start)
+    dsn = (
+        dsn[: outline_end - 1].rstrip()
+        + f"\n      (clearance_class {_EDGE_CLASS})\n    )"
+        + dsn[outline_end:]
+    )
+    return _CUTOUT.sub(rf"\1 (clearance_class {_EDGE_CLASS}))", dsn)
 
 
 def _edge_clearance_mm(pcb: Path) -> float:
@@ -854,6 +1118,22 @@ def _keep_clear(dsn: str, pads: list[dict], pours: Sequence[dict] = ()) -> str:
     if not head.endswith(")"):
         raise ForgeError("the router's input is not laid out as KiCad writes it")
     return head[:-1].rstrip() + "\n" + lines + "  )" + dsn[end:]
+
+
+def _router_input(exported: str, design, edge_clearance_mm: float, order=()) -> str:
+    """What Freerouting is given, from either KiCad's Specctra export of
+    the board: put as KiCad 10 writes it, then what kforge adds. order is
+    the board's tracks and vias (edits.routed_items) before route's edits."""
+    from kforge.board import router
+
+    text = _as_kicad_10_exports(
+        exported, edge_clearance_mm, design.zone_outlines, order
+    )
+    text = _no_vias_in_pads(_edge_clearance(text, edge_clearance_mm))
+    text = _keep_clear(
+        text, router.keep_clear_pads(design), router.pour_outlines(design)
+    )
+    return _pin_clearances(text, router.own_clearance_pins(design))
 
 
 def _dsn_name(name: str) -> str:
@@ -1010,6 +1290,7 @@ def route(
         _require(pcb, nets=nets)
     java = require_java()
     design = load_pcb(pcb)
+    edge = _edge_clearance_mm(pcb)
     items = routed_items(pcb)
     wanted = set(nets)
     # The board the router starts from and its session goes back into:
@@ -1053,21 +1334,10 @@ def route(
         given = _copy_board(pcb, work / "router")
         apply(given, start + ([Remove(tuple(unseen))] if unseen else []))
         backend.run({"pcb": str(given), "dsn": str(dsn)}, "export_dsn")
-        text = _pin_clearances(
-            _keep_clear(
-                _no_vias_in_pads(
-                    _as_kicad_10_exports(dsn.read_text(), _edge_clearance_mm(pcb))
-                ),
-                router.keep_clear_pads(design),
-                router.pour_outlines(design),
-            ),
-            router.own_clearance_pins(design),
-        )
-        dsn.write_text(text)
+        dsn.write_text(_router_input(dsn.read_text(), design, edge, items))
         try:
             r = subprocess.run(
-                [java, "-jar", str(jar), "-de", str(dsn), "-do", str(ses),
-                 "-mp", str(passes), "--gui.enabled=false"],
+                _freerouting_command(java, jar, dsn, ses, passes=passes),
                 capture_output=True, text=True, check=False, timeout=timeout_s,
             )  # fmt: skip
         except subprocess.TimeoutExpired:
@@ -1123,6 +1393,7 @@ def route(
         tracks=sum(i.kind == "segment" for i in after),
         vias=sum(i.kind == "via" for i in after),
         log="\n".join(log),
+        inside_edge=router.pads_inside_edge(design, edge),
     )
 
 

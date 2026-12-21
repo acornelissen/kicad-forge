@@ -18,7 +18,8 @@ import re
 import pyclipper
 
 from kforge.model import Design, Land, Part
-from kforge.model.vias import absolute_point
+from kforge.model.outline import box_gap_to_edge
+from kforge.model.vias import absolute_pad_center, absolute_point, box_half_extents
 
 POUR_EDGE_NM = 600_000  # the open strip inside a pour's outline
 
@@ -158,6 +159,28 @@ def own_clearance_pins(design: Design) -> list[dict]:
                     "clearance_um": _um(_nm(land.clearance_mm)),
                 }
             )
+    return out
+
+
+def pads_inside_edge(design: Design, edge_mm: float) -> list[str]:
+    """The pads on a net whose copper comes nearer the board edge than
+    edge_mm, as "REF:NUMBER". The router keeps every trace that far from
+    the edge and Freerouting 2.4.1 makes no exception for a pad (its board
+    outline is an obstacle to everything), so it cannot reach these: a
+    fanout stub has to lead out of the band first. Measured from the box
+    that holds the pad, which can only make a pad look nearer, never
+    farther."""
+    out = []
+    for part in _by_reference(design):
+        for land in part.lands:
+            if land.net is None or land.pad_type == "np_thru_hole":
+                continue
+            hw, hh = box_half_extents(land)
+            cx, cy = absolute_pad_center(part, land)
+            gap = box_gap_to_edge(design, cx, cy, hw, hh)
+            name = f"{part.ref}:{land.number}"
+            if gap is not None and gap < edge_mm - 1e-6 and name not in out:
+                out.append(name)
     return out
 
 
