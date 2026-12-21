@@ -12,289 +12,247 @@ sync` and then the gates.
 
 ## Unreleased
 
-- **The check after `stitch` and `fanout` takes out every group near a
-  new finding.** DRC names different items of one finding from run to
-  run, so the check could keep a via one run and take it out the next.
-  It now takes out every added via and track within 3 mm of any item a
-  new finding names, the reach `widen` already uses. The reach is tuned,
-  not guaranteed: ICARUS rev A now stitches to the same bytes on 5 of 5
-  runs (it gave two boards before), at the cost of one more pour-island
-  via taken out there; MRBP and dyad.ink come out unchanged.
-- **PCB-ARMED fails a net class with a 0 mm track width.** A class written
-  with a zero width routes tracks with no copper. The finding is keyed
-  `netclass:<name>` and says to set the width in Board Setup > Net Classes.
-  A class that sets no width inherits Default's, as KiCad does, and is not
-  flagged. IDEN45's timer v5 Default class newly fails.
-- **`kforge board stitch` finds the stranded copper itself, so the same
-  board gets the same edits every run.** It took its targets from KiCad's
-  DRC, which names either end of a missing connection, in any order, from
-  run to run: five runs on one board gave two boards. kforge now reads
-  which of a net's copper is joined as KiCad's connectivity joins it
-  (`kforge.board.connectivity`: pads, tracks, vias and the saved pour
-  fills), takes the cluster holding the most pour as the plane, and
-  stitches every other cluster once: from its first pad or track end,
-  then its others in turn where that one is boxed in, and never by a
-  track to copper of its own cluster. A connector's pads that share a
-  number are each found by their own id. KiCad's DRC only checks the
-  reading: where it counts other missing connections, or calls two items
-  apart that kforge finds joined, stitch refuses rather than guess. What
-  changed for a board, on KiCad 10, on copies of the case-study boards
-  with their plane nets' vias removed (12 cases):
-  - kforge's reading agreed with KiCad's DRC on all 20 such copies, three
-    DRC runs each, and on the boards as they are.
-  - Five runs gave one board on 11 cases, where the old step gave two
-    boards in two runs on 7 of the 9 it ran twice. On ICARUS rev A,
-    three runs gave two:
-    the board stitch hands DRC is the same, but KiCad's own
-    connection_width finding on one via comes and goes between DRC runs,
-    and the check that takes out what DRC flags follows it.
-  - Fewer unconnected items left on 7 (MRBP GND 4 to 0, dyad.ink main
-    GND 201 to 193), the same on 5; no new spacing finding. Fewer tracks:
-    a cluster is stitched once, not once for each end DRC names. More of
-    the stubs left where vias were taken out stay dangling (ICARUS Rev
-    A.2 display VLED 5 to 21 of 27).
+## 0.5.1 (2026-12-21)
 
-- **`kforge board stitch` decides in kforge, as KiCad's DRC would, and
-  runs on KiCad 11.** KiCad's DRC still names the stranded pads and
-  track ends; kforge now finds each one's island, the nearby copper to
-  join and the via spot from the board file (`kforge.board.stitch_plan`,
-  on `kforge.board.clearance`), and the backend only adds what it picks,
-  with a new edit, `AddVia`, and `AddTrack`. Pour islands are found in
-  the fill kicad-cli saves. The SWIG stitch mode is gone, `board stitch`
-  joins the commands `kforge doctor` lists for KiCad 11, and `fixvias
-  --plane-net` runs there too. What changed for a board:
-  - A via spot is held to the board's own rules: its net classes (the
-    larger of the two nets'), hole clearance, hole to hole, edge
-    clearance, rule areas and custom rules. The old step used one
-    clearance, a fixed 0.5 mm edge and 0.25 mm between holes, and KiCad's
-    DRC then took out what broke a rule it did not know. Old against new
-    on KiCad 10, on copies of the case-study boards with their plane nets'
-    vias removed: of 563 vias and tracks, 434 the same, 108 that DRC took
-    out of the old step's work now placed and kept, 18 kept by both at
-    another spot, 3 the old step tried and DRC took out now reported
-    unplaced up front; no new DRC finding either way.
-  - `--clearance` now defaults to none, as for widen and fixvias: given,
-    it is a floor on the copper clearances KiCad's rules give; it used to
-    replace them, at the nets' class clearance.
+Upgrading from 0.5.0: no file format changes, but several routing
+commands now follow the board's own rules and net classes where they
+used one fixed number.
+- `--clearance` on `widen`, `fixvias`, `stitch` and `fanout` is now an
+  optional floor on the clearances the board's rules give, and defaults
+  to none. It used to replace them. Drop it unless you want a margin
+  beyond the rules.
+- Vias and tracks take their net class's size by default: `stitch` and
+  `fanout` (vias and tracks), `fixvias` (a via grows to its own class's
+  via, not Default's) and `join` (`--width`, was 0.25 mm). `fanout`'s
+  `--width` was 0.15 mm. `stitch` tracks were 0.25 mm; `--track` sets
+  one width for all of them.
+- `stitch` and `fanout` refuse a net class with a 0 mm via or track, and
+  `join` a 0 mm track, naming the net: set the size in Board Setup > Net
+  Classes.
+- `fanout` and `join` refuse a `--width` below the board's minimum track
+  width (KiCad's 0.2 mm where the project sets none).
+- PCB-ARMED now fails a net class with a 0 mm track width, keyed
+  `netclass:<name>`. Set the width, or accept the finding. A class that
+  sets no width inherits Default's and is not flagged.
+- `widen` often picks a width one step (0.05 mm) wider, because a track
+  may now sit as near other copper as DRC allows; a few come out a step
+  narrower. Review the diff.
+
+- **On KiCad 11 every board command but `board labels` now runs.**
+  `widen`, `fixvias`, `stitch`, `fanout`, `join`, `sync` and `place` join
+  `unroute`, `clean` and `route`, and `kforge doctor` lists them. Checked
+  on 11.0.0-rc1 only; KiCad 10 stays fully supported, with the changes
+  listed under Upgrading. kforge now decides these edits itself, from the board
+  file and KiCad's own rules, and the backend only adds, moves or removes
+  what it is told, so KiCad 10 and 11 run the same steps. `board place`
+  needs no KiCad at all. `board labels` still needs KiCad 10's pcbnew.
+
+- **`kforge board widen` follows KiCad's DRC and gives the same board each
+  run.**
+  - kforge works out the clearance KiCad's DRC applies between two items
+    (board minimum, net classes, local pad, footprint and zone clearances,
+    the custom rules it can evaluate) and whether new copper collides,
+    with KiCad's own shapes and rounding. On 50,370 probe pairs across
+    the example, dyad.ink, MRBP, ICARUS and IDEN45 boards it agrees with
+    pcbnew to the nanometre. On 452 tracks set to the widest width it
+    allows, DRC flags none for clearance.
+  - A track may sit as near other copper as DRC passes. Over 47 runs,
+    243 tracks came out wider than before, most by one step, up to 0.45
+    mm on ICARUS (edge clearance 0.3 mm) and IDEN45's timer (clearances
+    0); 1 came out a step narrower, where the old step had left a DRC
+    finding. No run left a clearance finding the old step did not.
+  - A hole keeps the board's hole clearance, a no-track rule area keeps
+    the whole width of the track out (it kept only the centre line), and
+    a footprint's own keepout counts.
+  - `--clearance` is a floor on every clearance; KiCad's rules always
+    apply.
+  - A custom rule kforge cannot settle for a track counts as in the way,
+    and one it cannot read is refused before anything is written.
+  - Copper never touches another net's, even where the board's
+    clearances are all 0 (IDEN45's timer).
+  - A widen with nothing to change writes nothing.
+  - KiCad 10's DRC names different items of one finding from run to run,
+    so a widen could step back a different track each time. It now steps
+    back every widened track within 3 mm of any item of a new spacing
+    finding. The 3 mm is tuned, not guaranteed: 4 of 4 runs gave identical
+    files on dyad.ink half-b and ICARUS rev A, where 1 mm and 2 mm did
+    not; another board may need more. Some tracks come out a step
+    narrower than a run that happened to name the nearest one.
+  - When the refill cuts a connection, the widened tracks near what it cut
+    off step back until the channel opens. On MRBP, VBUS at 0.8 and 1.0 mm
+    cut a GND pad off its pour; that one track is now held at 0.5 mm and
+    the pad stays connected.
+
+- **`kforge board fixvias` follows the board's own rules.**
+  - A via is held to the board's hole clearance, hole to hole, edge
+    clearance, net classes, rule areas that forbid vias and the custom
+    rules kforge can evaluate. The old step used a fixed 0.25 mm between
+    holes: on ICARUS a2-main, whose setup asks 0.28 mm, it left a via
+    0.2507 mm from another hole and DRC flagged it. A back-drilled or
+    post-machined via or pad is refused.
+  - `--clearance` defaults to none (see Upgrading).
+  - A via grows to its own net class's via, as the help always said.
+  - A via grown where it stands is checked as a new one is: if it would
+    collide it moves like a crowded via, and if no spot is found it keeps
+    its size and is reported. It used to grow unchecked.
+  - A pad with no copper (a paste window over an exposed pad) no longer
+    counts as an SMD pad a via sits in.
+  - A via both resized and taken out on a plane net counts once.
+  - `--plane-net` runs `stitch` afterwards, on KiCad 10 or 11.
+
+- **`kforge board stitch` follows the board's rules and gives the same
+  board each run.**
+  - KiCad's DRC names either end of a missing connection, in any order,
+    from run to run, so five runs on one board gave two boards. kforge
+    now reads which copper of a net is joined as KiCad does (pads,
+    tracks, vias and the saved pour fills), takes the cluster holding the
+    most pour as the plane, and stitches every other cluster once: from
+    its first pad or track end, then its others where that one is boxed
+    in, and never by a track to copper of its own cluster. DRC only
+    checks the reading: where it counts other missing connections, or
+    calls two items apart that kforge finds joined, stitch refuses
+    rather than guess.
+  - On copies of the case-study boards with their plane nets' vias
+    removed (12 cases), five runs gave one board on 11, where the old
+    step gave two boards on 7 of the 9 it ran twice. ICARUS rev A gave
+    two in three runs: KiCad's own `connection_width` finding on one via
+    comes and goes between DRC runs. Fewer unconnected items on 7 (MRBP
+    GND 4 to 0, dyad.ink main GND 201 to 193), the same on 5; no new
+    spacing finding; fewer tracks, since a cluster is stitched once.
+    More of the stubs left where vias were taken out stay dangling
+    (ICARUS Rev A.2 display VLED 5 to 21 of 27).
+  - A via spot is held to the board's net classes (the larger of the two
+    nets'), hole clearance, hole to hole, edge clearance, rule areas and
+    custom rules. The old step used one clearance, a fixed 0.5 mm edge
+    and 0.25 mm between holes, and DRC took out what broke a rule it did
+    not know. On those copies, of 563 vias and tracks, 434 are the same,
+    108 that DRC took out of the old step's work are now placed and kept,
+    18 are kept at another spot, and 3 are reported unplaced up front;
+    no new DRC finding either way.
+  - Each via and track takes its own net's class size. `--track` (new)
+    gives one track width for every net; a class with a 0 mm via or track
+    is refused (the old step drew 0 mm tracks on IDEN45's timer board).
+    On the case-study boards the vias are unchanged and tracks follow
+    their class (0.1 to 0.8 mm); unconnected counts are the same but for
+    ICARUS rev B, where a 0.3 mm track no longer fits three joins a
+    0.25 mm one did (289 to 290 unconnected).
   - A track end DRC names at a via of its own net is joined to the next
     nearest copper; the old step drew a track 1 nm long to that via.
-  - Each via and track takes its own net's class via and track width,
-    as KiCad's router does; a via took the largest class via of all the
-    nets stitched, and a track was always 0.25 mm. `--track` (new) gives
-    one width for every net. A class that sets a via or track width of
-    0 mm is refused, naming the net, where stitch drew 0 mm tracks on
-    IDEN45's timer board. On the case-study boards the vias are
-    unchanged and the tracks follow their class (0.1 to 0.8 mm); the
-    unconnected counts are the same but for ICARUS rev B, which has no
-    pours, where a 0.3 mm track no longer fits three joins a 0.25 mm one
-    did and one more pad is left unconnected (289 to 290).
-  - `kforge.board.net_clearance` and `net_via` are gone: nothing used
-    them once `--clearance` became a floor and each via took its own
-    net's class.
-  - A via or track stitch or fanout adds that bridges a solder mask
-    opening (KiCad's `solder_mask_bridge`) is taken out again and
-    reported, as one that breaks a clearance is; IDEN45's timer board,
-    whose class via is 5 mm, kept one.
+  - After the edits, the check takes out every added via and track within
+    3 mm of any item a new finding names (the reach `widen` uses), since
+    DRC names different items from run to run. ICARUS rev A now stitches
+    to the same bytes on 5 of 5 runs, at the cost of one more pour-island
+    via taken out; MRBP and dyad.ink are unchanged.
+  - A via or track that bridges a solder mask opening
+    (`solder_mask_bridge`) is taken out again and reported, as one that
+    breaks a clearance is. IDEN45's timer board, whose class via is 5 mm,
+    kept one before.
 
-- **`kforge board fanout` decides in kforge and runs on KiCad 11.**
-  `kforge.board.fanout_plan` picks every escape track and via from the
-  board file, on `kforge.board.clearance`, with the old step's order,
-  angles and lengths; the backend only adds them, with `AddTrack` and
-  `AddVia`, which take a new `locked` field. The SWIG fanout mode is
-  gone, and `board fanout` joins the commands `kforge doctor` lists for
-  KiCad 11. What changed for a board:
-  - Each stub and via is held to the board's own rules (net classes,
-    hole clearance, hole to hole, edge clearance, custom rules), where
-    the old step used one 0.2 mm clearance, counted touching as a hit,
-    and left KiCad's DRC to take out what broke a rule it did not know.
-    Old against new on KiCad 10, at `--width 0.15`, on copies of the
-    case-study boards' fine-pitch parts: routed, 134 vias became 158 and
-    DRC take-outs 13 became 5; with the tracks removed, 363 became 465
-    and 18 became 4. Of 1,231 pads, 912 got the same stub, 149 a stub at
-    another spot, 145 a stub where the old step placed none or DRC took
-    it out; of 19 the old step placed and kept that are now left, 9 sit
-    where a neighbour's new via went, 8 are on IDEN45's timer, whose
-    Default class via is 5 mm, and 2 are within a pour's own 0.25 mm
+- **`kforge board fanout` follows the board's rules.**
+  - Each stub and via is held to the board's net classes, hole
+    clearance, hole to hole, edge clearance and custom rules. The old
+    step used one 0.2 mm clearance, counted touching as a hit, and left
+    DRC to take out what broke a rule it did not know. At `--width 0.15`
+    on the case-study boards' fine-pitch parts, routed: 134 vias became
+    158 and DRC take-outs 13 became 5; with the tracks removed, 363
+    became 465 and 18 became 4. Of 1,231 pads, 912 got the same stub,
+    149 a stub at another spot, 145 a stub where the old step placed none
+    or DRC took it out. Of 19 the old step placed and kept that are now
+    left, 9 sit where a neighbour's new via went, 8 are on IDEN45's
+    timer (Default class via 5 mm) and 2 are within a pour's own 0.25 mm
     clearance. No new DRC finding but the dangling vias a fanout leaves.
-  - `--width` defaults to each net's class track width (it was 0.15 mm)
-    and `--clearance` to none: given, it is a floor on the board's
-    rules. A class that gives a 0 mm track or via is refused, naming the
-    net.
+  - `--width` defaults to each net's class track width and `--clearance`
+    to none; a 0 mm class track or via, and a `--width` under the board's
+    minimum track width, are refused (see Upgrading). Every stub under
+    the minimum had been a `track_width` finding.
   - A pad with no copper layer, such as a paste-only aperture, no longer
-    counts as copper, where it pushed a via off its spot.
-  - A `--width` under the board setup's minimum track width (KiCad's
-    0.2 mm where the project sets none) is refused, naming the minimum:
-    every such stub was a `track_width` finding.
+    counts as copper and no longer pushes a via off its spot.
+  - A via or track that bridges a solder mask opening is taken out, as
+    for stitch.
 
-- **`kforge board join` decides in kforge and runs on KiCad 11.**
-  `kforge.board.join_plan` picks the tracks from the board file, with the
-  old step's leads along each part's own axis and its mirror pairing; the
-  backend only adds them, with `AddTrack`. The SWIG join mode is gone,
-  and `board join` joins the commands `kforge doctor` lists for KiCad 11.
-  On dyad.ink's seven hinge-flex boards the result is byte for byte the
-  old one. What changed for a board:
-  - `--width` defaults to each net's class track width (it was 0.25
-    mm), refuses a class of 0 mm, and refuses a width under the board's
-    minimum track width. On the dyad.ink boards the class widths are the
-    widths their build passes.
+- **`kforge board join` follows the board's rules.** The leads still run
+  along each part's own axis with its mirror pairing; on dyad.ink's seven
+  hinge-flex boards the result is byte for byte the old one.
+  - `--width` defaults to each net's class track width, and a class of
+    0 mm or a width under the board's minimum is refused. On the dyad.ink
+    boards the class widths are the widths their build passes.
   - The pours are refilled after the tracks go in. The old step saved the
-    board with its fill from before, so DRC found the new track inside
-    another net's pour until the next refill (dyad.ink's antenna relay:
-    3 clearance findings, now none).
+    board with its earlier fill, so DRC found the new track inside
+    another net's pour until the next refill (dyad.ink's antenna relay: 3
+    clearance findings, now none).
   - A layer the board does not have is refused, naming it.
 
-- **A custom `physical_clearance` rule is held whole.** KiCad's physical
-  clearance test takes no epsilon off the rule, where its copper
-  clearance test does; kforge took it off both, so a via or track could
-  sit up to 0.5 um inside such a rule and KiCad's DRC flag it, as it
-  did on dyad.ink main, whose rule keeps a via 0.05 mm off every SMD
-  pad. This also applies to widen and fixvias.
-
-- **`kforge board fixvias` decides in kforge, as KiCad's DRC would, and
-  runs on KiCad 11.** `kforge.board.clearance` now answers for a via too:
-  its ring on each copper layer, its hole against other copper and other
-  holes (hole clearance and hole to hole, from the board setup, net
-  classes and the custom rules kforge can evaluate), the board edge, and
-  rule areas that forbid vias. A back-drilled or post-machined via or pad
-  is refused. fixvias picks each via's change from the board file and has
-  the backend carry it out with a new edit, `SetVia` (move and resize),
-  plus `AddTrack` and `Remove`. The SWIG fixvias mode is gone. What
-  changed for a board:
-  - The old step held every via to a fixed 0.25 mm between holes. On
-    ICARUS a2-main, whose setup asks 0.28 mm, it moved a via 0.2507 mm
-    from another via's hole, and KiCad's DRC flagged it; fixvias now
-    keeps the board's own minimum.
-  - `--clearance` now defaults to none: the board's own rules decide, as
-    for widen. Given, it is a floor on the copper clearances KiCad's rules
-    give; it used to replace them, at 0.2 mm unless given.
-  - A via grows to its own net class's via, as the help always said; it
-    grew to the Default class's.
-  - A via grown where it stands is checked as a new one is. If it would
-    collide there it is moved like a crowded via, and if no spot is found
-    it keeps its size and is reported; it used to be grown in place
-    unchecked.
-  - A pad that has no copper (a paste window over an exposed pad) no
-    longer counts as an SMD pad a via sits in.
-  - A via both resized and taken out on a plane net counts once.
-  - `--plane-net` runs stitch afterwards, on KiCad 10 or 11.
-
-- **Track arcs collide as KiCad 10 measures them.** kforge's clearance
-  check took a routed arc's sweep from its midpoint, and the absolute
-  sweep where KiCad's arc-to-segment test uses the signed one; on a test
-  board of arc tracks 32 of 752 answers differed from pcbnew's. They now
-  match, which can change a width widen picks beside an arc.
-
-- **`kforge board widen` gives the same board far more reliably.** KiCad
-  10's DRC names different items of one finding from run to run (a
-  `connection_width` finding at a pad's neck named either of two track
-  ends beside it), and widen stepped back only the track at the item
-  named, so the result varied. It now steps back every widened track
-  within 3 mm of any item of a new spacing finding. The 3 mm is tuned,
-  not guaranteed: on dyad.ink half-b (3V3 at 0.5 mm) and ICARUS rev A
-  (VBAT and VLED at 0.5 mm) 4 of 4 runs gave identical files, where 1 mm
-  and 2 mm did not, and another board may need more. Some tracks come out
-  a step narrower than a run that happened to name the nearest one.
-
-- **`kforge board widen` decides in kforge, as KiCad's DRC would, and
-  runs on KiCad 11.** A new module, `kforge.board.clearance`, works out
-  from the board file the clearance KiCad's DRC applies between two items
-  (board minimum, net classes, local pad, footprint and zone clearances,
-  and the custom rules it can evaluate) and whether new copper collides,
-  with KiCad's own shapes, rounding and epsilon. On 50,370 probe pairs
-  across the example, dyad.ink, MRBP, ICARUS and IDEN45 boards its answer
-  is pcbnew's `SHAPE::Collide` to the nanometre. On 452 tracks set to the
-  widest width it allows, kicad-cli's DRC flags none for clearance and
-  451 of them a nanometre wider. The other is held off a kforge pour's
-  outline, which the refill moves away from. One refilled pour necked
-  beside a widened track, which widen's own DRC passes still catch.
-  widen now picks each width with it and has the backend set the widths
-  and add the stubs into narrow pads (two new edits, `AddTrack` and
-  `SetTrack`). What changed:
-  - A track may now come as near other copper as DRC passes. The old
-    step counted copper exactly at the clearance as in the way, held
-    every pair to the widened nets' own class clearance and every edge to
-    0.5 mm whatever the board's setting, and tested the track at points
-    0.05 mm apart. Over 47 widen runs on those boards, 243 tracks came
-    out wider than before, most by one 0.05 mm step, up to 0.45 mm on
-    ICARUS (whose edge clearance is 0.3 mm) and IDEN45's timer (whose
-    clearances are 0), and 1 a step narrower, where the old step had left
-    a DRC finding. No run left a clearance finding the old
-    one did not.
-  - A hole keeps the board's hole clearance, a no-track rule area keeps
-    the whole width of the track out (the old step kept only its centre
-    line out), and a footprint's own keepout counts too.
-  - `--clearance` is a floor on every copper clearance; KiCad's rules
-    always apply. It was the one clearance used.
-  - A custom rule kforge cannot settle for a track (`intersectsCourtyard`
-    where the track is near the courtyard) counts as in the way, and one
-    it cannot read at all is refused before anything is written.
-  - Copper never touches another net's, even where the board's clearances
-    are all 0 and KiCad's DRC tests nothing (IDEN45's timer).
-  - A widen with nothing to change writes nothing.
-  - When the refill loses a connection, the widened tracks near what it
-    cut off that leave another net's pour a channel narrower than it
-    fills step back until the channel opens. On MRBP, VBUS at 0.8 and
-    1.0 mm cut a GND pad off its pour this way; widen now holds that one
-    track at 0.5 mm (the old step held it at 0.55) and the pad stays
-    connected.
-
-- **`kforge board sync` decides in kforge and changes only what differs.**
-  It reads the board with kforge's own reader and sends KiCad the edits
-  that make it what the netlist, the outline and the placements ask, so the
-  same steps run on KiCad 10 and 11; `board sync` now runs on KiCad 11
-  (checked on 11.0.0-rc1). On the example, dyad.ink and MRBP, the
+- **`kforge board sync` changes only what differs, and runs on KiCad 11.**
+  It sends KiCad the edits that make the board what the netlist, the
+  outline and the placements ask. On the example, dyad.ink and MRBP, the
   boards it writes on KiCad 10 carry the same content as before, fresh, on
-  a re-sync and after a netlist change; new items get other ids. What
-  changed:
+  a re-sync and after a netlist change; new items get other ids.
   - A sync with nothing to change writes nothing. It used to redraw the
     outline and every kforge zone with new ids each time.
   - kforge's zones are redrawn only when they are not what the sync asks.
   - A plane, pour or keepout on a copper layer the board lacks is refused
-    before anything is written. pcbnew wrote such a board: MRBP's sync onto
-    no board without `--copper-layers 4` made a 2-layer board with a zone
-    on In2.Cu.
+    before anything is written. pcbnew had written such a board: MRBP's
+    sync onto no board without `--copper-layers 4` made a 2-layer board
+    with a zone on In2.Cu.
   - A drawing on a user layer a new board leaves off, such as User.5 to
-    User.8, turns that layer on. pcbnew drew dyad.ink's keepouts there
-    without, so they were in the file but did not show.
+    User.8, turns that layer on. dyad.ink's keepouts were in the file but
+    did not show.
   - On KiCad 11, a new board's thickness and a plane layer's power type
-    are written into the board file before KiCad opens it, since 11.0's API
-    sets neither, and read back after it saves: if KiCad did not keep them,
+    are written into the file before KiCad opens it (11.0's API sets
+    neither) and read back after it saves; if KiCad did not keep them,
     the sync fails. Footprints come from KiCad's library tables, which
     must name every library the netlist uses.
   - The fields of every part a sync updates or reloads are read back from
     the saved board. If one moved, turned, changed layer or was hidden
     where the sync did not mean to, the board is put back as it was and
     the sync fails, naming the parts. KiCad 11.0.0-rc1 sets a footprint's
-    text through its API without its angle (fixed after rc1), so there a
-    sync that updates a part on the back, or one with a field turned
-    against it, fails: run it with KiCad 10 until a later KiCad 11.
-- On a KiCad 11 board, a rule area drawn inside a footprint is read where
-  it is on the board. KiCad 11 writes a footprint's zones in the
-  footprint's own frame, and read as board points they sat near the
-  board's origin, where PCB-ESCAPE took a footprint's no-track or no-via
-  area to block pads it does not.
-- **PCB-DRC says where a neck or a sliver is on KiCad 11 too.** On KiCad
-  11, which has no pcbnew, kforge merges each net's copper (for
-  `connection_width`) and each layer's copper (for `copper_sliver`) from
-  the board file as KiCad's DRC does (`kforge/board/copper.py`). The
-  outlines match pcbnew's to within a nanometre, but kforge merges with
-  Clipper and KiCad with Clipper2, and a neck KiCad finds where a hole's
-  outline is joined to its outer edge can land elsewhere or not at all: on
-  the IDEN45 timer and ICARUS rev A boards saved by 11.0.0-rc1, all 15
-  findings get a place. KiCad 10 still asks pcbnew. Copper kforge does
-  not draw as KiCad does (text and fields on copper, arcs and curves drawn
-  on copper, a pad or via that drops unconnected layers, per-layer
-  padstacks) is refused, and the finding is reported without a place.
-- On KiCad 10, a footprint's own zone now counts as copper of its net when
-  PCB-DRC places a neck, as it does in KiCad's check.
-- **`kforge board place` reads the board itself and runs on KiCad 11, or
-  with no KiCad at all.** The geometry it packs against (outline and
-  holes, rule areas, vias, tracks, pads, courtyards, and each two-pad part
-  at every side and turn) came from pcbnew; kforge now works it out from
-  the board file as pcbnew does, Clipper (`pyclipper`) for the polygons.
-  On KiCad 10 it reads the same geometry pcbnew gave on the example,
-  dyad.ink, MRBP, ICARUS and IDEN45 boards (a round courtyard can come out
-  0.1 um apart), and board place writes the same placements.
+    text without its angle (fixed after rc1), so there a sync that
+    updates a part on the back, or one with a field turned against it,
+    fails: run it with KiCad 10 until a later KiCad 11.
+
+- **`kforge board place` reads the board itself, so it runs on KiCad 11
+  or with no KiCad at all.** It packs against the outline and holes, rule
+  areas, vias, tracks, pads and courtyards that kforge now works out from
+  the board file as pcbnew does. On the example, dyad.ink, MRBP, ICARUS
+  and IDEN45 boards it reads the same geometry pcbnew gave (a round
+  courtyard can come out 0.1 um apart) and writes the same placements.
+
+- **Clearance checks match KiCad more closely.** These apply to `widen`,
+  `fixvias`, `stitch` and `fanout`.
+  - A custom `physical_clearance` rule is held whole. KiCad takes no
+    epsilon off it, where kforge did, so a via or track could sit up to
+    0.5 um inside such a rule and DRC flagged it, as on dyad.ink main,
+    whose rule keeps a via 0.05 mm off every SMD pad.
+  - Track arcs collide as KiCad 10 measures them. kforge took an arc's
+    sweep from its midpoint and used the absolute sweep where KiCad uses
+    the signed one; on a test board of arc tracks 32 of 752 answers
+    differed from pcbnew's. They now match, which can change a width
+    `widen` picks beside an arc.
+
+- **PCB-ARMED fails a net class with a 0 mm track width.** A class
+  written with a zero width routes tracks with no copper. The finding is
+  keyed `netclass:<name>` and says to set the width in Board Setup > Net
+  Classes. A class that sets no width inherits Default's, as KiCad does,
+  and is not flagged. IDEN45's timer v5 Default class newly fails.
+
+- **PCB-DRC says where a neck or a sliver is on KiCad 11 too.** kforge
+  merges each net's copper (for `connection_width`) and each layer's
+  copper (for `copper_sliver`) from the board file as KiCad's DRC does.
+  The outlines match pcbnew's to within a nanometre, but kforge merges
+  with Clipper and KiCad with Clipper2, so a neck KiCad finds where a
+  hole's outline joins its outer edge can land elsewhere or not at all.
+  On the IDEN45 timer and ICARUS rev A boards saved by 11.0.0-rc1, all 15
+  findings get a place. Copper kforge does not draw as KiCad does (text
+  and fields on copper, arcs and curves drawn on copper, a pad or via that
+  drops unconnected layers, per-layer padstacks) is refused, and the
+  finding is reported without a place. KiCad 10 still asks pcbnew, and a
+  footprint's own zone now counts as copper of its net when it places a
+  neck, as in KiCad's check.
+
+- **A rule area inside a footprint is read where it is, on KiCad 11.**
+  KiCad 11 writes a footprint's zones in the footprint's own frame; read
+  as board points they sat near the board's origin, where PCB-ESCAPE took
+  a footprint's no-track or no-via area to block pads it does not.
 
 ## 0.5.0 (2026-12-19)
 

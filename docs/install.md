@@ -14,7 +14,7 @@ names what each missing piece blocks.
 | KiCad's symbol libraries | `kforge sch render`, SKiDL | the macOS app, or `/usr/share/kicad/symbols` | `KICAD10_SYMBOL_DIR` or `KICAD11_SYMBOL_DIR` |
 | KiCad's footprint libraries | every `kforge board` command | the macOS app, or `/usr/share/kicad/footprints` | `KICAD10_FOOTPRINT_DIR` or `KICAD11_FOOTPRINT_DIR` |
 | KiCad's 3D models | `kforge board step` | the macOS app, or `/usr/share/kicad/3dmodels` | `KICAD10_3DMODEL_DIR` or `KICAD11_3DMODEL_DIR` |
-| A Python that has KiCad's `pcbnew` | every `kforge board` command but `board place` | the macOS app's own Python, or a system `python3` that can import it | `KFORGE_KICAD_PYTHON` |
+| A Python that has KiCad's `pcbnew` | every `kforge board` command that edits a board, on KiCad 10; on KiCad 11 only `board labels` | the macOS app's own Python, or a system `python3` that can import it | `KFORGE_KICAD_PYTHON` |
 | [SKiDL](https://github.com/devbisme/skidl) 2.3 or 3.0 | writing the circuit as code | installed beside kforge by the `skidl` extra | |
 | Java 25 | `kforge board route` | `java` on `PATH` | `KFORGE_JAVA` |
 | [Freerouting](https://github.com/freerouting/freerouting) 2.4.1 | `kforge board route` | `~/.cache/kforge/freerouting-2.4.1.jar` | `KFORGE_FREEROUTING_JAR` |
@@ -188,27 +188,25 @@ passes, so a repo that only runs gates is not refused.
 
 ## KiCad 11
 
-The gates, `kforge board fab`, `kforge next`, `kforge doctor`, schematic
-render and `kforge lib` run on KiCad 11 (checked on 11.0.0-rc1 in
+The gates, every `kforge board` command but `board labels`, `kforge
+next`, `kforge doctor`, schematic render and `kforge lib` run on KiCad 11 (checked on 11.0.0-rc1 in
 `ghcr.io/kicad/kicad:11.0.0-rc1`), on files saved by KiCad 10 or 11.
 
 KiCad 11 removes the pcbnew Python bindings that kforge's board commands
 ran in, and edits boards headless over its IPC API (`kicad-cli
-api-server`) instead. kforge is moving each board command over, one at a
-time, and keeps every command working on KiCad 10:
+api-server`) instead. kforge has moved every board command over but
+`board labels`, and keeps every command working on KiCad 10:
 
 - On KiCad 11, kforge talks to the API through kicad-python 0.10 or
   later. That is not on PyPI yet; install the commit kforge is tested
   with: `uv pip install -r .github/kicad-python.txt` from a kicad-forge
   checkout.
-- `kforge doctor` names the board commands that run on KiCad 11 (so far
-  `board sync`, `board unroute`, `board clean`, `board route`,
-  `board widen`, `board fixvias`, `board stitch`, `board fanout`,
-  `board join`, and
-  `board place`, which
-  reads the board itself and needs no KiCad at all).
-  The others say so and stop; run them with KiCad 10 by pointing
-  `KFORGE_KICAD_CLI` and
+- Every board command but `board labels` runs on KiCad 11: `kforge
+  doctor` names them (`board sync`, `board unroute`, `board clean`,
+  `board route`, `board widen`, `board fixvias`, `board stitch`,
+  `board fanout`, `board join` and `board place`, which reads the board
+  itself and needs no KiCad at all). `board labels` says it needs KiCad
+  10 and stops; run it with KiCad 10 by pointing `KFORGE_KICAD_CLI` and
   `KFORGE_KICAD_PYTHON` at it.
 - KiCad 11 saves boards in a format KiCad 10 cannot open.
 - On KiCad 11, `board sync` loads footprints through KiCad's own library

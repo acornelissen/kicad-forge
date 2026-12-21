@@ -69,7 +69,7 @@ has every stage with its commands.
 
 ## Quick start
 
-Needs KiCad 10, Python 3.13 and uv; see [Install](https://github.com/acornelissen/kicad-forge/blob/main/docs/install.md).
+Needs KiCad 10 (KiCad 11 runs every board command but `board labels`, checked on 11.0.0-rc1 only), Python 3.13 and uv; see [Install](https://github.com/acornelissen/kicad-forge/blob/main/docs/install.md).
 A new board, from nothing to a fab package you could order:
 
 ```sh
@@ -164,10 +164,10 @@ stage on every pull request in a board repo:
 on: [pull_request]
 jobs:
   fab:
-    uses: acornelissen/kicad-forge/.github/workflows/gate.yml@v0.5.0
+    uses: acornelissen/kicad-forge/.github/workflows/gate.yml@v0.5.1
     with:
       stage: fab
-      kforge-ref: v0.5.0
+      kforge-ref: v0.5.1
 ```
 
 Pin both to the same release tag, so the gates a pull request runs are
