@@ -12,6 +12,21 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.5.2 (2026-12-21)
+
+Upgrading from 0.5.1: no file format changes. `board route` and the
+copper steps behave differently in ways a board repo may notice.
+- `board route --net` no longer replaces a named net's locked copper:
+  it stays, fixed for the router. Unlock it first to re-route it.
+- `board route --net` leaves a named net that has nothing unconnected
+  as it is. Run `board unroute --net` on it first to re-route it.
+- `board route` may add short straight stubs to close pads the router
+  left open, and names the pads it could not close. Review the diff.
+- `widen`, `stitch`, `fanout` and `fixvias` refuse a board whose
+  `.kicad_dru` has a `connection_width` rule.
+- `fixvias` can take about three times as long on a large board: it
+  now checks every via net and pour net for necks.
+
 - `board route` closes a pad the router left open with one straight
   stub to the nearest point of a track of its own net, at the net class
   width, when the stub keeps every rule kforge checks and KiCad's DRC
