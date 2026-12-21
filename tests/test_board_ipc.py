@@ -86,6 +86,79 @@ def test_a_step_not_moved_yet_is_refused():
         ipc.IpcBackend().run({"pcb": "x.kicad_pcb"}, "labels")
 
 
+class _Library:
+    def __init__(self, nickname, status):
+        self.nickname, self.status = nickname, status
+
+
+class _Libraries:
+    """A headless KiCad 11 reading its footprint libraries in the
+    background: each poll answers with the next of the given states."""
+
+    def __init__(self, *polls):
+        self.polls, self.asked = list(polls), []
+
+    def get_library_statuses(self, types=None):
+        self.asked.append(types)
+        state = self.polls.pop(0) if len(self.polls) > 1 else self.polls[0]
+        return [_Library(n, s) for n, s in state.items()]
+
+
+# KiCad's LibraryLoadStatus, by number: none, invalid (not reached yet),
+# loading, loaded, error.
+_INVALID, _LOADING, _LOADED, _ERROR = 1, 2, 3, 4
+
+
+def test_footprints_wait_until_every_library_is_read():
+    """KiCad 11.0.0-rc1 reads its libraries in a thread pool, a few at a
+    time, and calls a library it has not reached yet invalid: a moment with
+    none loading is not the end of the load (kipy's wait_for_libraries
+    stopped there, and a footprint was then not found)."""
+    kicad = _Libraries(
+        {"Resistor_SMD": _INVALID, "LED_SMD": _INVALID},
+        {"Resistor_SMD": _INVALID, "LED_SMD": _LOADING},
+        {"Resistor_SMD": _INVALID, "LED_SMD": _LOADED},
+        {"Resistor_SMD": _LOADING, "LED_SMD": _LOADED},
+        {"Resistor_SMD": _LOADED, "LED_SMD": _LOADED},
+        {"Resistor_SMD": _INVALID, "LED_SMD": _INVALID},
+    )
+    ipc._wait_for_footprints(kicad, timeout_s=10, poll_s=0)
+    assert len(kicad.asked) == 5
+    assert set(kicad.asked) == {ipc._FOOTPRINT}
+
+
+def test_a_library_kicad_could_not_read_does_not_hold_up_the_rest():
+    kicad = _Libraries({"Resistor_SMD": _LOADED, "Broken": _ERROR})
+    ipc._wait_for_footprints(kicad, timeout_s=10, poll_s=0)
+    assert len(kicad.asked) == 1
+
+
+def test_footprints_not_read_in_time_are_refused_by_name():
+    kicad = _Libraries({"Resistor_SMD": _LOADED, "LED_SMD": _INVALID})
+    with pytest.raises(ForgeError, match=r"LED_SMD") as err:
+        ipc._wait_for_footprints(kicad, timeout_s=0, poll_s=0)
+    assert "Resistor_SMD" not in str(err.value)
+
+
+@pytest.mark.kicad
+@pytest.mark.ipc
+def test_the_library_states_kforge_waits_on_are_kipys():
+    from kipy.proto.common.types.library_types_pb2 import (
+        LibraryLoadStatus,
+        LibraryType,
+    )
+
+    assert (ipc._FOOTPRINT, ipc._LOADED, ipc._ERROR) == (
+        LibraryType.LT_FOOTPRINT,
+        LibraryLoadStatus.LLS_LOADED,
+        LibraryLoadStatus.LLS_ERROR,
+    )
+    assert (_INVALID, _LOADING) == (
+        LibraryLoadStatus.LLS_INVALID,
+        LibraryLoadStatus.LLS_LOADING,
+    )
+
+
 @pytest.mark.kicad
 @pytest.mark.ipc
 def test_unroute_on_kicad_11(tmp_path):

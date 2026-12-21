@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import time
 import uuid
 from pathlib import Path
 
@@ -45,6 +46,10 @@ COMMANDS = (
 
 # A headless server loads KiCad's libraries before it answers.
 _TIMEOUT_MS = 120_000
+# kipy's LibraryType and LibraryLoadStatus (library_types.proto), by their
+# numbers on the wire: the footprint table, and a library read or failed.
+_FOOTPRINT = 2
+_LOADED, _ERROR = 3, 4
 
 
 class IpcBackend:
@@ -307,7 +312,7 @@ def _footprints(board, edits: list[dict], footprints: dict, seed: str, kicad) ->
             raise ForgeError("adding footprints needs KiCad's libraries")
         # A headless server has no library loaded until asked.
         kicad.load_all_libraries()
-        kicad.wait_for_libraries(timeout_s=_TIMEOUT_MS / 1000)
+        _wait_for_footprints(kicad, timeout_s=_TIMEOUT_MS / 1000)
     made = {}
     for e in adds:
         old = footprints.get(e["replaces"]) if e["replaces"] else None
@@ -384,6 +389,32 @@ def _footprints(board, edits: list[dict], footprints: dict, seed: str, kicad) ->
     if changed:
         board.update_items(changed)
     return len(adds) + len(updates)
+
+
+def _wait_for_footprints(kicad, timeout_s: float, poll_s: float = 0.5) -> None:
+    """Wait until KiCad has read, or failed to read, every footprint library
+    in its tables. KiCad 11.0.0-rc1 reads them in a thread pool a few at a
+    time, and calls one it has not reached yet invalid, not loading; so
+    kipy's wait_for_libraries, which stops once none is loading, could stop
+    between two libraries, with dozens not read (seen with a pool of four
+    threads, as on a four-CPU runner)."""
+    deadline = time.monotonic() + timeout_s
+    while True:
+        unread = [
+            lib.nickname
+            for lib in kicad.get_library_statuses(_FOOTPRINT)
+            if lib.status not in (_LOADED, _ERROR)
+        ]
+        if not unread:
+            return
+        if time.monotonic() >= deadline:
+            raise ForgeError(
+                f"KiCad 11 had not read {len(unread)} footprint libraries "
+                f"after {timeout_s:g} s ({', '.join(unread[:5])}"
+                f"{', ...' if len(unread) > 5 else ''}), so kforge cannot "
+                "place footprints from them"
+            )
+        time.sleep(poll_s)
 
 
 def _off(a: float, b: float) -> bool:
