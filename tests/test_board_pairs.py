@@ -16,6 +16,7 @@ from kforge.cli.next import survey
 from kforge.config import board_config, board_names
 from kforge.harness.mise_stubs import sync_repo
 from tests.test_next import OUTLINE, _part, _pcb, _sch
+from tests.typing_helpers import must
 
 PAIRS = """\
 [board]
@@ -85,7 +86,7 @@ def test_next_walks_each_named_board_with_its_own_pair(tmp_path, capsys, monkeyp
 
     monkeypatch.setattr(gates, "all_gates", list)
     repo = _repo(tmp_path)
-    states = {s.name: s.next for s in survey(repo)}
+    states = {s.name: must(s.next) for s in survey(repo)}
     assert set(states) == {"main", "flex"}
     main([*shlex.split(states["flex"].check)[1:], "--repo", str(repo), "--json"])
     ran = json.loads(capsys.readouterr().out)
@@ -97,7 +98,7 @@ def test_next_walks_each_named_board_with_its_own_pair(tmp_path, capsys, monkeyp
 
 def test_a_named_schematic_that_is_missing_holds_its_board(tmp_path):
     repo = _repo(tmp_path, draw=("main",))
-    states = {s.name: s.next for s in survey(repo)}
+    states = {s.name: must(s.next) for s in survey(repo)}
     assert states["flex"].id in ("circuit", "schematic")
     assert "schematic/flex.kicad_sch is named in kforge.toml" in states["flex"].evidence
 

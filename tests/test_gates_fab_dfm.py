@@ -5,6 +5,7 @@ from kforge.facts import load_fab_profile
 from kforge.gates.base import Context
 from kforge.gates.fab_dfm import FabDfm
 from kforge.model import Design, Stackup, Track, Via
+from tests.typing_helpers import must
 
 MINI_PCB = '(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal)))'
 
@@ -349,7 +350,7 @@ def test_pcbway_hdi_is_a_separately_sourced_process():
     assert p.hdi.verified_on == "2026-10-03"
     assert p.hdi.limits["min_laser_drill_mm"] == 0.1
     assert p.hdi.limits["max_laser_drill_mm"] == 0.2
-    assert p.hdi.copper_class(1.0, 4).limits["min_track_width_mm"] == 0.065
+    assert must(p.hdi.copper_class(1.0, 4)).limits["min_track_width_mm"] == 0.065
     # Not published, so not invented.
     assert "min_laser_annular_ring_mm" in p.hdi.open_questions
     assert "min_laser_annular_ring_mm" not in p.hdi.limits

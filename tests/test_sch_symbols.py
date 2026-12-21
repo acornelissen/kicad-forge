@@ -62,7 +62,7 @@ def test_extends_is_flattened_under_the_childs_name(libs):
     s = libs.get("Mine", "CHILD")
     assert s.node.atom() == "Mine:CHILD"
     assert s.node.first("extends") is None
-    assert s.node.first("symbol").atom() == "CHILD_0_1"
+    assert s.node.need("symbol").atom() == "CHILD_0_1"
     props = s.node.properties()
     assert props["Value"] == "CHILD"  # the child's own
     assert props["Reference"] == "U"  # inherited

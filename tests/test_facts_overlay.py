@@ -17,6 +17,7 @@ from kforge.facts import (
     load_rotations,
     overlay_root,
 )
+from tests.typing_helpers import must
 
 SHIPPED_ROT = """lcsc = "C205990"
 rotation = 270
@@ -331,9 +332,9 @@ def test_a_repo_fact_for_one_land_leaves_the_shipped_one_for_another(
         + 'footprint = "mrbp:FPC_XUNPU_8P"\norigin_dx_mm = 0.0\norigin_dy_mm = -0.9\n',
     )
     rotations = load_rotations(repo)
-    assert rotations.on("C205990", "mrbp:FPC_XUNPU_8P").rotation == 0
+    assert must(rotations.on("C205990", "mrbp:FPC_XUNPU_8P")).rotation == 0
     stock = "Connector_FFC-FPC:TE_0-1734839-8_1x08-1MP_P0.5mm_Horizontal"
-    assert rotations.on("C205990", stock).rotation == 270
+    assert must(rotations.on("C205990", stock)).rotation == 270
 
 
 def test_the_same_rotation_and_land_with_another_origin_is_a_real_difference(
@@ -366,14 +367,17 @@ def test_recording_a_fact_again_keeps_its_note_unless_a_new_one_is_given(tmp_pat
         "C205990", 270, "test", 0.01, "lib:OLD", note="pin 1 is top left", repo=tmp_path
     )
     write_rotation_fact("C205990", 270, "test", 0.02, "lib:OLD", repo=tmp_path)
-    assert load_rotations(tmp_path).on("C205990", "lib:OLD").note == "pin 1 is top left"
+    assert (
+        must(load_rotations(tmp_path).on("C205990", "lib:OLD")).note
+        == "pin 1 is top left"
+    )
     write_rotation_fact(
         "C205990", 270, "test", 0.02, "lib:OLD", note="rechecked", repo=tmp_path
     )
-    assert load_rotations(tmp_path).on("C205990", "lib:OLD").note == "rechecked"
+    assert must(load_rotations(tmp_path).on("C205990", "lib:OLD")).note == "rechecked"
     # Another footprint is another fact: the first keeps its note, and what
     # was said of one land is not copied onto the other.
     write_rotation_fact("C205990", 90, "test", 0.02, "lib:NEW", repo=tmp_path)
     rotations = load_rotations(tmp_path)
-    assert rotations.on("C205990", "lib:NEW").note == ""
-    assert rotations.on("C205990", "lib:OLD").note == "rechecked"
+    assert must(rotations.on("C205990", "lib:NEW")).note == ""
+    assert must(rotations.on("C205990", "lib:OLD")).note == "rechecked"

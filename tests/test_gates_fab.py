@@ -6,6 +6,7 @@ from kforge.gates.fab_land import FabLand
 from kforge.gates.fab_layers import FabLayers
 from kforge.gates.fab_rot import FabRot
 from kforge.gates.fab_stackup import FabStackup
+from tests.typing_helpers import must
 
 PCB = """(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal))
   (footprint "Package_TO_SOT_SMD:SOT-23-6" (layer "F.Cu") (at 10 10 0)
@@ -829,7 +830,7 @@ def test_rot_takes_a_fact_whose_footprint_names_no_library(tmp_path):
         for p in Context(repo=tmp_path, pcb=_pcb(tmp_path)).load_pcb().parts.values()
         if p.ref == "Q9"
     )
-    bare = on_board.split(":")[-1]
+    bare = must(on_board).split(":")[-1]
     _fact_on(tmp_path, "C55555", bare)
     r = FabRot().run(Context(repo=tmp_path, pcb=_pcb(tmp_path)))
     assert "Q9" not in [f.key for f in r.findings]

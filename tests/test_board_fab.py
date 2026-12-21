@@ -7,19 +7,21 @@ import csv
 import io
 import zipfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from kforge import ForgeError
 from kforge.board.fab import bom_rows, cpl_rows
 from kforge.model import Design, Land, Part
+from tests.typing_helpers import must
 
 FIX = Path(__file__).parent / "fixtures"
 PAD = (Land("1", -0.5, 0, 0.5, 0.5, "rect"), Land("2", 0.5, 0, 0.5, 0.5, "rect"))
 
 
 def _part(ref, **kw):
-    base = {"value": "X", "lcsc": "C900001", "footprint": "lib:SOT-23-6", "side": "F",
+    base: dict[str, Any] = {"value": "X", "lcsc": "C900001", "footprint": "lib:SOT-23-6", "side": "F",
             "x_mm": 10.0, "y_mm": 20.0, "rotation_deg": 90.0, "lands": PAD}  # fmt: skip
     base.update(kw)
     return Part(ref=ref, **base)
@@ -146,7 +148,7 @@ def test_export_fab_plots_every_layer_and_writes_bom_and_cpl(tmp_path):
     from kforge.model.from_pcb import load_pcb
 
     for part in load_pcb(pcb).parts.values():
-        _facts(repo, part.lcsc, 90, footprint=part.footprint)
+        _facts(repo, must(part.lcsc), 90, footprint=part.footprint)
 
     report = export_fab(pcb, tmp_path / "out", repo)
 

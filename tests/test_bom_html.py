@@ -1,13 +1,15 @@
 from pathlib import Path
+from typing import Any
 
 from kforge.model import BoardOutline, Design, Land, Part
 from kforge.report.bom_html import render_bom_html
+from tests.typing_helpers import must
 
 _DEFAULT_OUTLINE = BoardOutline(0, 0, 50, 30)
 _UNSET = object()
 
 
-def _design(parts, outline=_UNSET):
+def _design(parts, outline: Any = _UNSET):
     d = Design(
         source=Path("b.kicad_pcb"),
         kind="pcb",
@@ -141,8 +143,8 @@ def _rule(css: str, selector: str) -> str:
 def _colour(declarations: str, prop: str = "color") -> str:
     import re
 
-    return re.search(
-        rf"(?:^|;|\s){prop}\s*:[^;]*?(#[0-9a-fA-F]{{6}})", declarations
+    return must(
+        re.search(rf"(?:^|;|\s){prop}\s*:[^;]*?(#[0-9a-fA-F]{{6}})", declarations)
     ).group(1)
 
 

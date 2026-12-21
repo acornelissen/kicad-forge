@@ -67,7 +67,7 @@ def test_pins_take_their_type_and_name_from_the_spec(tmp_path):
     out = apply_pins(LIB, _spec(tmp_path))
     gauge = parse(out).all("symbol")[0]
     pins = {
-        p.first("number").atom(): (p.atom(), p.first("name").atom())
+        p.need("number").atom(): (p.atom(), p.need("name").atom())
         for unit in gauge.all("symbol")
         for p in unit.all("pin")
     }

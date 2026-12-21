@@ -89,6 +89,7 @@ def test_an_override_written_with_a_unique_bare_name_still_applies(tmp_path):
 
 class _Fails:
     id, stages, origin = "G", frozenset({"layout"}), "test"
+    what = "a test stub"
 
     def run(self, ctx):
         from kforge.gates.base import Finding, finish

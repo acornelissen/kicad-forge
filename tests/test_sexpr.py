@@ -19,14 +19,14 @@ SAMPLE = """
 def test_parse_shape():
     root = parse(SAMPLE)
     assert root.head == "kicad_sch"
-    assert root.first("version").atom() == "20260306"
+    assert root.need("version").atom() == "20260306"
 
 
 def test_all_and_first():
     root = parse(SAMPLE)
-    lib = root.first("lib_symbols")
+    lib = root.need("lib_symbols")
     assert [s.atom() for s in lib.all("symbol")] == ["Device:R"]
-    sub = lib.first("symbol").all("symbol")
+    sub = lib.need("symbol").all("symbol")
     assert [s.atom() for s in sub] == ["R_0_1", "R_1_1"]
 
 
@@ -38,15 +38,13 @@ def test_quoted_string_unescaping():
 
 
 def test_numbers_stay_strings():
-    pin = (
-        parse(SAMPLE).first("lib_symbols").first("symbol").first("symbol").first("pin")
-    )
-    assert pin.first("at").atoms() == ["0", "3.81", "270"]
+    pin = parse(SAMPLE).need("lib_symbols").need("symbol").need("symbol").need("pin")
+    assert pin.need("at").atoms() == ["0", "3.81", "270"]
 
 
 def test_atom_missing_raises():
     with pytest.raises(ForgeError):
-        parse("(a (b))").first("b").atom()
+        parse("(a (b))").need("b").atom()
 
 
 @pytest.mark.parametrize("bad", ["(a", "(a))", "(a) junk", ""])

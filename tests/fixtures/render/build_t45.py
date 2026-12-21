@@ -53,7 +53,7 @@ def main() -> None:
     text = re.sub(r'\(date "[^"]*"\)', '(date "")', text)
     out.write_text(text)
 
-    cache = parse(SCH.read_text()).first("lib_symbols")
+    cache = parse(SCH.read_text()).need("lib_symbols")
     sym = next(s for s in cache.all("symbol") if s.atom() == "74HC125:74HC125")
     sym.items[0] = Quoted("74HC125")
     lib = Node(

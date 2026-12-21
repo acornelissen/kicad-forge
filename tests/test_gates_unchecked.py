@@ -124,12 +124,14 @@ def test_the_verdict_names_the_gates_that_did_not_apply(tmp_path, capsys, monkey
 
     class Green:
         id, stages, origin = "GREEN", frozenset({"sch"}), ""
+        what = "a test stub"
 
         def run(self, ctx):
             return CheckResult(gate_id="GREEN", status="pass", origin="", evidence="ok")
 
     class Skipped:
         stages, origin = frozenset({"sch"}), ""
+        what = "a test stub"
 
         def __init__(self, gate_id):
             self.id = gate_id
@@ -172,12 +174,14 @@ def _fake_gates(monkeypatch):
 
     class Green:
         id, stages, origin = "GREEN", frozenset({"sch"}), "why green exists"
+        what = "a test stub"
 
         def run(self, ctx):
             return CheckResult(gate_id="GREEN", status="pass", origin="", evidence="ok")
 
     class Red:
         id, stages, origin = "RED", frozenset({"sch"}), "a board once shipped red"
+        what = "a test stub"
 
         def run(self, ctx):
             found = [
@@ -188,6 +192,7 @@ def _fake_gates(monkeypatch):
 
     class Skipped:
         id, stages, origin = "OPT", frozenset({"sch"}), ""
+        what = "a test stub"
 
         def run(self, ctx):
             return na(self, "not asked for")
@@ -259,6 +264,7 @@ def _noisy(monkeypatch, count):
 
     class Noisy:
         id, stages, origin = "NOISY", frozenset({"sch"}), "a ring too thin"
+        what = "a test stub"
 
         def run(self, ctx):
             same = [Finding(key="annular", detail="ring is thin")] * 22
@@ -319,12 +325,14 @@ def _blind(monkeypatch, *, with_finding):
 
     class Blind:
         id, stages, origin = "BLIND", frozenset({"sch"}), "a tool that was not there"
+        what = "a test stub"
 
         def run(self, ctx):
             return unchecked(self, "the tool would not run")
 
     class Wrong:
         id, stages, origin = "WRONG", frozenset({"sch"}), "a ring too thin"
+        what = "a test stub"
 
         def run(self, ctx):
             return finish(
@@ -376,6 +384,7 @@ def test_a_gate_that_checked_some_and_not_all_says_so(tmp_path, capsys, monkeypa
 
     class Partly:
         id, stages, origin = "PARTLY", frozenset({"sch"}), "a lookup that failed"
+        what = "a test stub"
 
         def run(self, ctx):
             found = [

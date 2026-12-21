@@ -16,6 +16,9 @@ by where kforge finds the neck.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from typing import Any
+
 import pytest
 
 import kforge.board
@@ -68,7 +71,7 @@ def _check(monkeypatch, tmp_path, after: list[dict], necks_after, necks_before=(
         "drc_json",
         lambda pcb, **k: {"violations": runs.pop(0), "unconnected_items": []},
     )
-    found = [necks_before, necks_after]
+    found: list[Iterable[Any]] = [necks_before, necks_after]
 
     def necks(pcb, nets):
         listed = list(found.pop(0))

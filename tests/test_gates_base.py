@@ -12,6 +12,7 @@ class FakeGate:
     id = "FAKE-GATE"
     stages = frozenset({"sch", "fab"})
     origin = "test"
+    what = "a test stub"
 
     def __init__(self, findings):
         self._f = findings

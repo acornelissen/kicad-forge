@@ -20,6 +20,7 @@ from kforge.facts import (
 )
 from kforge.facts.bias import load_bias_facts, read_bias_fact
 from kforge.facts.parts import load_part_facts, read_part_fact
+from tests.typing_helpers import must
 
 STORE = Path(__file__).resolve().parents[1] / "kforge" / "facts"
 
@@ -57,7 +58,7 @@ def test_the_store_has_only_the_kinds_of_fact_there_are_readers_for():
 def _rotation(path: Path):
     """The fact a shipped rotation file holds."""
     data = tomllib.loads(path.read_text())
-    fact = load_rotations(None).on(data["lcsc"], data.get("footprint", ""))
+    fact = must(load_rotations(None).on(data["lcsc"], data.get("footprint", "")))
     assert fact.footprint == data.get("footprint", "")
     return fact
 

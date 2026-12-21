@@ -101,10 +101,10 @@ def _tracks(pcb):
 
     out = {}
     for n in parse_file(pcb).all("segment"):
-        start, end = n.first("start").atoms(), n.first("end").atoms()
-        out[(*start, *end, n.first("layer").atom())] = (
-            n.first("width").atom(),
-            n.first("net").atom(),
+        start, end = n.need("start").atoms(), n.need("end").atoms()
+        out[(*start, *end, n.need("layer").atom())] = (
+            n.need("width").atom(),
+            n.need("net").atom(),
         )
     return out
 
@@ -114,6 +114,7 @@ def _check_track_edits(pcb, run):
     from kforge.board.edits import AddTrack, SetTrack
 
     first = next(i for i in routed_items(pcb) if i.kind == "segment" and i.net)
+    assert first.ends is not None
     ax, ay, bx, by = first.ends
     edits = [
         SetTrack(first.uuid, (ax, ay), (bx, by), 777_000),
@@ -131,8 +132,8 @@ def _layer_of(pcb, uuid):
     from kforge.sexpr import parse_file
 
     for n in parse_file(pcb).all("segment"):
-        if n.first("uuid").atom() == uuid:
-            return n.first("layer").atom()
+        if n.need("uuid").atom() == uuid:
+            return n.need("layer").atom()
     raise AssertionError(uuid)
 
 
@@ -160,11 +161,11 @@ def _vias(pcb):
     from kforge.sexpr import parse_file
 
     return {
-        n.first("uuid").atom(): (
-            tuple(n.first("at").atoms()[:2]),
-            n.first("size").atom(),
-            n.first("drill").atom(),
-            n.first("net").atom(),
+        n.need("uuid").atom(): (
+            tuple(n.need("at").atoms()[:2]),
+            n.need("size").atom(),
+            n.need("drill").atom(),
+            n.need("net").atom(),
         )
         for n in parse_file(pcb).all("via")
     }
@@ -175,6 +176,7 @@ def _check_via_edits(pcb, run):
     from kforge.board.edits import SetVia
 
     via = next(i for i in routed_items(pcb) if i.kind == "via")
+    assert via.at is not None
     before = _vias(pcb)
     run([SetVia(via.uuid, (via.at[0] + 250_000, via.at[1]), 700_000, 350_000)])
     after = _vias(pcb)
@@ -218,8 +220,8 @@ def _check_added_via(pcb, run):
     after = _vias(pcb)
     (new,) = [u for u in after if u not in before]
     assert after[new][:3] == (("3", "4"), "0.65", "0.35")
-    node = next(n for n in parse_file(pcb).all("via") if n.first("uuid").atom() == new)
-    assert node.first("layers").atoms() == ["F.Cu", "B.Cu"]
+    node = next(n for n in parse_file(pcb).all("via") if n.need("uuid").atom() == new)
+    assert node.need("layers").atoms() == ["F.Cu", "B.Cu"]
     assert all(before[u] == after[u] for u in before)
 
 

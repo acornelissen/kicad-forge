@@ -120,6 +120,7 @@ def _placed(monkeypatch, findings, notes=()):
 
     class Placed:
         id, stages, origin = "PLACED", frozenset({"sch"}), "22 rings, no coordinates"
+        what = "a test stub"
 
         def run(self, ctx):
             return finish(self, ctx, list(findings), "looked", notes=notes)

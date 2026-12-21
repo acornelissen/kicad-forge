@@ -13,6 +13,7 @@ from kforge import ForgeError
 from kforge.board.clearance import Circle, Copper, Rules, Seg, collide, collide_circle
 from kforge.board.edits import AddTrack, SetTrack
 from kforge.board.widen_plan import finding_caps, plan_widen
+from tests.typing_helpers import only
 
 FIXTURES = Path(__file__).parent / "fixtures" / "board"
 MM = 1_000_000
@@ -492,7 +493,7 @@ def test_fixvias_moves_a_via_out_of_its_pad_and_joins_it_again(tmp_path):
     assert (move.width, move.drill) == (600_000, 300_000)
     assert plan.changed == 1 and plan.unplaced == []
     old = (29_500_000, 10 * MM)
-    assert [(t.start, t.end, t.width, t.layer) for t in tracks] == [
+    assert [(t.start, t.end, t.width, t.layer) for t in only(tracks, AddTrack)] == [
         (old, move.at, 250_000, "F.Cu")
     ]
     copper = Copper(pcb)
@@ -573,7 +574,7 @@ def test_fixvias_grows_each_via_to_its_own_net_class_s_via(tmp_path):
         {"VBUS": "Power"},
     )
     plan = plan_fixvias(pcb, [])
-    assert sorted(plan.edits, key=lambda e: e.uuid) == [
+    assert sorted(only(plan.edits, SetVia), key=lambda e: e.uuid) == [
         SetVia(
             "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", (5 * MM, 15 * MM), 600_000, 300_000
         ),
@@ -643,6 +644,7 @@ def test_stitch_drops_a_via_beside_a_stranded_pad_where_drc_would_pass_it(tmp_pa
         600_000, 300_000, "GND",
     )  # fmt: skip
     assert track == AddTrack((15_500_000, 10 * MM), via.at, 250_000, "F.Cu", "GND")
+    assert isinstance(track, AddTrack)
     copper = Copper(pcb)
     v = copper.via_candidate(via.at, 600_000, 300_000, "GND")
     assert copper.via_blocker(v) is None
@@ -791,10 +793,12 @@ def test_stitch_gives_each_net_its_own_class_via_and_track(tmp_path):
     _classes(pcb, _POWER, {"VBUS": "Power"})
     vbus = {"kind": "pad", "ref": "R2", "pad": "1", "net": "VBUS"}
     plan = plan_stitch(pcb, [vbus, _STRANDED], None, None, 3 * MM, MM)
+    assert all(isinstance(e, (AddVia, AddTrack)) for e in plan.edits)
     sizes = {
         (type(e).__name__, e.net): (e.width, e.drill) if isinstance(e, AddVia)
         else e.width
         for e in plan.edits
+        if isinstance(e, (AddVia, AddTrack))
     }  # fmt: skip
     assert sizes == {
         ("AddTrack", "VBUS"): 300_000,

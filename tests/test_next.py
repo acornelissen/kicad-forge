@@ -6,6 +6,7 @@ import pytest
 
 from kforge.cli import main
 from kforge.cli.next import survey
+from tests.typing_helpers import must
 
 
 def _sch(refs) -> str:
@@ -51,7 +52,7 @@ def _repo(tmp_path, sch_refs=("R1", "R2"), pcb=None):
 
 def _next(repo):
     (state,) = survey(repo)
-    return state.next
+    return must(state.next)
 
 
 def _status(repo) -> dict:
@@ -75,7 +76,7 @@ def _written(repo, brief="A board that lights a lamp from 5 V."):
 
 def test_an_empty_repo_starts_at_the_brief(tmp_path):
     (state,) = survey(tmp_path)
-    step = state.next
+    step = must(state.next)
     assert step.id == "brief"
     assert step.tool == "decisions.md"
     assert step.you == "say what the board must do"
@@ -91,9 +92,9 @@ def test_the_starters_brief_holds_a_board_wherever_it_is(tmp_path):
 
     repo = _written(_repo(tmp_path, pcb=_pcb(*ROUTED)), brief=STARTER_BRIEF + " Say.")
     (state,) = survey(repo)
-    assert state.next.id == "brief"
-    assert state.next.evidence == "decisions.md still has the starter's Brief"
-    assert state.next.check == "kforge decisions lint decisions.md"
+    assert must(state.next).id == "brief"
+    assert must(state.next).evidence == "decisions.md still has the starter's Brief"
+    assert must(state.next).check == "kforge decisions lint decisions.md"
     assert [s.status for s in state.stages[1:]] == ["later"] * 7
 
 
@@ -101,8 +102,8 @@ def test_the_starter_kforge_new_writes_starts_at_its_brief(tmp_path):
     """The words next looks for are the ones the scaffold writes."""
     assert main(["new", str(tmp_path / "blinky")]) == 0
     (state,) = survey(tmp_path / "blinky")
-    assert state.next.id == "brief"
-    assert "starter's Brief" in state.next.evidence
+    assert must(state.next).id == "brief"
+    assert "starter's Brief" in must(state.next).evidence
 
 
 def test_an_empty_brief_section_is_not_a_brief(tmp_path):
@@ -119,7 +120,7 @@ def test_a_written_brief_is_done_and_the_golden_netlist_is_next(tmp_path):
     brief, golden = state.stages[:2]
     assert brief.status == "done"
     assert brief.evidence == "2 decisions in decisions.md"
-    assert state.next is golden
+    assert must(state.next) is golden
     assert golden.evidence == "kforge.toml names no golden netlist"
     assert golden.tool == "the datasheets"
     assert any("[golden]" in line for line in golden.run)
@@ -129,7 +130,7 @@ def test_with_both_written_the_circuit_is_next(tmp_path):
     (state,) = survey(_written(tmp_path))
     assert [s.status for s in state.stages[:3]] == ["done", "done", "next"]
     assert state.stages[1].evidence == "1 nets for b in golden.yaml"
-    step = state.next
+    step = must(state.next)
     assert step.id == "circuit"
     assert step.tool == "SKiDL"
     assert any("kforge sch render" in cmd for cmd in step.run)
@@ -160,7 +161,7 @@ def test_a_board_with_neither_file_is_not_sent_back_to_the_start(tmp_path):
     assert (brief.status, golden.status) == ("done", "done")
     assert brief.evidence == "this repo has no decisions.md"
     assert "names no golden netlist" in golden.evidence
-    assert state.next.id == "board"
+    assert must(state.next).id == "board"
 
 
 def test_a_golden_netlist_named_and_missing_holds_a_board_wherever_it_is(tmp_path):
@@ -190,7 +191,7 @@ def test_a_golden_netlist_with_no_nets_for_the_board(tmp_path):
     _repo(repo)
     (state,) = survey(repo)
     assert state.stages[1].status == "done"
-    assert state.next.id == "board"
+    assert must(state.next).id == "board"
 
 
 def test_the_golden_board_is_found_by_the_name_the_config_gives_it(tmp_path):
@@ -223,8 +224,8 @@ def test_a_netlist_with_no_schematic_is_rendered_next(tmp_path):
     (tmp_path / "build").mkdir()
     (tmp_path / "build" / "b.net").write_text("(export)")
     (state,) = survey(tmp_path)
-    assert state.next.id == "schematic"
-    assert state.next.run == ["kforge sch render --netlist build/b.net --out ."]
+    assert must(state.next).id == "schematic"
+    assert must(state.next).run == ["kforge sch render --netlist build/b.net --out ."]
     assert state.stages[2].status == "done"
 
 
@@ -385,7 +386,7 @@ def test_each_board_in_a_repo_gets_its_own_ladder(tmp_path):
         (tmp_path / name).mkdir()
         (tmp_path / name / f"{name}.kicad_sch").write_text(_sch(["R1", "R2"]))
         (tmp_path / name / f"{name}.kicad_pcb").write_text(_pcb(*items))
-    states = {s.name: s.next.id for s in survey(tmp_path)}
+    states = {s.name: must(s.next).id for s in survey(tmp_path)}
     assert states == {"a": "fab", "b": "board"}
 
 
@@ -394,7 +395,7 @@ def test_an_unreadable_board_does_not_hide_the_others(tmp_path):
         (tmp_path / name).mkdir()
         (tmp_path / name / f"{name}.kicad_sch").write_text(_sch(["R1", "R2"]))
         (tmp_path / name / f"{name}.kicad_pcb").write_text(text)
-    states = {s.name: s.next for s in survey(tmp_path)}
+    states = {s.name: must(s.next) for s in survey(tmp_path)}
     assert states["a"].id == "fab"
     assert "could not read" in states["b"].evidence
     assert states["b"].run == ["kforge doctor"]
@@ -520,7 +521,7 @@ def test_two_boards_in_one_folder_get_their_own_fab_folders(tmp_path):
     """Both boards were told `--out hw/fab`, so the second package written
     went over the first, and the first board's order went out with the
     second board's files."""
-    states = {s.name: s.next for s in survey(_shared_folder(tmp_path))}
+    states = {s.name: must(s.next) for s in survey(_shared_folder(tmp_path))}
     assert states["a"].run[0] == "kforge board fab --pcb hw/a.kicad_pcb --out hw/fab/a"
     assert states["b"].run[0] == "kforge board fab --pcb hw/b.kicad_pcb --out hw/fab/b"
 
@@ -534,7 +535,7 @@ def test_a_package_with_no_record_in_a_shared_folder_is_not_written_by_both(
     repo = _shared_folder(tmp_path)
     (repo / "hw" / "fab").mkdir()
     (repo / "hw" / "fab" / "gerbers.zip").write_text("gerbers")
-    states = {s.name: s.next for s in survey(repo)}
+    states = {s.name: must(s.next) for s in survey(repo)}
     assert "it has no kforge.package.json" in states["a"].evidence
     assert states["a"].run[0] == "kforge board fab --pcb hw/a.kicad_pcb --out hw/fab/a"
     assert states["b"].run[0] == "kforge board fab --pcb hw/b.kicad_pcb --out hw/fab/b"
@@ -546,7 +547,7 @@ def test_a_lone_board_in_its_folder_keeps_fab(tmp_path):
         (tmp_path / name).mkdir()
         (tmp_path / name / f"{name}.kicad_sch").write_text(_sch(["R1", "R2"]))
         (tmp_path / name / f"{name}.kicad_pcb").write_text(_pcb(*ROUTED))
-    states = {s.name: s.next for s in survey(tmp_path)}
+    states = {s.name: must(s.next) for s in survey(tmp_path)}
     assert states["a"].run[0] == "kforge board fab --pcb a/a.kicad_pcb --out a/fab"
 
 
@@ -560,13 +561,13 @@ def test_a_configured_schematic_that_is_missing_holds_the_board(tmp_path):
     )
     (state,) = survey(tmp_path)
     status = {s.id: s.status for s in state.stages}
-    assert state.next.id in ("circuit", "schematic")
+    assert must(state.next).id in ("circuit", "schematic")
     assert "hw/b.kicad_sch is named in kforge.toml and is not there" in (
-        state.next.evidence
+        must(state.next).evidence
     )
     assert status["fab"] == "later"
     # What it says to run draws the schematic under the name the config gives.
-    assert any(r.endswith("--out hw --name b") for r in state.next.run)
+    assert any(r.endswith("--out hw --name b") for r in must(state.next).run)
     assert "stands alone" not in " ".join(s.evidence for s in state.stages)
 
 
@@ -575,7 +576,7 @@ def test_a_board_with_no_schematic_named_stands_alone(tmp_path):
     (tmp_path / "b.kicad_pcb").write_text(_pcb(*ROUTED))
     (state,) = survey(tmp_path)
     assert state.stages[3].evidence == "no schematic; the board stands alone"
-    assert state.next.id == "fab"
+    assert must(state.next).id == "fab"
 
 
 def _split_pair(repo):
@@ -622,6 +623,6 @@ def test_a_kicad_autosave_beside_a_board_is_not_a_second_board(tmp_path):
     (tmp_path / "a" / "a.kicad_sch").write_text(_sch(["R1", "R2"]))
     (tmp_path / "a" / "a.kicad_pcb").write_text(_pcb(*ROUTED))
     (tmp_path / "a" / "_autosave-a.kicad_pcb").write_text(_pcb(*ROUTED))
-    states = {s.name: s.next for s in survey(tmp_path)}
+    states = {s.name: must(s.next) for s in survey(tmp_path)}
     assert "_autosave-a" not in states
     assert states["a"].run[0] == "kforge board fab --pcb a/a.kicad_pcb --out a/fab"

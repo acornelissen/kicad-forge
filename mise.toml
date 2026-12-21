@@ -22,8 +22,8 @@ run = "uv run pytest -q -rs --cov=kforge --cov-report=term"
 description = "The test suite, with a line-coverage table at the end"
 
 [tasks.types]
-run = "uv run ty check kforge"
-description = "Type-check kforge with ty; any diagnostic fails"
+run = "uv run ty check kforge tests"
+description = "Type-check kforge and its tests with ty; any diagnostic fails"
 
 [tasks.lint]
 run = ["uv run ruff check .", "uv run ruff format --check ."]

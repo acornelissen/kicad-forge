@@ -31,6 +31,7 @@ mise install && uv sync             # Python 3.13, uv, Java 25, dependencies
 uv run pytest -q -m "not kicad and not corpus and not icarus_corpus"   # seconds
 uv run pytest -q                    # everything this machine can run
 uv run ruff check . && uv run ruff format --check .
+uv run ty check kforge tests        # the type checker; any diagnostic fails
 ```
 
 Tests marked `kicad` need KiCad 10 and skip without it. Tests marked

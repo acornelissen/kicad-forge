@@ -137,6 +137,7 @@ def test_stock_exact_match_only():
         )
 
     s = stock("C25804", fetch=fetch)
+    assert s is not None
     assert s.stock == 73000 and s.library == "base"
 
 

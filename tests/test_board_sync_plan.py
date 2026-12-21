@@ -13,6 +13,7 @@ from kforge.board.edits import (
     AddShape,
     AddZone,
     Describe,
+    Edit,
     EnableLayers,
     NewBoard,
     Park,
@@ -25,6 +26,7 @@ from kforge.board.edits import (
 )
 from kforge.board.sync_plan import moved_fields, nm, plan_sync, read_board
 from kforge.model.footprint_lib import own_exclusions
+from tests.typing_helpers import only
 
 R0603 = """(footprint "R_0603"
 \t(attr smd)
@@ -207,6 +209,7 @@ def test_a_moved_placement_moves_the_part(tmp_path):
         _plan(tmp_path, [_part(lib, "R1")], placements={"R1": [10, 10, 0, "B"]})
     )
     (update,) = p.edits
+    assert isinstance(update, UpdateFootprint)
     assert update.place == Place(30_000_000, 28_000_000, 0.0, back=True)
 
 
@@ -275,7 +278,9 @@ def test_kforges_zones_are_redrawn_when_they_are_not_what_the_sync_asks(tmp_path
     thinner = {**GND_PLANE, "clearance_mm": 0.3}
     p = plan_sync(_plan(tmp_path, [_part(lib, "R1")], areas=[thinner]))
     assert p.zones[0] == Remove(("a0000000-0000-4000-8000-000000000001",))
-    assert p.zones[1].clearance == 300_000
+    redrawn = p.zones[1]
+    assert isinstance(redrawn, AddZone)
+    assert redrawn.clearance == 300_000
     # A zone no longer asked for is taken out.
     p = plan_sync(_plan(tmp_path, [_part(lib, "R1")], areas=[]))
     assert p.zones == [Remove(("a0000000-0000-4000-8000-000000000001",))]
@@ -309,7 +314,9 @@ def test_a_rule_area_keeps_out_what_its_kind_says(tmp_path):
         {"kind": "parts", "name": "FPC", "box": [0, 0, 2, 2],
          "points": [[0, 0], [2, 0], [2, 2]]},
     ]  # fmt: skip
-    keepout, parts = plan_sync(_plan(tmp_path, [_part(lib, "R1")], areas=areas)).zones
+    keepout, parts = only(
+        plan_sync(_plan(tmp_path, [_part(lib, "R1")], areas=areas)).zones, AddZone
+    )
     assert keepout.rule_area and keepout.layers == ("F.Cu", "In1.Cu", "In2.Cu", "B.Cu")
     assert set(keepout.forbid) == {"tracks", "vias", "pads", "zones"}
     assert parts.layers == ("F.Cu", "B.Cu") and parts.forbid == ("footprints",)
@@ -456,7 +463,7 @@ def test_a_replaced_part_answers_for_its_reference_label_only():
     before = read_board(KICAD11 / "fields-11.kicad_pcb")
     after = read_board(KICAD11 / "fields-11-synced.kicad_pcb")
     old = {f.ref: f.uuid for f in before.footprints}
-    replace = [
+    replace: list[Edit] = [
         AddFootprint("lib:X", "lib", _update(before, ref).describe, replaces=old[ref])
         for ref in ("J1", "C1")
     ]

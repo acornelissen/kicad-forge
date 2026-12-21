@@ -19,6 +19,7 @@ import kforge.kicad
 from kforge import ForgeError
 from kforge.board.clearance import Copper
 from kforge.board.connectivity import check_against_drc, clusters
+from kforge.board.edits import AddTrack, SetTrack
 
 _HEAD = (
     '(kicad_pcb (version 20260206) (generator "pcbnew")\n'
@@ -233,7 +234,7 @@ def test_each_stranded_pad_is_stitched_even_where_two_share_a_number(tmp_path):
     pcb = _write(tmp_path, _PLANE + _SHIELD)
     targets, _ = stranded(pcb, ["GND"])
     plan = plan_stitch(pcb, targets, (600_000, 300_000), 250_000, 3_000_000, 0)
-    starts = sorted(e.start for e in plan.edits if hasattr(e, "start"))
+    starts = sorted(e.start for e in plan.edits if isinstance(e, (AddTrack, SetTrack)))
     assert starts == [(9_000_000, 10_000_000), (21_000_000, 10_000_000)]
 
 

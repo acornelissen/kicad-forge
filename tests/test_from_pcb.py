@@ -203,6 +203,7 @@ def test_board_outline_from_gr_lines(tmp_path):
         '  (gr_line (start 0 80) (end 0 0) (layer "Edge.Cuts")))\n'
     )
     outline = load_pcb(p).outline
+    assert outline is not None
     assert (outline.min_x_mm, outline.min_y_mm) == (0.0, 0.0)
     assert (outline.max_x_mm, outline.max_y_mm) == (100.0, 80.0)
 
@@ -214,6 +215,7 @@ def test_board_outline_from_gr_rect(tmp_path):
         '  (gr_rect (start 0 0) (end 50 40) (layer "Edge.Cuts")))\n'
     )
     outline = load_pcb(p).outline
+    assert outline is not None
     assert (outline.min_x_mm, outline.min_y_mm) == (0.0, 0.0)
     assert (outline.max_x_mm, outline.max_y_mm) == (50.0, 40.0)
 
@@ -225,6 +227,7 @@ def test_board_outline_from_gr_circle(tmp_path):
         '  (gr_circle (center 50 40) (end 50 0) (layer "Edge.Cuts")))\n'
     )
     outline = load_pcb(p).outline
+    assert outline is not None
     assert (outline.min_x_mm, outline.min_y_mm) == (10.0, 0.0)
     assert (outline.max_x_mm, outline.max_y_mm) == (90.0, 80.0)
 
@@ -470,6 +473,7 @@ def test_an_arc_s_outline_box_reaches_its_furthest_point(tmp_path, reverse):
         + ")\n"
     )
     o = load_pcb(p).outline
+    assert o is not None
     assert (o.min_x_mm, o.min_y_mm, o.max_x_mm, o.max_y_mm) == pytest.approx(
         (20.0, 20.0, 54.0, 54.0), abs=1e-3
     )

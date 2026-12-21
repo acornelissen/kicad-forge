@@ -46,6 +46,7 @@ def test_characterise_against_iden45_netcheck(t45, tmp_path):
     spec = importlib.util.spec_from_file_location(
         "netcheck", CORPUS / "scripts/kicad/netcheck.py"
     )
+    assert spec is not None and spec.loader is not None
     netcheck = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(netcheck)
 

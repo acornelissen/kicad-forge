@@ -360,7 +360,9 @@ def test_a_via_clear_of_a_turned_tab_is_not_reported():
     )
     # 0.325 mm past the tab's true end along y, a 0.45 mm via: clear.
     via = Via(10.0, 10.0 + 0.55 + 0.325 + 0.0, 0.2, size_mm=0.45)
-    design = Design(source=None, kind="pcb", parts={"J10": part}, vias=(via,))
+    design = Design(
+        source=Path("b.kicad_pcb"), kind="pcb", parts={"J10": part}, vias=(via,)
+    )
     assert vias_in_pads(design) == ()
     assert vias_touching_pads(design) == ()
 

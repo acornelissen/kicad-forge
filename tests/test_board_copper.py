@@ -36,7 +36,7 @@ def _items(board: _Board, error: int, outside: bool) -> dict:
     out = {}
 
     def uuid(node):
-        return node.first("uuid").atom()
+        return node.need("uuid").atom()
 
     for t in board.tracks():
         if t.head == "via":
@@ -44,7 +44,7 @@ def _items(board: _Board, error: int, outside: bool) -> dict:
                 if board.via_on(t, layer):
                     out[uuid(t), layer] = [[board.via_ring(t, error, outside)]]
         else:
-            out[uuid(t), t.first("layer").atom()] = [
+            out[uuid(t), t.need("layer").atom()] = [
                 [board.track_ring(t, error, outside)]
             ]
     for fp in board.footprints:
@@ -56,10 +56,10 @@ def _items(board: _Board, error: int, outside: bool) -> dict:
             return _moved(_rot(p, fp.rot), fp.pos)
 
         for node in fp.node.all("fp_poly") + fp.node.all("fp_line"):
-            layer = node.first("layer").atom()
+            layer = node.need("layer").atom()
             out[uuid(node), layer] = board.drawing(node, move, error, outside, fp.owner)
     for node in board.root.all("gr_circle") + board.root.all("gr_poly"):
-        layer = node.first("layer").atom()
+        layer = node.need("layer").atom()
         out[uuid(node), layer] = board.drawing(node, lambda p: p, error, outside, "")
     return out
 

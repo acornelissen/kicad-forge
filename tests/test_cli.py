@@ -6,6 +6,7 @@ import pytest
 
 from kforge import __version__
 from kforge.cli import main
+from tests.typing_helpers import must
 
 
 def test_version_flag(capsys):
@@ -126,7 +127,7 @@ def test_discover_prefers_forge_toml(tmp_path):
     (tmp_path / "b.kicad_sch").write_text("(kicad_sch)")
     (tmp_path / "kforge.toml").write_text('[board]\nsch = "a.kicad_sch"\n')
     sch, pcb = discover(tmp_path)
-    assert sch.name == "a.kicad_sch" and pcb is None
+    assert sch is not None and sch.name == "a.kicad_sch" and pcb is None
 
 
 def test_discover_ambiguous_raises(tmp_path):
@@ -666,7 +667,7 @@ def test_verify_rotation_record_writes_the_fact_it_measured(
     assert main([*args, "--record", "--note", "pin 1 is top left"]) == 0
     out = capsys.readouterr().out
     assert "wrote" in out and "C205990__X.toml" in out and "(this repo)" in out
-    fact = load_rotations(tmp_path).on("C205990", "X")
+    fact = must(load_rotations(tmp_path).on("C205990", "X"))
     assert (fact.rotation, fact.footprint, fact.note) == (0, "X", "pin 1 is top left")
     assert fact.measured_by == "kforge facts verify-rotation"
     assert (fact.origin_dx_mm, fact.origin_dy_mm) == (0.0, 0.0)
@@ -695,7 +696,7 @@ def test_verify_rotation_record_says_what_it_replaces(tmp_path, capsys, monkeypa
     rc = main(["facts", "verify-rotation", "U2", "--pcb", str(pcb), "--record"])
     assert rc == 0
     assert "DISAGREES with recorded fact (180)" in capsys.readouterr().out
-    fact = load_rotations().on("C205990", "X")
+    fact = must(load_rotations().on("C205990", "X"))
     assert fact.rotation == 0 and fact.contradicts == "previous fact: 180"
 
 

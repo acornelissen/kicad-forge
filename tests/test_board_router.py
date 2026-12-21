@@ -4,6 +4,7 @@ pcbnew gave on the example and on dyad.ink's and MRBP's boards before the
 pcbnew version was retired."""
 
 from pathlib import Path
+from typing import Any
 
 from kforge.board.router import (
     inset,
@@ -23,7 +24,7 @@ def _design(parts=(), zones=(), layers=("F.Cu", "B.Cu"), names=None) -> Design:
 
 
 def _pad(number="1", **kw) -> Land:
-    args = {"x_mm": 0.0, "y_mm": 0.0, "size_x_mm": 1.0, "size_y_mm": 1.0,
+    args: dict[str, Any] = {"x_mm": 0.0, "y_mm": 0.0, "size_x_mm": 1.0, "size_y_mm": 1.0,
             "shape": "circle", "pad_type": "smd", "layers": ("F.Cu", "F.Mask")}  # fmt: skip
     return Land(number=number, **{**args, **kw})
 

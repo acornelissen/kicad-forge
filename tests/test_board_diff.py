@@ -19,6 +19,7 @@ def _img(pixels):
     w = len(pixels[0])
     img = Image.new("L", (w, h), 255)
     px = img.load()
+    assert px is not None
     for y, row in enumerate(pixels):
         for x, v in enumerate(row):
             px[x, y] = 0 if v else 255

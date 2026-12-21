@@ -23,7 +23,7 @@ def test_best_fit_rotation_identity_is_zero_degrees():
     pads = _sot23_6_kicad()
     m = best_fit_rotation(pads, pads)
     assert m.correction_deg == 0
-    assert m.residual_mm < 1e-9
+    assert m.residual_mm is not None and m.residual_mm < 1e-9
     assert m.note == "ok"
 
 
@@ -35,7 +35,7 @@ def test_best_fit_rotation_finds_known_rotation():
     easyeda = tuple((n, *_rot(x, y, 270)) for n, x, y in kicad)
     m = best_fit_rotation(kicad, easyeda)
     assert m.correction_deg == 90
-    assert m.residual_mm < 1e-6
+    assert m.residual_mm is not None and m.residual_mm < 1e-6
 
 
 def test_best_fit_rotation_reports_residual_for_a_near_match():
@@ -43,7 +43,7 @@ def test_best_fit_rotation_reports_residual_for_a_near_match():
     easyeda = tuple((n, x + 0.02, y) for n, x, y in kicad)  # tiny real-world jitter
     m = best_fit_rotation(kicad, easyeda)
     assert m.correction_deg == 0
-    assert 0 < m.residual_mm < 0.05
+    assert m.residual_mm is not None and 0 < m.residual_mm < 0.05
     assert m.note == "ok"
 
 
@@ -62,7 +62,7 @@ def test_best_fit_rotation_flags_ambiguous_near_tie():
     easyeda = tuple((n, *_rot(x, y, 40)) for n, x, y in kicad)
     m = best_fit_rotation(kicad, easyeda)
     assert "AMBIGUOUS" in m.note
-    assert m.margin_mm < 0.15
+    assert m.margin_mm is not None and m.margin_mm < 0.15
 
 
 def test_best_fit_rotation_no_common_pad_numbers():
@@ -139,6 +139,7 @@ def test_origin_offset_finds_where_easyeda_puts_its_origin():
     kicad = tuple((n, x + 1.0, y) for n, x, y in centred)  # origin on the left
     easyeda = tuple((n, *_rot(x, y, 270)) for n, x, y in centred)
     m = best_fit_rotation(kicad, easyeda)
+    assert m.correction_deg is not None
     dx, dy = origin_offset(kicad, easyeda, m.correction_deg)
     assert (dx, dy) == (pytest.approx(1.0), pytest.approx(0.0, abs=1e-9))
 

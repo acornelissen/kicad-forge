@@ -13,6 +13,7 @@ from kforge import ForgeError
 from kforge.board.clearance import Copper
 from kforge.board.edits import AddTrack, AddVia
 from kforge.board.fanout_plan import plan_fanout
+from tests.typing_helpers import only
 
 MM = 1_000_000
 
@@ -201,10 +202,12 @@ def test_fanout_leaves_a_pad_an_earlier_run_fanned_out(tmp_path):
     )
     pcb = _board(tmp_path, _EDGE + _R2 + stub)
     plan = plan_fanout(pcb, ["R2"], [])
-    assert {e.net for e in plan.edits} == {"GND"}
+    assert {e.net for e in only(plan.edits, (AddTrack, AddVia))} == {"GND"}
     unlocked = stub.replace(" (locked yes)", "")
     pcb = _board(tmp_path, _EDGE + _R2 + unlocked)
-    assert {e.net for e in plan_fanout(pcb, ["R2"], []).edits} == {"GND", "VBUS"}
+    assert {
+        e.net for e in only(plan_fanout(pcb, ["R2"], []).edits, (AddTrack, AddVia))
+    } == {"GND", "VBUS"}
 
 
 def test_fanout_refuses_a_class_size_of_nothing_naming_the_net(tmp_path):
@@ -230,8 +233,11 @@ def test_a_clearance_floor_holds_copper_further_off(tmp_path):
     )
     pcb = _board(tmp_path, _EDGE + _R2 + near)
     straight = (13_800_000, 10 * MM)
-    assert plan_fanout(pcb, ["R2"], ["VBUS"]).edits[1].at == straight
-    assert plan_fanout(pcb, ["R2"], ["VBUS"], floor_nm=300_000).edits[1].at != straight
+    via = plan_fanout(pcb, ["R2"], ["VBUS"]).edits[1]
+    floored = plan_fanout(pcb, ["R2"], ["VBUS"], floor_nm=300_000).edits[1]
+    assert isinstance(via, AddVia) and isinstance(floored, AddVia)
+    assert via.at == straight
+    assert floored.at != straight
 
 
 def _pour(layer: str) -> str:
@@ -250,6 +256,7 @@ def test_fanout_to_pour_joins_a_pad_to_its_pour_on_another_layer(tmp_path):
     plan = plan_fanout(pcb, ["R2"], ["VBUS"], to_pour=True, reach_mm=6.0)
     *tracks, via = plan.edits
     assert isinstance(via, AddVia) and via.net == "VBUS"
+    tracks = only(tracks, AddTrack)
     assert tracks[0].start == (14_500_000, 10 * MM) and tracks[-1].end == via.at
     # Inside the pour by the ring's radius and 0.05 mm, on a 0.1 mm grid.
     assert via.at[0] <= 9 * MM - 300_000 - 50_000

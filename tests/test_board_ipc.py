@@ -2,6 +2,7 @@
 
 import shutil
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -222,7 +223,7 @@ def test_sync_on_kicad_11(tmp_path):
     from kforge.sch.netlist import load_netlist_file
 
     small = FIX / "render" / "small.net"
-    kw = {
+    kw: dict[str, Any] = {
         "outline": FIX / "board" / "outline.dxf",
         "layer_map": {"OUTLINE": "Edge.Cuts"},
         "placements": {"J1": (5.0, 15.0, 90.0, "F"), "U1": (20.0, 15.0, 0.0, "B")},
@@ -328,10 +329,11 @@ def test_widen_on_kicad_11(tmp_path):
         widen(pcb, ["VBUS", "3V3"], width_mm=0.8)
     got = {}
     for n in parse_file(boards[0]).all("segment"):
-        start, end = n.first("start").atoms(), n.first("end").atoms()
+        start, end = n.need("start").atoms(), n.need("end").atoms()
         nm = tuple(round(float(v) * 1e6) for v in (*start, *end))
-        got[nm] = round(float(n.first("width").atom()) * 1e6)
+        got[nm] = round(float(n.need("width").atom()) * 1e6)
     for e in edits:
+        assert isinstance(e, (AddTrack, SetTrack)), e
         assert got[(*e.start, *e.end)] == e.width, e
     assert sum(isinstance(e, SetTrack) for e in edits) > 0
     assert '(generator_version "11.' in boards[0].read_text()
@@ -368,10 +370,10 @@ def test_fixvias_on_kicad_11(tmp_path):
         report = fixvias(pcb)
         assert report.vias == 2 and report.unplaced == []
     got = {
-        n.first("uuid").atom(): (
-            tuple(round(float(v) * 1e6) for v in n.first("at").atoms()[:2]),
-            round(float(n.first("size").atom()) * 1e6),
-            round(float(n.first("drill").atom()) * 1e6),
+        n.need("uuid").atom(): (
+            tuple(round(float(v) * 1e6) for v in n.need("at").atoms()[:2]),
+            round(float(n.need("size").atom()) * 1e6),
+            round(float(n.need("drill").atom()) * 1e6),
         )
         for n in parse_file(boards[0]).all("via")
     }
@@ -407,10 +409,10 @@ def test_stitch_on_kicad_11(tmp_path):
         assert report.vias == 1 and report.tracks == 1 and report.unplaced == []
     got = {
         (
-            tuple(round(float(v) * 1e6) for v in n.first("at").atoms()[:2]),
-            round(float(n.first("size").atom()) * 1e6),
-            round(float(n.first("drill").atom()) * 1e6),
-            tuple(n.first("layers").atoms()),
+            tuple(round(float(v) * 1e6) for v in n.need("at").atoms()[:2]),
+            round(float(n.need("size").atom()) * 1e6),
+            round(float(n.need("drill").atom()) * 1e6),
+            tuple(n.need("layers").atoms()),
         )
         for n in parse_file(boards[0]).all("via")
     }

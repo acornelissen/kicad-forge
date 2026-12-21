@@ -86,7 +86,7 @@ def test_pads_take_the_land_fact_s_position_and_size(tmp_path):
     fact = load_lands(repo)[("PART-1", "WSON-6")]
     out = apply_land(fp.read_text(), fact)
     pads = {
-        p.atom(): (tuple(p.first("at").atoms()), tuple(p.first("size").atoms()))
+        p.atom(): (tuple(p.need("at").atoms()), tuple(p.need("size").atoms()))
         for p in parse(out).all("pad")
     }
     assert pads == {
@@ -154,6 +154,7 @@ def test_a_courtyard_that_misses_its_pads_is_grown_round_them(tmp_path):
     from kforge.model.footprint_lib import load_footprint
 
     out = courtyard_text(CRYSTAL)
+    assert out is not None
     fp = tmp_path / "OSC-SMD_4P.kicad_mod"
     fp.write_text(out)
     loaded = load_footprint(fp)

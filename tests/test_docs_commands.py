@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from kforge.cli import build_parser
+from tests.typing_helpers import must
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = sorted(
@@ -117,9 +118,9 @@ def test_the_check_itself_catches_a_wrong_command_and_a_wrong_flag():
     assert _check(["gate", "--stage", "fab"]) is None
     assert _check(["board", "sync", "--sch", "a", "--pcb", "b"]) is None
     assert "no subcommand `parts`" not in (_check(["facts", "show", "parts"]) or "")
-    assert "no subcommand `frobnicate`" in _check(["board", "frobnicate"])
-    assert "no option `--nope`" in _check(["board", "sync", "--nope"])
-    assert "no subcommand `version`" in _check(["version"])
+    assert "no subcommand `frobnicate`" in must(_check(["board", "frobnicate"]))
+    assert "no option `--nope`" in must(_check(["board", "sync", "--nope"]))
+    assert "no subcommand `version`" in must(_check(["version"]))
     # Placeholders stand for a subcommand and are not checked as one.
     assert _check(["board", "<command>", "--pcb", "x"]) is None
 

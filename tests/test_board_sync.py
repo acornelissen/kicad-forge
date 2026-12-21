@@ -6,6 +6,7 @@ import math
 import re
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -14,6 +15,7 @@ from kforge.board import sync
 from kforge.board.dxf import read_dxf
 from kforge.model.from_pcb import load_pcb
 from kforge.sch.netlist import load_netlist_file
+from tests.typing_helpers import must
 
 FIX = Path(__file__).parent / "fixtures"
 SMALL = FIX / "render" / "small.net"
@@ -203,6 +205,7 @@ def test_outline_and_placements_use_the_drawing_frame(tmp_path):
     )
     design = load_pcb(pcb)
     box = design.outline
+    assert box is not None
     assert box.max_x_mm - box.min_x_mm == pytest.approx(40.0)
     assert box.max_y_mm - box.min_y_mm == pytest.approx(30.0)
     u1 = design.parts["U1"]
@@ -398,7 +401,7 @@ def test_planes_fill_and_keepouts_block_copper(tmp_path):
     --keepout turns a DXF layer's extent into a no-copper rule area on every
     copper layer. A second sync replaces kforge's zones, never stacks them."""
     pcb = tmp_path / "small.kicad_pcb"
-    kw = {
+    kw: dict[str, Any] = {
         "outline": OUTLINE,
         "layer_map": {"OUTLINE": "Edge.Cuts"},
         "copper_layers": 4,
@@ -443,7 +446,7 @@ def test_pours_fill_a_drawn_outline_above_the_planes(tmp_path):
     import re
 
     pcb = tmp_path / "small.kicad_pcb"
-    kw = {
+    kw: dict[str, Any] = {
         "outline": OUTLINE,
         "layer_map": {"OUTLINE": "Edge.Cuts"},
         "zones": {"GND": "F.Cu"},
@@ -499,7 +502,7 @@ def test_parts_keepouts_block_footprints_loop_by_loop(tmp_path):
     from kforge.sexpr import parse
 
     pcb = tmp_path / "small.kicad_pcb"
-    kw = {
+    kw: dict[str, Any] = {
         "outline": FIX / "board" / "parts_keepout.dxf",
         "layer_map": {"OUTLINE": "Edge.Cuts"},
         "parts_keepouts": ["KEEPOUT_PARTS"],
@@ -511,18 +514,18 @@ def test_parts_keepouts_block_footprints_loop_by_loop(tmp_path):
         name = zone.first("name")
         if name is None or name.atom() != "kforge:parts-keepout:KEEPOUT_PARTS":
             continue
-        pts = zone.first("polygon").first("pts").all("xy")
+        pts = zone.need("polygon").need("pts").all("xy")
         xs = [float(p.atoms()[0]) for p in pts]
         ys = [float(p.atoms()[1]) for p in pts]
-        rules = zone.first("keepout")
+        rules = zone.need("keepout")
         areas.append(
             (
                 round(max(xs) - min(xs), 3),
                 round(max(ys) - min(ys), 3),
-                rules.first("footprints").atom(),
-                rules.first("tracks").atom(),
-                rules.first("vias").atom(),
-                rules.first("copperpour").atom(),
+                rules.need("footprints").atom(),
+                rules.need("tracks").atom(),
+                rules.need("vias").atom(),
+                rules.need("copperpour").atom(),
             )
         )
     assert sorted(areas) == [
@@ -674,6 +677,7 @@ def _labels_and_pads(pcb):
             r'\(layer "([^"]+)"',
             block,
         )
+        assert at is not None and ref is not None
         fx, fy = float(at.group(1)), float(at.group(2))
         label = (fx + float(ref.group(2)), fy + float(ref.group(3)))
         out[ref.group(1)] = ((fx, fy), label, ref.group(4))
@@ -1604,9 +1608,9 @@ def _via_sizes(pcb) -> dict[str, set[tuple[float, float]]]:
     text = pcb.read_text()
     sizes: dict[str, set[tuple[float, float]]] = {}
     for body in re.findall(r"\(via\b.*?\n\t\)", text, flags=re.DOTALL):
-        net = re.search(r'\(net "?([^")]+)"?\)', body).group(1)
-        size = float(re.search(r"\(size ([\d.]+)\)", body).group(1))
-        drill = float(re.search(r"\(drill ([\d.]+)\)", body).group(1))
+        net = must(re.search(r'\(net "?([^")]+)"?\)', body)).group(1)
+        size = float(must(re.search(r"\(size ([\d.]+)\)", body)).group(1))
+        drill = float(must(re.search(r"\(drill ([\d.]+)\)", body)).group(1))
         sizes.setdefault(net, set()).add((size, drill))
     return sizes
 
@@ -2056,10 +2060,10 @@ def test_fixvias_carries_out_kforge_s_plan_and_drc_agrees(tmp_path):
     report = fixvias(pcb)
     assert report.vias == 2 and report.unplaced == []
     got = {
-        n.first("uuid").atom(): (
-            tuple(round(float(v) * 1e6) for v in n.first("at").atoms()[:2]),
-            round(float(n.first("size").atom()) * 1e6),
-            round(float(n.first("drill").atom()) * 1e6),
+        n.need("uuid").atom(): (
+            tuple(round(float(v) * 1e6) for v in n.need("at").atoms()[:2]),
+            round(float(n.need("size").atom()) * 1e6),
+            round(float(n.need("drill").atom()) * 1e6),
         )
         for n in parse_file(pcb).all("via")
     }
@@ -2165,15 +2169,15 @@ def test_fixvias_keeps_the_board_s_own_hole_to_hole_minimum(tmp_path):
     trial.mkdir()
     for f in tmp_path.glob("small.kicad_*"):
         shutil.copy(f, trial / f.name)
-    before = {n.first("uuid").atom() for n in parse_file(pcb).all("via")}
+    before = {n.need("uuid").atom() for n in parse_file(pcb).all("via")}
     fixvias(trial / "small.kicad_pcb")
     (moved,) = [
         n for n in parse_file(trial / "small.kicad_pcb").all("via")
-        if n.first("uuid").atom() in before
+        if n.need("uuid").atom() in before
     ]  # fmt: skip
-    x, y = (round(float(v) * 1e6) for v in moved.first("at").atoms()[:2])
-    drill = round(float(moved.first("drill").atom()) * 1e6)
-    width = round(float(moved.first("size").atom()) * 1e6)
+    x, y = (round(float(v) * 1e6) for v in moved.need("at").atoms()[:2])
+    drill = round(float(moved.need("drill").atom()) * 1e6)
+    width = round(float(moved.need("size").atom()) * 1e6)
     # A second GND via of the same size straight below that spot, its hole
     # 0.26 mm away.
     below = y + drill + 260_000
@@ -2551,7 +2555,7 @@ def _board_with_one_loose_track(tmp_path) -> Path:
         "sys.stdout.flush(); os._exit(0)\n"
     )
     subprocess.run([kicad_python(), str(script)], check=True, capture_output=True)
-    assert kforge.board  # imported for kicad_python's module
+    _ = kforge.board  # imported for kicad_python's module
     assert len(load_pcb(pcb).tracks) == 1
     return pcb
 
@@ -2844,7 +2848,7 @@ def _schematic_paths(pcb) -> dict:
     for fp in parse(pcb.read_text()).all("footprint"):
         ref = next(p.atom(1) for p in fp.all("property") if p.atom(0) == "Reference")
         out[ref] = tuple(
-            fp.first(key).atom() if fp.first(key) is not None else None
+            node.atom() if (node := fp.first(key)) is not None else None
             for key in ("path", "sheetname", "sheetfile")
         )
     return out
@@ -3156,6 +3160,7 @@ def _move_drill_origin(pcb, tmp_path, dx_mm, dy_mm):
 def _where(pcb):
     design = load_pcb(pcb)
     box = design.outline
+    assert box is not None
     parts = {
         ref: (round(p.x_mm, 4), round(p.y_mm, 4)) for ref, p in design.parts.items()
     }
@@ -3218,6 +3223,7 @@ def test_the_frame_is_kept_in_the_project_file_beside_its_rules(tmp_path):
     assert after["board"]["design_settings"]["rules"]["min_clearance"] == 0.123
     x, y = (int(n) for n in after["text_variables"]["KFORGE_FRAME_NM"].split(","))
     box = load_pcb(pcb).outline
+    assert box is not None
     # The frame's origin is the drawing's: the outline's bottom-left corner.
     assert (x / 1e6, y / 1e6) == (
         pytest.approx(box.min_x_mm),
@@ -3571,6 +3577,7 @@ def test_a_stitched_via_that_bridges_solder_mask_is_taken_out(tmp_path, monkeypa
     board kept: a solder_mask_bridge on an added item takes it out, as a
     spacing finding does."""
     from kforge.board import _Before, _checked
+    from kforge.board.connection_width import Found
 
     pcb = tmp_path / "b.kicad_pcb"
     monkeypatch.setattr("kforge.kicad.drc_json", lambda *a, **k: _bridge_at(10, 20))
@@ -3578,19 +3585,20 @@ def test_a_stitched_via_that_bridges_solder_mask_is_taken_out(tmp_path, monkeypa
     monkeypatch.setattr("kforge.board._remove", lambda p, g, **k: removed.extend(g))
     group = {"label": "GND island", "via": [10_000_000, 20_000_000], "track": None}
     result = {"vias": 1, "tracks": 0, "unplaced": [], "added": [group]}
-    report = _checked(pcb, result, _Before(set(), [], set(), {}))
+    report = _checked(pcb, result, _Before(set(), Found([], set()), set(), {}))
     assert removed == [group]
     assert (report.vias, report.unplaced) == (0, ["GND island (DRC)"])
 
 
 def test_a_mask_bridge_already_on_the_board_is_not_stitch_s(tmp_path, monkeypatch):
     from kforge.board import _Before, _checked, _checked_spots
+    from kforge.board.connection_width import Found
 
     pcb = tmp_path / "b.kicad_pcb"
     monkeypatch.setattr("kforge.kicad.drc_json", lambda *a, **k: _bridge_at(10, 20))
     removed = []
     monkeypatch.setattr("kforge.board._remove", lambda p, g, **k: removed.extend(g))
-    before = _Before(_checked_spots(pcb), [], set(), {})
+    before = _Before(_checked_spots(pcb), Found([], set()), set(), {})
     group = {"label": "GND island", "via": [10_000_000, 20_000_000], "track": None}
     result = {"vias": 1, "tracks": 0, "unplaced": [], "added": [group]}
     assert _checked(pcb, result, before).vias == 1 and removed == []

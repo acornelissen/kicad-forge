@@ -17,7 +17,7 @@ mise install && uv sync
 mise run test:fast   # seconds: no KiCad, no reference boards
 mise run test        # everything this machine can run, skips listed
 mise run lint
-mise run types       # the type checker; any diagnostic fails
+mise run types       # the type checker, over the package and the tests; any diagnostic fails
 ```
 
 Tests marked `kicad` need `kicad-cli`. Tests that also run a board step

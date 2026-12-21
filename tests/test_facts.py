@@ -13,6 +13,7 @@ from kforge.facts import (
     write_rotation_fact,
 )
 from kforge.model import Design, Land, Part
+from tests.typing_helpers import must
 
 
 def test_rotations_load_and_carry_provenance():
@@ -300,8 +301,8 @@ def test_a_part_measured_on_two_footprints_keeps_both_facts(tmp_path, monkeypatc
     ]
     rotations = load_rotations()
     assert "C965789" in rotations and list(rotations) == ["C965789"]
-    assert rotations.on("C965789", "coupon:LED-0201-ipc").rotation == 0
-    assert rotations.on("C965789", "another:LED-0201-wide").rotation == 90
+    assert must(rotations.on("C965789", "coupon:LED-0201-ipc")).rotation == 0
+    assert must(rotations.on("C965789", "another:LED-0201-wide")).rotation == 90
     assert len(rotations.all()) == 2
 
 
@@ -329,8 +330,8 @@ def test_recording_a_footprint_again_replaces_that_fact_only(tmp_path, monkeypat
     )
     assert len(list(made.iterdir())) == 2
     rotations = load_rotations()
-    assert rotations.on("C965789", "coupon:LED-0201-ipc").rotation == 180
-    assert rotations.on("C965789", "lib:LED-0201-wide").rotation == 90
+    assert must(rotations.on("C965789", "coupon:LED-0201-ipc")).rotation == 180
+    assert must(rotations.on("C965789", "lib:LED-0201-wide")).rotation == 90
 
 
 def test_a_fact_file_under_its_old_name_still_loads_and_is_replaced(
@@ -347,10 +348,10 @@ def test_a_fact_file_under_its_old_name_still_loads_and_is_replaced(
         'footprint = "lib:SOT-23"\nnote = "pin 1 top left"\n'
         'verified_on = "2026-01-01"\n'
     )
-    assert load_rotations().on("C1", "lib:SOT-23").rotation == 90
+    assert must(load_rotations().on("C1", "lib:SOT-23")).rotation == 90
     write_rotation_fact("C1", 270, "test", 0.01, "lib:SOT-23", verified_on="2026-02-02")
     assert [p.name for p in (tmp_path / "rotations").iterdir()] == ["C1__SOT-23.toml"]
-    fact = load_rotations().on("C1", "lib:SOT-23")
+    fact = must(load_rotations().on("C1", "lib:SOT-23"))
     assert fact.rotation == 270 and fact.note == "pin 1 top left"
 
 
@@ -395,7 +396,7 @@ def test_a_fact_keeps_where_its_footprint_s_pads_sit(tmp_path, monkeypatch):
         "C55555", 90, "test", 0.01, "Package_TO_SOT_SMD:SOT-23",
         origin=(0.0, 0.0), pads=_SOT, verified_on="2026-01-01",
     )  # fmt: skip
-    assert load_rotations().on("C55555", "x:SOT-23").pads == _SOT
+    assert must(load_rotations().on("C55555", "x:SOT-23")).pads == _SOT
 
 
 def test_a_footprint_with_the_same_name_and_other_pads_is_not_the_same_land():
