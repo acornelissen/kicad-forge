@@ -15,8 +15,10 @@ placement names it.
 
 from __future__ import annotations
 
+import dataclasses
 import fnmatch
 import functools
+import itertools
 import json
 import math
 import os
@@ -1120,6 +1122,65 @@ def _keep_clear(dsn: str, pads: list[dict], pours: Sequence[dict] = ()) -> str:
     return head[:-1].rstrip() + "\n" + lines + "  )" + dsn[end:]
 
 
+_PATH_WIRE = re.compile(
+    r"\(wire \(path (\S+) (\S+)\s+([^()]*)\)"
+    r'\(net ("[^"\n]*"|[^\s()]+)\)\(type (\w+)\)\)'
+)
+
+
+def _locked_apart(dsn: str, order) -> str:
+    """Every locked track goes to the router fixed, every unlocked one as
+    route. KiCad 10's export joins a run of tracks into one path of the
+    kind of its first track (specctra_export.cpp, 10.0), so a locked track
+    carrying on from an unlocked one went over as route and Freerouting
+    could move it, and an unlocked one carrying on from a locked one went
+    over fixed and did not come back in the session. A path that mixes
+    them is cut where the kind changes; each piece keeps 10's form. order
+    is the board's tracks (edits.routed_items); a piece of a path the
+    board does not have keeps the path's kind."""
+    locked: dict[tuple, bool] = {}
+    for r in order:
+        if r.kind != "via" and r.ends:
+            x0, y0, x1, y1 = (
+                _um6(v) for v in (r.ends[0], -r.ends[1], r.ends[2], -r.ends[3])
+            )
+            locked[(r.net, x0, y0, x1, y1)] = r.locked
+            locked[(r.net, x1, y1, x0, y0)] = r.locked
+    at = dsn.find("\n  (wiring")
+    if at == -1 or not locked:
+        return dsn
+    start = at + len("\n  ")
+    end = _dsn_end(dsn, start)
+    pieces = []
+    for a, b in _dsn_blocks(dsn, start + 1, end - 1):
+        item = dsn[a:b]
+        m = _PATH_WIRE.fullmatch(item)
+        if m is None:
+            pieces.append(item)
+            continue
+        layer, width, numbers, net, kind = m.groups()
+        words = numbers.split()
+        points = list(zip(words[::2], words[1::2]))
+        runs: list[tuple[str, list]] = []
+        for p, q in itertools.pairwise(points):
+            lock = locked.get((net.strip('"'), *p, *q))
+            want = kind if lock is None else "fix" if lock else "route"
+            if runs and runs[-1][0] == want:
+                runs[-1][1].append(q)
+            else:
+                runs.append((want, [p, q]))
+        if len(runs) == 1 and runs[0][0] == kind:
+            pieces.append(item)
+            continue
+        for want, pts in runs:
+            path = "  ".join(f"{x} {y}" for x, y in pts)
+            pieces.append(
+                f"(wire (path {layer} {width}  {path})(net {net})(type {want}))"
+            )
+    body = "".join(f"\n    {w}" for w in pieces)
+    return dsn[:start] + "(wiring" + body + "\n  )" + dsn[end:]
+
+
 def _router_input(exported: str, design, edge_clearance_mm: float, order=()) -> str:
     """What Freerouting is given, from either KiCad's Specctra export of
     the board: put as KiCad 10 writes it, then what kforge adds. order is
@@ -1129,6 +1190,7 @@ def _router_input(exported: str, design, edge_clearance_mm: float, order=()) -> 
     text = _as_kicad_10_exports(
         exported, edge_clearance_mm, design.zone_outlines, order
     )
+    text = _locked_apart(text, order)
     text = _no_vias_in_pads(_edge_clearance(text, edge_clearance_mm))
     text = _keep_clear(
         text, router.keep_clear_pads(design), router.pour_outlines(design)
@@ -1334,7 +1396,9 @@ def route(
         given = _copy_board(pcb, work / "router")
         apply(given, start + ([Remove(tuple(unseen))] if unseen else []))
         backend.run({"pcb": str(given), "dsn": str(dsn)}, "export_dsn")
-        dsn.write_text(_router_input(dsn.read_text(), design, edge, items))
+        # The tracks as the router's copy has them: what is held, locked.
+        kept = [dataclasses.replace(i, locked=True) if i in held else i for i in items]
+        dsn.write_text(_router_input(dsn.read_text(), design, edge, kept))
         try:
             r = subprocess.run(
                 _freerouting_command(java, jar, dsn, ses, passes=passes),

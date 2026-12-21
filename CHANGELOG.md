@@ -28,6 +28,13 @@ sync` and then the gates.
   zone with a hole becomes a plane with a window again. Before this, a
   route without `--fresh`, or with `--net`, could leave copper on 11 that
   it would have moved on 10.
+- `board route` hands the router every locked track fixed, on both
+  KiCads. KiCad's export joins a run of tracks into one path of the kind
+  of its first track, so a locked track carrying on from an unlocked one
+  went over as routing the router could move, and an unlocked track
+  carrying on from a locked one went over fixed. On MRBP a plain route
+  left three unlocked copies of locked tracks stacked on them. Such a
+  path is now cut where the lock changes.
 
 ## 0.5.1 (2026-12-21)
 

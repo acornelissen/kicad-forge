@@ -68,7 +68,9 @@ On KiCad 11, route puts the export back into KiCad 10's form before
 Freerouting reads it: existing tracks and vias as routing the router may
 move (11 marks them protected), runs of tracks joined into paths, numbers
 to six figures, zones as planes with their holes as windows, and no edge
-keep-outs. The same board then routes the same on both.
+keep-outs. The same board then routes the same on both. A locked track
+always reaches the router fixed, also where KiCad joins it into one path
+with unlocked ones.
 
 Freerouting runs with nothing sent off the machine: `-da` turns off its
 usage data, and its release check goes to a proxy on 127.0.0.1 that is

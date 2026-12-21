@@ -1071,6 +1071,38 @@ def test_kicad_11s_routing_and_zones_reach_the_router_as_kicad_10_writes_them():
     assert _as_kicad_10_exports(k10, edge_clearance_mm=0.5, zones=zones) == k10
 
 
+def test_a_locked_track_reaches_the_router_fixed_even_carrying_on_from_an_unlocked_one():
+    """KiCad 10's export joins a run of tracks into one path of the kind of
+    its first track, so a locked track carrying on from an unlocked one went
+    to the router as route, and Freerouting could move it. In the fixture
+    the SIG track 9 -> 11 mm is locked and carries on from the unlocked
+    7.5 -> 9 mm one. On either KiCad's export the locked track goes to the
+    router as a fixed path of its own, the unlocked one stays route."""
+    from kforge.board import _router_input
+    from kforge.board.edits import routed_items
+
+    board = ROUTER_DSN / "wiring.kicad_pcb"
+    design, order = load_pcb(board), routed_items(board)
+    seen = []
+    for name in ("wiring-10.dsn", "wiring-11.dsn"):
+        out = _router_input((ROUTER_DSN / name).read_text(), design, 0.5, order)
+        wires = [
+            " ".join(w.split())
+            for w in re.findall(r"\(wire \(path [^()]*\)[^\n]*", out)
+        ]
+        assert (
+            "(wire (path F.Cu 400 9000 -8234.56 11000 -9500)(net SIG)(type fix))"
+            in wires
+        )
+        assert (
+            "(wire (path F.Cu 400 7500 -8234.56 9000 -8234.56)(net SIG)(type route))"
+            in wires
+        )
+        assert not any("7500 -8234.56 9000 -8234.56 11000" in w for w in wires)
+        seen.append(_router_tokens(out))
+    assert seen[0] == seen[1]
+
+
 def test_kicad_11s_routing_reaches_the_router_in_the_boards_own_order():
     """KiCad 11 saves a track it was asked over its API to lock in another
     place among the board's tracks than KiCad 10 does, so `route --net`
@@ -3298,6 +3330,28 @@ def test_route_net_routes_that_net_and_moves_nothing_else(tmp_path):
         v for v in drc_json(pcb)["violations"]
         if v["type"] in ("clearance", "shorting_items")
     ] == []  # fmt: skip
+
+
+@pytest.mark.kicad
+def test_route_net_hands_the_router_every_other_nets_tracks_fixed(
+    tmp_path, monkeypatch
+):
+    """route --net locks every other net's copper on the router's copy, so
+    the router may not move it. Each of those tracks reaches the router
+    fixed, also where KiCad joins it into one path with others."""
+    import shutil
+
+    ex = Path(__file__).parent.parent / "examples" / "qwiic-power"
+    for suffix in (".kicad_pcb", ".kicad_pro"):
+        shutil.copy(ex / f"qwiic-power{suffix}", tmp_path / f"b{suffix}")
+    pcb = tmp_path / "b.kicad_pcb"
+    dsn = _router_input(tmp_path / "run", pcb, monkeypatch, nets=["SDA"])
+    wiring = dsn[dsn.index("(wiring") :]
+    kinds = re.findall(
+        r"\(wire \(path [^()]*\)\(net ([^()]*)\)\(type (\w+)\)\)", wiring
+    )
+    assert kinds
+    assert {k for n, k in kinds if n != "SDA"} == {"fix"}
 
 
 @pytest.mark.kicad
