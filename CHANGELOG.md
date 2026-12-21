@@ -12,6 +12,12 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.5.3 (2026-12-21)
+
+The same code as 0.5.2, under the GNU General Public License v3.0 or
+later. Releases 0.2.17 to 0.5.2 are withdrawn from PyPI: pin 0.5.3.
+0.2.16 and earlier stay MIT.
+
 ## 0.5.2 (2026-12-21)
 
 Upgrading from 0.5.1: no file format changes. `board route` and the
