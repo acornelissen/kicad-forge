@@ -5,6 +5,8 @@ PCB-DRC gate can say where a neck or a sliver is on KiCad 11."""
 from __future__ import annotations
 
 import json
+import sys
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
@@ -17,6 +19,7 @@ from kforge.board.copper import (
     _Board,
     _moved,
     _rot,
+    _union,
     layer_copper,
     net_copper,
 )
@@ -268,3 +271,43 @@ def test_a_footprints_zone_fill_reads_the_same_from_kicad_10_and_11():
         )
     assert sum(len(f) for _, f in fills[0]) == 2
     assert fills[0] == fills[1]
+
+
+# Squares, diamonds and triangles with many local minima at the same height.
+_TIED_MINIMA = [
+    [(190, 0), (220, 0), (220, 30), (190, 30)],
+    [(120, 10), (180, 10), (150, 40)],
+    [(50, 20), (70, 40), (50, 60), (30, 40)],
+    [(290, 20), (300, 30), (290, 40), (280, 30)],
+    [(240, 0), (260, 20), (240, 40), (220, 20)],
+    [(250, 10), (290, 10), (270, 30)],
+    [(180, 10), (190, 20), (180, 30), (170, 20)],
+    [(180, 10), (200, 10), (200, 30), (180, 30)],
+    [(180, 0), (220, 0), (200, 20)],
+    [(10, 0), (40, 30), (10, 60), (-20, 30)],
+    [(160, 20), (180, 40), (160, 60), (140, 40)],
+    [(290, 20), (330, 20), (310, 40)],
+    [(190, 0), (200, 10), (190, 20), (180, 10)],
+    [(40, 10), (60, 10), (60, 30), (40, 30)],
+    [(30, 20), (50, 40), (30, 60), (10, 40)],
+    [(110, 0), (170, 0), (140, 30)],
+    [(60, 0), (90, 30), (60, 60), (30, 30)],
+]
+
+
+@pytest.mark.xfail(
+    sys.platform == "linux"
+    and tuple(map(int, version("pyclipper").split(".")[:2])) <= (1, 4),
+    reason="pyclipper 1.4 sorts its local minima with std::sort, and libstdc++ "
+    "orders tied ones so that this merge drops (200, 30)",
+    strict=True,
+)
+def test_a_merge_keeps_the_same_points_on_every_platform():
+    """Clipper 1 sorts local minima by height alone with std::sort, so the
+    order of minima at one height, and with it which points in line with
+    their neighbours survive the merge, depends on the C++ library pyclipper
+    was built with: here macOS keeps (200, 30) and Linux drops it. Clipper2,
+    which KiCad uses, sorts them with std::stable_sort, and pyclipper built
+    so keeps it on both."""
+    merged = _union([[ring] for ring in _TIED_MINIMA])
+    assert any((200, 30) in ring for poly in merged for ring in poly)

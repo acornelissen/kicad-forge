@@ -729,7 +729,15 @@ def round_half_away(v: float) -> int:
 def _union(polys: list[Polygon]) -> list[Polygon]:
     """SHAPE_POLY_SET::Simplify: every outline and hole merged, NonZero, then
     listed as importTree lists Clipper's tree: each outline with its holes,
-    an island inside a hole listed before its owner."""
+    an island inside a hole listed before its owner.
+
+    Not the same on every machine: pyclipper's Clipper 1 sorts local minima
+    by height with std::sort, which orders minima at one height differently
+    in libc++ (macOS) and libstdc++ (Linux), and that can change which
+    points in line with their neighbours survive, and so where a hole's
+    fracture bridge lands. Clipper2 sorts them with std::stable_sort. Up to
+    pyclipper 1.4.0 a neck's or a sliver's location can differ by machine
+    at a fracture bridge; connection_width.new_necks does not depend on it."""
     paths = []
     for poly in polys:
         for i, ring in enumerate(poly):
