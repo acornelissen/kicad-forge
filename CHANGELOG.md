@@ -12,6 +12,11 @@ sync` and then the gates.
 
 ## Unreleased
 
+- `board route --net` keeps the named nets' locked tracks and vias where
+  they are, fixed for the router, and re-routes only their unlocked
+  copper. It used to take them away locked or not, so a hand route
+  someone had locked went with it. To re-route locked copper, unlock it
+  first.
 - `board route` keeps copper the board's copper-to-edge clearance off
   the outline and every cutout. Freerouting had held its own 0.5 mm from
   the outline and only the default clearance from cutouts, so a board

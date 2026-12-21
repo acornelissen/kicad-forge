@@ -3355,6 +3355,35 @@ def test_route_net_hands_the_router_every_other_nets_tracks_fixed(
 
 
 @pytest.mark.kicad
+def test_route_net_keeps_the_named_nets_locked_copper_and_reroutes_the_rest(
+    tmp_path, monkeypatch
+):
+    """route --net took a named net's copper away locked or not, so a hand
+    route someone had locked (MRBP's SCL and SDA) went with it. Locked
+    copper stays where it is, fixed for the router; only the net's
+    unlocked copper is taken away and routed again. To re-route locked
+    copper, unlock it first."""
+    import shutil
+
+    from kforge.board import _run
+    from kforge.board.edits import Lock, routed_items, to_json
+
+    ex = Path(__file__).parent.parent / "examples" / "qwiic-power"
+    for suffix in (".kicad_pcb", ".kicad_pro"):
+        shutil.copy(ex / f"qwiic-power{suffix}", tmp_path / f"b{suffix}")
+    pcb = tmp_path / "b.kicad_pcb"
+    sda = [i for i in routed_items(pcb) if i.net == "SDA" and i.kind == "segment"]
+    assert len(sda) > 1
+    _run({"pcb": str(pcb), "edits": to_json([Lock((sda[0].uuid,))])}, "apply")
+    dsn = _router_input(tmp_path / "run", pcb, monkeypatch, nets=["SDA"])
+    wiring = dsn[dsn.index("(wiring") :]
+    kinds = re.findall(
+        r"\(wire \(path [^()]*\)\(net ([^()]*)\)\(type (\w+)\)\)", wiring
+    )
+    assert [k for n, k in kinds if n == "SDA"] == ["fix"]
+
+
+@pytest.mark.kicad
 def test_route_net_leaves_the_outer_pours_out_of_the_routers_copy(
     tmp_path, monkeypatch
 ):

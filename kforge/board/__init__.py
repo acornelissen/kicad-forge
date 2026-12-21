@@ -1322,8 +1322,9 @@ def route(
     written once, after the router has answered: a router that fails
     leaves it as it was.
 
-    With `nets`, only those are routed: their tracks and vias go, locked
-    or not, every other track and via is held where it is, and of what
+    With `nets`, only those are routed: their unlocked tracks and vias go,
+    their locked ones stay where they are (to re-route those, unlock them
+    first), every other track and via is held where it is, and of what
     the router brings back only those nets' copper is kept. Another net
     left unrouted stays unrouted (Freerouting 2.4.1 applies its own
     "ignore these net classes" only in its window, not headless). A
@@ -1361,7 +1362,7 @@ def route(
     if fresh:
         gone = [i for i in items if not i.locked]
     else:
-        gone = [i for i in items if i.net in wanted]
+        gone = [i for i in items if i.net in wanted and not i.locked]
     held = [i for i in items if wanted and i.net not in wanted and not i.locked]
     start: list[Remove | Lock] = []
     if gone:

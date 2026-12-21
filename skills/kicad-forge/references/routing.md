@@ -14,9 +14,10 @@ net classes (track width, clearance) in the .kicad_pro first: the router
 takes widths from them. Review power loops and fine-pitch escapes by hand.
 
 `kforge board route --pcb board.kicad_pcb --net EN --net USB_DP` routes
-only the nets named, for a finished board's last few: their tracks and
-vias go first, locked or not, every other track and via is held where it
-is, the outer pours are left out of the router's copy (they refill
+only the nets named, for a finished board's last few: their unlocked
+tracks and vias go first, their locked ones stay where they are (unlock
+them first to have them re-routed), every other track and via is held
+where it is, the outer pours are left out of the router's copy (they refill
 afterwards), and of what the router brings back only those nets' copper
 is kept. Another net still unrouted stays so, and the output names it. A full
 re-route of a dense board tends to trade one set of leftovers for another;

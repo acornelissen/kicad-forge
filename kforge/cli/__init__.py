@@ -1543,7 +1543,8 @@ def _add_board_subcommand(subparsers) -> None:
     )
     broute.add_argument(
         "--net", action="append",
-        help="route only this net, holding all other copper; repeatable",
+        help="route only this net's unlocked copper, holding all other copper "
+        "and its locked copper; repeatable",
     )  # fmt: skip
     broute.set_defaults(func=_cmd_board_route)
 
