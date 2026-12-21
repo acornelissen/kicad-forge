@@ -20,7 +20,10 @@ def test_a_node_names_the_child_a_file_lacks():
         node.need("size")
 
 
-def test_stitch_refuses_a_stranded_pad_that_has_no_number(tmp_path, monkeypatch):
+def test_stitch_refuses_a_drc_report_naming_a_pad_it_cannot_find(tmp_path, monkeypatch):
+    """stitch once took its targets from DRC's descriptions and refused a
+    pad with no number in one; it now finds them itself, and refuses a
+    report naming copper its own reading lacks."""
     pcb = tmp_path / "b.kicad_pcb"
     pcb.write_text("(kicad_pcb)")
     monkeypatch.setattr("kforge.board._require", lambda *a, **k: None)
@@ -28,5 +31,5 @@ def test_stitch_refuses_a_stranded_pad_that_has_no_number(tmp_path, monkeypatch)
         "unconnected_items": [{"items": [{"description": "Pad  [GND] of U1"}]}]
     }
     monkeypatch.setattr("kforge.kicad.drc_json", lambda *a, **k: unconnected)
-    with pytest.raises(ForgeError, match="cannot name the pad"):
+    with pytest.raises(ForgeError, match="1 missing connection.*kforge 0"):
         stitch(Path(pcb), ["GND"])

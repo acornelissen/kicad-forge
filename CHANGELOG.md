@@ -17,6 +17,35 @@ sync` and then the gates.
   `netclass:<name>` and says to set the width in Board Setup > Net Classes.
   A class that sets no width inherits Default's, as KiCad does, and is not
   flagged. IDEN45's timer v5 Default class newly fails.
+- **`kforge board stitch` finds the stranded copper itself, so the same
+  board gets the same edits every run.** It took its targets from KiCad's
+  DRC, which names either end of a missing connection, in any order, from
+  run to run: five runs on one board gave two boards. kforge now reads
+  which of a net's copper is joined as KiCad's connectivity joins it
+  (`kforge.board.connectivity`: pads, tracks, vias and the saved pour
+  fills), takes the cluster holding the most pour as the plane, and
+  stitches every other cluster once: from its first pad or track end,
+  then its others in turn where that one is boxed in, and never by a
+  track to copper of its own cluster. A connector's pads that share a
+  number are each found by their own id. KiCad's DRC only checks the
+  reading: where it counts other missing connections, or calls two items
+  apart that kforge finds joined, stitch refuses rather than guess. What
+  changed for a board, on KiCad 10, on copies of the case-study boards
+  with their plane nets' vias removed (12 cases):
+  - kforge's reading agreed with KiCad's DRC on all 20 such copies, three
+    DRC runs each, and on the boards as they are.
+  - Five runs gave one board on 11 cases, where the old step gave two
+    boards in two runs on 7 of the 9 it ran twice. On ICARUS rev A,
+    three runs gave two:
+    the board stitch hands DRC is the same, but KiCad's own
+    connection_width finding on one via comes and goes between DRC runs,
+    and the check that takes out what DRC flags follows it.
+  - Fewer unconnected items left on 7 (MRBP GND 4 to 0, dyad.ink main
+    GND 201 to 193), the same on 5; no new spacing finding. Fewer tracks:
+    a cluster is stitched once, not once for each end DRC names. More of
+    the stubs left where vias were taken out stay dangling (ICARUS Rev
+    A.2 display VLED 5 to 21 of 27).
+
 - **`kforge board stitch` decides in kforge, as KiCad's DRC would, and
   runs on KiCad 11.** KiCad's DRC still names the stranded pads and
   track ends; kforge now finds each one's island, the nearby copper to

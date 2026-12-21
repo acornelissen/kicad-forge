@@ -87,8 +87,11 @@ included (`/power/VBUS`, not `VBUS`).
 
 `kforge board stitch --pcb board.kicad_pcb --net GND --net 3V3` finishes what
 a router leaves: routers treat a plane net as connected by its plane and
-never drop the via. For every unconnected pad and track end KiCad's DRC
-names on those nets, it places a via as near as KiCad's DRC would pass it
+never drop the via. kforge reads which copper of those nets is joined, as
+KiCad's connectivity joins it, and takes every piece but the plane (the
+one with the most pour) as stranded; KiCad's DRC only checks that reading,
+and stitch refuses where the two disagree. From each piece's first pad or
+track end, it places a via as near as KiCad's DRC would pass it
 (the board's own clearances, hole, edge and no-via rules, as for fixvias;
 `--clearance`, if given, is a floor on the copper clearances), its ring
 clear of every SMD pad, with a short track, then a via in every outer pour

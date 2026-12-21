@@ -1,13 +1,18 @@
 """What board stitch adds, decided from kforge's own reading of the board.
 
-stitch joins a plane net's stranded copper to its plane. Which pads and
-track ends are stranded is KiCad's to say (its DRC's unconnected items,
-read by kforge.board.stitch); everything else is decided here:
+stitch joins a plane net's stranded copper to its plane. All of it is
+decided here, from the board file, so the same board gets the same edits:
 
-  * For each stranded pad or track end, the pads and track ends joined to
-    it on its layer are found (the island), and from each in turn, the
-    named one first: a straight track to the nearest via or SMD pad of its
-    net within reach that KiCad's DRC would pass, else a via on the
+  * Which copper is stranded (stranded): every cluster of the net's
+    ratsnest, as kforge.board.connectivity reads KiCad's joins, but the
+    plane's, the one holding the most pour. Each is one target: its first
+    pad or track end, with the rest of its pads and track ends to try in
+    turn. KiCad's DRC only checks that reading
+    (connectivity.check_against_drc).
+  * From a target, the pads and track ends joined to it on its layer are
+    found (the island), and from each in turn, the target first: a
+    straight track to the nearest via or SMD pad of its net, not of its
+    own cluster, within reach that KiCad's DRC would pass, else a via on the
     nearest spot round it where DRC would pass the via and its track
     (kforge.board.clearance) and the via's ring keeps clear of every SMD
     pad. A board declared for via-in-pad may, as a last resort, take a via
@@ -29,7 +34,8 @@ from pathlib import Path
 
 from kforge import ForgeError
 from kforge.board.clearance import Circle, Copper, Item, Seg, _inside, collide_circle
-from kforge.board.copper import _on
+from kforge.board.connectivity import Cluster, clusters
+from kforge.board.copper import _on, _xy
 from kforge.board.edits import AddTrack, AddVia, Edit
 from kforge.board.fixvias_plan import (
     STEP_NM,
@@ -200,6 +206,36 @@ class _Stitcher:
         self.plan.added.append(group)
 
 
+def stranded(pcb: Path, nets: list[str]) -> tuple[list[dict], dict[str, list[Cluster]]]:
+    """The nets' stranded copper as plan_stitch's targets, and the
+    clusters they come from. A net's plane is the cluster of its ratsnest
+    holding the most of its pour by area; where none holds any, the
+    largest pour island nothing else reaches yet; the first in the
+    board's order on a tie. Every cluster of the net's ratsnest but the
+    plane is stranded, unless it is pour alone, which plan_islands joins.
+    A net with no pour has no plane: every cluster is stranded where it
+    has two or more."""
+    found = clusters(Copper(pcb), nets)
+    targets: list[dict] = []
+    for net in nets:
+        rank = []
+        for c in found[net]:
+            area = sum(_area(i.ring) for i in c.islands)
+            rank.append((c.in_ratsnest and area > 0, area))
+        plane = found[net][rank.index(max(rank))] if rank and max(rank)[1] else None
+        cs = [c for c in found[net] if c.in_ratsnest and c is not plane]
+        if plane is None and len(cs) < 2:
+            continue
+        for c in cs:
+            starts = _starts(c, net)
+            if starts:
+                first, *then = starts
+                first["then"] = then
+                first["cluster"] = sorted(i.uuid for i in c.items if i.uuid)
+                targets.append(first)
+    return targets, found
+
+
 def plan_stitch(
     pcb: Path,
     targets: list[dict],
@@ -210,9 +246,13 @@ def plan_stitch(
     floor_nm: int = 0,
 ) -> Plan:
     """What joins each target to its plane. `targets` as kforge.board.stitch
-    makes them: a stranded pad ("pad": ref, pad, net), a stranded track end
-    or via ("point": x, y in mm, net), or a pad named to get a via beside
-    it ("near_pad") or in it ("in_pad"). `via` is (ring width, drill)
+    makes them: a stranded pad ("pad": ref, pad, net, and the pad's uuid,
+    which picks it where two share a number), a stranded track end or via
+    ("point": x, y in mm, net, and its layer), or a pad named to get a via
+    beside it ("near_pad") or in it ("in_pad"). A stranded target may
+    carry its cluster's other pads and track ends to try in turn ("then")
+    and its items' uuids ("cluster"), copper a track to joins nothing.
+    `via` is (ring width, drill)
     and `width` the track width, for every net; None takes each net's
     class's, as the router and DRC take it. floor_nm a floor on every copper clearance, on top of the board's
     rules."""
@@ -221,43 +261,87 @@ def plan_stitch(
         if target["kind"] in ("near_pad", "in_pad"):
             _named(s, target, search_nm, have_nm)
         else:
-            _stranded(s, target, search_nm)
+            _cluster(s, target, search_nm)
     return s.plan
 
 
-def _stranded(s: _Stitcher, target: dict, reach: int) -> None:
-    net = target["net"]
-    if target["kind"] == "pad":
-        label = target["ref"] + ":" + target["pad"]
-        pads = s.footprint_pads(target["ref"], target["pad"])
-        if not pads:
-            s.plan.unplaced.append(label)
+def _cluster(s: _Stitcher, target: dict, reach: int) -> None:
+    """Join a stranded cluster from the target, else from each of its
+    other pads and track ends (`then`) that no try has met yet, in turn."""
+    label = _label(target)
+    own = set(target.get("cluster", ()))
+    tried: set[Point] = set()
+    for t in [target, *target.get("then", [])]:
+        start = _start_of(s, t)
+        if start is None or start[0] in tried:
+            continue
+        placed, met = _stranded(s, t["net"], label, *start, reach, own)
+        if placed:
             return
-        centre, half, layer = _centre(pads[0]), _half(pads[0]), _pad_layer(pads[0])
-    else:
-        x, y = target["x"], target["y"]
-        label = f"{net}@{x:.2f},{y:.2f}"
-        centre, half = (round(x * 1e6), round(y * 1e6)), 0
-        # The layer of the first track or via of the net there: a via's is
-        # the top layer, as PCB_VIA::GetLayer gives it.
-        layer = "F.Cu"
-        for t in s.routed:
-            if t.net == net and _touches(t, centre, HIT_NM):
-                layer = "F.Cu" if t.kind == "via" else next(iter(t.layers))
-                break
-    # DRC names one end of a stranded island; that end may be boxed in (a
-    # pad row) while another end has room. Search from every pad and track
-    # end of the island, the named one first.
+        tried |= met
+    s.plan.unplaced.append(label)
+
+
+def _label(target: dict) -> str:
+    if target["kind"] == "pad":
+        return target["ref"] + ":" + target["pad"]
+    return f"{target['net']}@{target['x']:.2f},{target['y']:.2f}"
+
+
+def _start_of(s: _Stitcher, target: dict) -> tuple[Point, int, str] | None:
+    """Where a stitch starts from: the target's centre, half its pad's
+    larger side (0 for a track end), and its layer; None for a pad the
+    board does not have."""
+    if target["kind"] == "pad":
+        # By its id where the target has one: a connector's shield pads
+        # can share a number and be stranded apart.
+        pads = (
+            [p for p in s.pads if p.uuid == target["uuid"]]
+            if target.get("uuid")
+            else s.footprint_pads(target["ref"], target["pad"])
+        )
+        if not pads:
+            return None
+        return _centre(pads[0]), _half(pads[0]), _pad_layer(pads[0])
+    centre = (round(target["x"] * 1e6), round(target["y"] * 1e6))
+    if target.get("layer"):
+        return centre, 0, target["layer"]
+    # The layer of the first track or via of the net there: a via's is
+    # the top layer, as PCB_VIA::GetLayer gives it.
+    for t in s.routed:
+        if t.net == target["net"] and _touches(t, centre, HIT_NM):
+            return centre, 0, "F.Cu" if t.kind == "via" else next(iter(t.layers))
+    return centre, 0, "F.Cu"
+
+
+def _stranded(
+    s: _Stitcher,
+    net: str,
+    label: str,
+    centre: Point,
+    half: int,
+    layer: str,
+    reach: int,
+    own: set[str],
+) -> tuple[bool, set[Point]]:
+    """Join the island at centre to copper of its net beyond its cluster
+    (`own`, its items' ids): whether it was, and the points it met."""
+    # The start may be boxed in (a pad row) while another end of its
+    # island has room. Search from every pad and track end of the island,
+    # the start first.
     anchors = [(centre, half)] + [
         a for a in s.island(net, layer, centre) if a[0] != centre
     ]
     members = {a for a, _ in anchors}
-    # Same-net copper already close by, a via or another SMD pad: a
-    # straight track to it, when clear.
-    near = s.vias(net) + [
+    # Same-net copper already close by, a via or another SMD pad, and not
+    # of the cluster itself: a straight track to it, when clear.
+    near = [
+        _at(v) for v in s.routed
+        if v.kind == "via" and v.net == net and v.uuid not in own
+    ] + [
         _centre(p) for p in s.pads
         if p.net == net and p.hole is None and layer in p.layers
-        and _centre(p) not in members
+        and _centre(p) not in members and p.uuid not in own
     ]  # fmt: skip
     for a, _ in anchors:
 
@@ -267,13 +351,13 @@ def _stranded(s: _Stitcher, target: dict, reach: int) -> None:
         for q in sorted((q for q in near if 0 < dist(q) <= reach), key=dist):
             if s.track_fits(a, q, layer, net):
                 s.add(net, label, track=(a, q, layer))
-                return
+                return True, members
     for a, ahalf in anchors:
         start = ahalf + s.via_of(net)[0] // 2 + STEP_NM
         for pos in around(a, start, ahalf + reach):
             if s.via_blocker(pos, net) is None and s.track_fits(a, pos, layer, net):
                 s.add(net, label, via=pos, track=(a, pos, layer))
-                return
+                return True, members
     if s.in_pad_ok:
         # Last resort: a via in one of the island's own pads, which a
         # plugged, capped build allows.
@@ -283,8 +367,8 @@ def _stranded(s: _Stitcher, target: dict, reach: int) -> None:
             q = _centre(p)
             if q in members and s.via_blocker(q, net, in_pad=True) is None:
                 s.add(net, label + " (in pad)", via=q)
-                return
-    s.plan.unplaced.append(label)
+                return True, members
+    return False, members
 
 
 def _named(s: _Stitcher, target: dict, reach: int, have: int) -> None:
@@ -375,6 +459,48 @@ def plan_islands(
                 if spot is not None:
                     s.add(net, f"{net} island", via=spot)
     return s.plan
+
+
+def _starts(c: Cluster, net: str) -> list[dict]:
+    """Where a cluster can be stitched from, in the board's order: each
+    pad, then each track's or arc's two ends and each via."""
+    out = []
+    for i in c.items:
+        if i.kind == "pad" and i.source is not None:
+            fp, pad = i.source
+            out.append(
+                {"kind": "pad", "ref": fp.ref, "pad": pad.number, "net": net,
+                 "uuid": i.uuid}
+            )  # fmt: skip
+    seen: set[tuple[Point, str]] = set()
+    for i in c.items:
+        if i.kind == "via":
+            ends, layer = [_at(i)], "F.Cu"  # PCB_VIA::GetLayer, its top
+        elif i.kind in ("track", "arc"):
+            ends, layer = _ends_of(i), next(iter(i.layers))
+        else:
+            continue
+        for at in ends:
+            if (at, layer) not in seen:
+                seen.add((at, layer))
+                out.append(
+                    {"kind": "point", "x": at[0] / 1e6, "y": at[1] / 1e6,
+                     "net": net, "layer": layer}
+                )  # fmt: skip
+    return out
+
+
+def _area(ring: list[Point]) -> int:
+    return (
+        abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1])))
+        // 2
+    )
+
+
+def _ends_of(track: Item) -> list[Point]:
+    """A track's or arc's start and end, as its file gives them."""
+    assert track.node is not None
+    return [p for h in ("start", "end") if (p := _xy(track.node, h)) is not None]
 
 
 def _at(via: Item) -> Point:

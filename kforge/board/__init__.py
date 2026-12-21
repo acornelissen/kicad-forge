@@ -1128,9 +1128,6 @@ def route(
 
 # ---------------------------------------------------------------- stitch
 
-_ITEM = re.compile(r"^(Pad|Track|Via|Zone)\b.*?\[([^\]]+)\](?: of (\S+))?")
-_PAD = re.compile(r"^Pad (\S+) \[")
-
 
 def stitch(
     pcb: Path,
@@ -1147,10 +1144,13 @@ def stitch(
 ) -> StitchReport:
     """Join a plane net's stranded copper to its plane with vias.
 
-    KiCad's DRC names every unconnected pad and track end. For each one on
-    `nets`, a via goes as near as KiCad's DRC would pass it (the board's
-    own clearances, hole, edge and rule-area rules), its ring clear of every
-    SMD pad, joined by a short track; then every outer-layer pour island of
+    kforge reads which of each net's copper is joined, as KiCad's
+    connectivity joins it (kforge.board.connectivity): every cluster but
+    the plane's, the one with the most pour, is stranded. From its first
+    pad or track end, a via goes as near as KiCad's DRC would pass it (the
+    board's own clearances, hole, edge and rule-area rules), its ring clear
+    of every SMD pad, joined by a short track; then every outer-layer pour
+    island of
     those nets that holds no via gets one. Zones are refilled. Routers
     leave exactly this undone: they treat a plane net as connected by the
     plane and never drop the via. clearance_mm, when given, is a floor on
@@ -1166,49 +1166,25 @@ def stitch(
 
     kforge decides every via and track from its own reading of the board
     (kforge.board.stitch_plan); the backend only adds them, and kicad-cli
-    fills the pours. KiCad's DRC has the last word: a via or track a new
-    spacing finding lands on is taken out again and reported unplaced.
+    fills the pours. KiCad's DRC checks the reading, and stitch refuses
+    where the two disagree on what is joined. DRC also has the last word:
+    a via or track a new spacing finding lands on is taken out again and
+    reported unplaced.
     """
+    from kforge.board.connectivity import check_against_drc
     from kforge.board.edits import to_json
-    from kforge.board.stitch_plan import plan_islands, plan_stitch
-    from kforge.kicad import drc_json
+    from kforge.board.stitch_plan import plan_islands, plan_stitch, stranded
+    from kforge.kicad import DRC_EXTENDED_ERROR_LIMIT, drc_json
 
     pcb = Path(pcb).resolve()
     _require(pcb, nets=nets)
     if (via_pad_mm is None) != (via_drill_mm is None):
         raise ForgeError("stitch: give a via's pad and drill both, or neither")
-    targets, seen = [], set()
-    for v in drc_json(pcb).get("unconnected_items", []):
-        for item in v["items"]:
-            m = _ITEM.match(item.get("description", ""))
-            if not m or m.group(2) not in nets or m.group(1) == "Zone":
-                continue
-            if m.group(1) == "Pad":
-                numbered = _PAD.match(item["description"])
-                if numbered is None:
-                    raise ForgeError(
-                        f"stitch: cannot name the pad in {item['description']!r}; "
-                        "number it, or stitch it with --pad"
-                    )
-                key = ("pad", m.group(3), numbered.group(1))
-                target = {
-                    "kind": "pad",
-                    "ref": key[1],
-                    "pad": key[2],
-                    "net": m.group(2),
-                }
-            else:
-                pos = item["pos"]
-                key = ("point", round(pos["x"], 3), round(pos["y"], 3))
-                target = {
-                    "kind": "point",
-                    "x": pos["x"],
-                    "y": pos["y"],
-                    "net": m.group(2),
-                }
-            if key not in seen:
-                seen.add(key)
-                targets.append(target)
+    # Which copper is stranded is kforge's reading of the board, the same
+    # every run; KiCad's DRC names either end of a missing connection, in
+    # any order, from run to run, so it only checks that reading.
+    targets, found = stranded(pcb, list(nets))
+    check_against_drc(found, drc_json(pcb), DRC_EXTENDED_ERROR_LIMIT)
     for kind, named in (("near_pad", pads), ("in_pad", in_pads)):
         for spec in named:
             ref, sep, number = spec.partition(":")
