@@ -118,6 +118,21 @@ gaps = [
   [{ ply = "7628", mm = 0.2104 }],
 ]
 
+# The widths JLCPCB's impedance calculator gives on this build, which
+# FAB-IMPEDANCE holds a KiCad tuning profile to. Each is one row of the
+# calculator, read off its JLC04161H-7628 tab: type Single Ended or
+# Differential Pair (Non coplanar), under solder mask, with the board set
+# to rigid, 4 layers, 1.6 mm, 1 oz outer, 0.5 oz inner. layer and refs
+# count copper from the top (L1). A pair's gap_mm is the trace spacing
+# typed in; width_mm is what the calculator returned.
+[[layup.trace]]
+ohms = 50
+layer = 1
+refs = [2]
+width_mm = 0.3586
+source = "https://jlcpcb.com/pcb-impedance-calculator, Single Ended (Non coplanar), L1 over L2: 14.12 mil"
+verified_on = "2026-12-22"
+
 [[layup]]
 name = "JLC04081H-3313"
 source = "https://jlcpcb.com/impedance, 4-layer, 0.8 mm, 1 oz outer, 0.5 oz inner"

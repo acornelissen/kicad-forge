@@ -97,6 +97,17 @@ total thickness within 0.01 mm, and Er within 0.05 (weighted by thickness
 across sublayers). The builds kforge holds are in the house's fab profile
 (`kforge facts show fab`); add another from the house's stackup page.
 
+A controlled-impedance net gets its width from a KiCad 10 tuning profile
+(Board Setup > Tuning Profiles), named by the net's class. KiCad's own
+calculator uses one dielectric thickness and no solder mask, so its width
+is not the fab's. FAB-IMPEDANCE holds each profile layer's width (and a
+pair's gap) to the house calculator's row for the layup, stored as a
+`[[layup.trace]]` fact; type the fact's width into the profile. With no
+row for a profile's target, layer, references and gap, the gate refuses
+and names the row to read off the calculator (non-coplanar, under mask;
+coplanar tracks are out of scope). KiCad's DRC then reports any track
+not at its profile's width as `track_width`.
+
 `kforge board rules --pcb board.kicad_pcb [--fab HOUSE] [--dry-run]` raises
 every design rule in the board's `.kicad_pro` that is under the fab
 house's floor up to it, for the board's own layer count and copper

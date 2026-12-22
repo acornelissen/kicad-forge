@@ -25,6 +25,7 @@ def all_gates() -> list:
     from kforge.gates.fab_fiducial import FabFiducial
     from kforge.gates.fab_flex import FabFlex
     from kforge.gates.fab_golden import FabGolden
+    from kforge.gates.fab_impedance import FabImpedance
     from kforge.gates.fab_land import FabLand
     from kforge.gates.fab_layers import FabLayers
     from kforge.gates.fab_package import FabPackage
@@ -89,6 +90,7 @@ def all_gates() -> list:
         FabFiducial(),
         FabRot(),
         FabStackup(),
+        FabImpedance(),
         FabLand(),
         FabGolden(),
         FabPackage(),

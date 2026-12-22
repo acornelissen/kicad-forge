@@ -131,7 +131,7 @@ These keys go under `[board]`, or under `[boards.<name>]` for one board.
 | `cap_distance_mm` | PCB-PLACE | How far a datasheet capacitor may sit from the pin it serves. Default 3.0. |
 | `silkscreen` | `kforge board fab` | The sides that carry ink, `["F"]`, `["B"]` or both. Default both. |
 | `stackup.layers`, `stackup.thickness_mm` | FAB-STACKUP | What the order form will say. The board must match. |
-| `stackup.layup` | FAB-STACKUP | The fab house's named layup, such as `"JLC04161H-7628"`. The board is checked against it gap by gap. |
+| `stackup.layup` | FAB-STACKUP, FAB-IMPEDANCE | The fab house's named layup, such as `"JLC04161H-7628"`. The board is checked against it gap by gap, and each KiCad tuning profile's widths against the house calculator's rows for it. |
 | `panel.edge_keepout_mm` | FAB-PANEL | The band along the edge that depaneling needs kept clear. |
 | `stiffener_layer`, `stiffener_side`, `stiffener_material`, `stiffener_thickness_mm` | FAB-FLEX, `kforge board fab` | A flex board's stiffener: the user layer it is drawn on, the side it is bonded to (`"F"` or `"B"`), and a material and thickness the house lists. |
 

@@ -113,6 +113,7 @@ FAB-DFM, FAB-FLEX and FAB-PANEL already run at layout.
 | FAB-FIDUCIAL | | | yes | each side with assembled SMD parts has three fiducials |
 | FAB-ROT | | | yes | every part to be placed has a measured rotation for the placement file |
 | FAB-STACKUP | | | yes | the board declares its copper finish, and has the layers and thickness the repo says |
+| FAB-IMPEDANCE | | yes | yes | each tuning profile's track widths are the fab calculator's for the board's layup |
 | FAB-LAND | | | yes | each part's pads match its measured land pattern, where one is on record |
 | FAB-GOLDEN | | | yes | every net in the golden netlist is complete |
 | FAB-PACKAGE | | | yes | the fab package on disk is whole, and was written from the board and its fab settings as they are now |

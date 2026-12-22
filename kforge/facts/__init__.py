@@ -863,6 +863,27 @@ class LayupPly:
 
 
 @dataclass(frozen=True)
+class LayupTrace:
+    """A track the house's own impedance calculator sizes on one of its
+    layups: on copper layer `layer` (1 is the top), over the reference
+    layers `refs`, a single track (`gap_mm` None) or a pair with that gap
+    makes `ohms` at `width_mm`. Non-coplanar, under solder mask: the
+    geometry a KiCad tuning profile describes."""
+
+    ohms: float
+    layer: int
+    refs: tuple[int, ...]
+    width_mm: float
+    gap_mm: float | None
+    source: str
+    verified_on: str
+
+    @property
+    def kind(self) -> str:
+        return "single" if self.gap_mm is None else "pair"
+
+
+@dataclass(frozen=True)
 class Layup:
     """A build the house publishes: each gap is the dielectric between two
     copper layers, top down, as its plies."""
@@ -870,6 +891,8 @@ class Layup:
     name: str
     source: str
     gaps: tuple[tuple[LayupPly, ...], ...]
+    # The widths the house's calculator gives on this build (FAB-IMPEDANCE).
+    traces: tuple[LayupTrace, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1045,8 +1068,27 @@ def _layups(data: dict, name: str) -> tuple[Layup, ...]:
                     )
                 plies.append(LayupPly(style, float(ply["mm"]), float(er[style])))
             gaps.append(tuple(plies))
-        out.append(Layup(lay["name"], lay["source"], tuple(gaps)))
+        traces = tuple(
+            _layup_trace(tr, f"{name} {lay['name']}") for tr in lay.get("trace", ())
+        )
+        out.append(Layup(lay["name"], lay["source"], tuple(gaps), traces))
     return tuple(out)
+
+
+def _layup_trace(tr: dict, where: str) -> LayupTrace:
+    for field_name in ("ohms", "layer", "refs", "width_mm", "source", "verified_on"):
+        if field_name not in tr:
+            raise ForgeError(f"{where}: a [[layup.trace]] is missing {field_name!r}")
+    gap = tr.get("gap_mm")
+    return LayupTrace(
+        ohms=float(tr["ohms"]),
+        layer=int(tr["layer"]),
+        refs=tuple(sorted(int(r) for r in tr["refs"])),
+        width_mm=float(tr["width_mm"]),
+        gap_mm=None if gap is None else float(gap),
+        source=tr["source"],
+        verified_on=tr["verified_on"],
+    )
 
 
 def _parts_by(data: dict, name: str) -> str:
