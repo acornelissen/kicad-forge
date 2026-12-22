@@ -20,6 +20,12 @@ check, say) stops the render. `--build` keeps the netlist and SKiDL's
 log; without it neither is kept. Have a netlist already? Use
 `--netlist board.net` in place of `--circuit`.
 
+The script runs with no arguments. A repo with several boards gives
+each its own entry file, `circuits/<board>.py`, that builds that one
+board and calls `generate_netlist()`; the boards share the modules the
+entry files import. The netlist takes the entry file's name, and the
+sheets record it, so name the file after the board.
+
 Either way it draws .kicad_sch files: one sheet per sheet
 path, each pin on a short stub ending in a label, unused pins flagged
 no-connect. It then exports the drawing's netlist with kicad-cli and
