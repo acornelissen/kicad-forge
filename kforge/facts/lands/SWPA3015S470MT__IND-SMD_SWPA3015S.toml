@@ -1,0 +1,6 @@
+mpn = "SWPA3015S470MT"
+footprint = "IND-SMD_SWPA3015S"
+pad_count = 2
+pads = [[-1.15, 0.0, 0.8, 2.7], [1.15, 0.0, 0.8, 2.7]]
+source = "Sunlord SWPA catalogue p2 (revised 2021-05-15), SWPA3015S recommended land: a 1.5, b 0.8, c 2.7"
+verified_on = "2026-12-24"

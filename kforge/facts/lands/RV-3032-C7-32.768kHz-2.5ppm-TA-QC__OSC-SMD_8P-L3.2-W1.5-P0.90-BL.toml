@@ -1,0 +1,6 @@
+mpn = "RV-3032-C7-32.768kHz-2.5ppm-TA-QC"
+footprint = "OSC-SMD_8P-L3.2-W1.5-P0.90-BL"
+pad_count = 8
+pads = [[-1.35, -0.6, 0.5, 0.8], [-1.35, 0.6, 0.5, 0.8], [-0.45, -0.6, 0.5, 0.8], [-0.45, 0.6, 0.5, 0.8], [0.45, -0.6, 0.5, 0.8], [0.45, 0.6, 0.5, 0.8], [1.35, -0.6, 0.5, 0.8], [1.35, 0.6, 0.5, 0.8]]
+source = "Micro Crystal RV-3032-C7 application manual rev 1.3 section 9.1: 0.5 x 0.8 pads, 0.9 pitch, 0.4 gap between rows"
+verified_on = "2026-12-24"

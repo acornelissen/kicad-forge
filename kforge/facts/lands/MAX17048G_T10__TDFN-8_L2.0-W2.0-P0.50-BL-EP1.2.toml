@@ -1,0 +1,6 @@
+mpn = "MAX17048G+T10"
+footprint = "TDFN-8_L2.0-W2.0-P0.50-BL-EP1.2"
+pad_count = 9
+pads = [[-0.75, -0.99, 0.3, 0.7], [-0.75, 0.99, 0.3, 0.7], [-0.25, -0.99, 0.3, 0.7], [-0.25, 0.99, 0.3, 0.7], [0, 0, 1.38, 0.8], [0.25, -0.99, 0.3, 0.7], [0.25, 0.99, 0.3, 0.7], [0.75, -0.99, 0.3, 0.7], [0.75, 0.99, 0.3, 0.7]]
+source = "Maxim land pattern 90-0065 rev E with package 21-0168 (T822-3: D2 0.80, E2 1.20), cited by MAX17048 datasheet 19-6171; exposed pad centred by symmetry"
+verified_on = "2026-12-24"

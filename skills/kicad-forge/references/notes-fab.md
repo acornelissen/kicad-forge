@@ -163,6 +163,16 @@ case.
 
 ## FPC tails and their connectors
 
+- **Cycle a hinged cable before committing to a connector.** On dyad.ink
+  Rev A the flex walked out even after a stiffener change. Rev B tries
+  FH34D tab locks. Its 30 signal positions sit between two grounded locks,
+  with two additional grounded mounting pads. Mirror the signal positions
+  only. Check notch clearance separately from stiffener coverage. The
+  [22.6 mm trial](https://github.com/acornelissen/dyad.ink/blob/main/docs/rev-b-order.md)
+  leaves 0.12 mm from finger copper to a notch against a 0.30 mm supplier
+  rule. Confirm the exception with the shop and measure retention in the
+  working hinge before a batch order (2026-12-23).
+
 - **Place an FPC connector from the tail's length, not from where it fits.**
   A tail folded back under its display has a fixed length, so the
   connector's distance from the fold sets how far the loop sticks out:

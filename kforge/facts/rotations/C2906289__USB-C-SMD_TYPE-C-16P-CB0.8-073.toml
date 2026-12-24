@@ -1,0 +1,27 @@
+lcsc = "C2906289"
+rotation = 0
+measured_by = "kforge facts verify-rotation"
+residual_mm = 0.001
+footprint = "USB-C-SMD_TYPE-C-16P-CB0.8-073"
+note = "Re-measured against EasyEDA on dyad.ink Rev A main J1"
+verified_on = "2026-12-24"
+origin_dx_mm = -0.0002
+origin_dy_mm = -0.0005
+pads = [
+    ["0", -5.62, -2.61],
+    ["0", -5.62, 1.39],
+    ["0", 5.62, -2.61],
+    ["0", 5.62, 1.39],
+    ["A1B12", -3.21, 2.61],
+    ["A4B9", -2.41, 2.61],
+    ["A5", -1.25, 2.61],
+    ["A6", -0.25, 2.61],
+    ["A7", 0.25, 2.61],
+    ["A8", 1.25, 2.61],
+    ["B1A12", 3.21, 2.61],
+    ["B4A9", 2.41, 2.61],
+    ["B5", 1.75, 2.61],
+    ["B6", 0.75, 2.61],
+    ["B7", -0.75, 2.61],
+    ["B8", -1.75, 2.61],
+]

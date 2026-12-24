@@ -34,3 +34,35 @@ jobs:
 
       # A gate: any ty diagnostic fails the job.
       - run: mise run types
+
+  dyadink:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7a4e45a543138629540c9a1616d08632b893e492 # v5.0.1
+      # Read board data only. Never run scripts from the example checkouts.
+      - name: Rev A as assembled (rev-a.2)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: acornelissen/dyad.ink
+          ref: 54d39072555bed518f5aac4d77cb3924d2a73ef0
+          path: boards/rev-a
+          sparse-checkout: hardware
+          persist-credentials: false
+      - name: Rev B as reviewed
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: acornelissen/dyad.ink
+          ref: cf1b707180e9b4553b334dbe7aeab834f09ec891
+          path: boards/rev-b
+          sparse-checkout: |
+            hardware
+            kforge.facts
+          persist-credentials: false
+      - name: Check public board examples
+        env:
+          KFORGE_DYADINK_A: boards/rev-a
+          KFORGE_DYADINK_B: boards/rev-b
+        run: uv run --locked pytest -q tests/test_dyadink_corpus.py

@@ -1,0 +1,6 @@
+mpn = "ZX-SH1.0-4PWT"
+footprint = "CONN-SMD_4P-P1.00_MEGASTAR_ZX-SH1.0-4PWT"
+pad_count = 6
+pads = [[-2.6, 1.7, 1.2, 2.5], [-1.5, -1.7, 0.5, 1.7], [-0.5, -1.7, 0.5, 1.7], [0.5, -1.7, 0.5, 1.7], [1.5, -1.7, 0.5, 1.7], [2.6, 1.7, 1.2, 2.5]]
+source = "Megastar ZX-SH1.0-4PWT drawing v2.0 (LCSC C7430446), P.C.B LAYOUT with the 4-pin row (A 3.00): signal pads 0.50 x 1.70 at 1.00 pitch, mount pads 1.20 x 2.50 with their inner edge 0.50 past the end pad's centre, 5.50 from signal-pad tip to mount-pad back (rows 3.40 apart)"
+verified_on = "2026-12-24"

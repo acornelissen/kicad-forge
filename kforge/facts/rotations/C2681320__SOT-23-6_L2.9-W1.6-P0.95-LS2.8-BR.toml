@@ -1,0 +1,17 @@
+lcsc = "C2681320"
+rotation = 0
+measured_by = "kforge facts verify-rotation"
+residual_mm = 0.05
+footprint = "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BR"
+note = "Re-measured against EasyEDA on dyad.ink Rev B main U6"
+verified_on = "2026-12-24"
+origin_dx_mm = 0.0
+origin_dy_mm = -0.0
+pads = [
+    ["1", 1.3, -0.95],
+    ["2", 1.3, 0.0],
+    ["3", 1.3, 0.95],
+    ["4", -1.3, 0.95],
+    ["5", -1.3, 0.0],
+    ["6", -1.3, -0.95],
+]

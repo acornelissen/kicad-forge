@@ -1,0 +1,6 @@
+mpn = "SM03B-SRSS-TB(LF)(SN)"
+footprint = "CONN-SMD_SM03B-SRSS-TB-LF-SN-P"
+pad_count = 5
+pads = [[-2.3, 1.9375, 1.2, 1.8], [-1, -1.9375, 0.6, 1.55], [0, -1.9375, 0.6, 1.55], [1, -1.9375, 0.6, 1.55], [2.3, 1.9375, 1.2, 1.8]]
+source = "JST SH catalogue eSH p1 side-entry PC board layout (A = 2.0)"
+verified_on = "2026-12-24"

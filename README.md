@@ -126,17 +126,22 @@ NOT SHIPPABLE
 
 [Gates](https://github.com/acornelissen/kicad-forge/blob/main/docs/gates.md) lists every gate and what each checks.
 
-## Proven in hardware
+## Boards you can inspect
 
-Boards built with kforge so far went through fab and assembly with no DFM
-queries, no rotation corrections and no hand rework, and worked first
-time:
+[dyad.ink](https://dyad.ink/) is a two-panel reader. Its public KiCad projects
+show how a pair of boards share signals across a moving hinge.
 
-| Board | Fab house | Notes |
+| Hardware | Fabrication | Status |
 | --- | --- | --- |
-| dyad.ink Rev A main and half-b | NextPCB | Assembled |
-| dyad.ink Rev A hinge flex | JLCPCB | Single-layer flex with stiffeners |
-| MRBP v3 | JLCPCB | 4-layer PCBA with per-part rotation facts |
+| [Rev A main and Half B](https://github.com/acornelissen/dyad.ink/tree/rev-a.2/hardware) | NextPCB | Assembled and running |
+| [Rev A hinge](https://github.com/acornelissen/dyad.ink/tree/main/hardware/rev-a) | JLCPCB | 24 contacts, single-layer flex with stiffeners |
+| [Rev B main, Half B and hinge](https://github.com/acornelissen/dyad.ink/tree/main/hardware/rev-b) | JLCPCB | Routed and quoted, awaiting hardware tests |
+| MRBP v3 | JLCPCB | Assembled four-layer board with per-part rotation facts |
+
+[Walk through the two revisions](https://github.com/acornelissen/kicad-forge/blob/main/docs/dyadink.md)
+to see the contact map, check a layout and reproduce the public regression tests.
+The [order review](https://github.com/acornelissen/dyad.ink/blob/main/docs/rev-b-order.md)
+explains what still needs supplier confirmation.
 
 ## Working with an agent
 

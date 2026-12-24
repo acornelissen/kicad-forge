@@ -1,0 +1,13 @@
+lcsc = "C25105"
+rotation = 0
+measured_by = "kforge facts verify-rotation"
+residual_mm = 0.077
+footprint = "Resistor_SMD:R_0402_1005Metric"
+note = "Re-measured against EasyEDA on dyad.ink Rev B main R25"
+verified_on = "2026-12-24"
+origin_dx_mm = 0.0
+origin_dy_mm = 0.0
+pads = [
+    ["1", -0.51, 0.0],
+    ["2", 0.51, 0.0],
+]

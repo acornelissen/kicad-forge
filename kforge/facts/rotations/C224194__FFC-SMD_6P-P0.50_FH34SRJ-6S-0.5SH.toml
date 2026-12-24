@@ -1,0 +1,19 @@
+lcsc = "C224194"
+rotation = 0
+measured_by = "kforge facts verify-rotation"
+residual_mm = 0.0
+footprint = "FFC-SMD_6P-P0.50_FH34SRJ-6S-0.5SH"
+note = "Re-measured against EasyEDA on dyad.ink Rev B main J4"
+verified_on = "2026-12-24"
+origin_dx_mm = 0.0
+origin_dy_mm = -0.0
+pads = [
+    ["1", 1.25, 1.25],
+    ["2", 0.75, 1.25],
+    ["3", 0.25, 1.25],
+    ["4", -0.25, 1.25],
+    ["5", -0.75, 1.25],
+    ["6", -1.25, 1.25],
+    ["7", -2.25, -1.25],
+    ["8", 2.25, -1.25],
+]

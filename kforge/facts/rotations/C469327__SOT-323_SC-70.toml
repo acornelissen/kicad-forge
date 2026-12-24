@@ -1,0 +1,14 @@
+lcsc = "C469327"
+rotation = 180
+measured_by = "kforge facts verify-rotation"
+residual_mm = 0.078
+footprint = "Package_TO_SOT_SMD:SOT-323_SC-70"
+note = "Re-measured against EasyEDA on dyad.ink Rev B main Q1"
+verified_on = "2026-12-24"
+origin_dx_mm = -0.0291
+origin_dy_mm = -0.0
+pads = [
+    ["1", -0.8875, 0.65],
+    ["2", -0.8875, -0.65],
+    ["3", 0.8875, 0.0],
+]

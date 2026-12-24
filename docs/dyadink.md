@@ -1,0 +1,81 @@
+# A reader with two boards and a moving cable
+
+[dyad.ink](https://dyad.ink/) opens like a book. The main board carries the
+processor. Half B carries the battery and second display. Each revision has
+both halves. The hinge cable carries power and signals between them.
+
+| | Rev A | Rev B |
+| --- | --- | --- |
+| KiCad sources | [Assembled pair](https://github.com/acornelissen/dyad.ink/tree/rev-a.2/hardware) | [Reviewed pair](https://github.com/acornelissen/dyad.ink/tree/cf1b707180e9b4553b334dbe7aeab834f09ec891/hardware) |
+| Main J6 to Half B J1 | 24 contacts, 1 mates with 24 | 30 contacts, 1 mates with 30 |
+| Panel reset | Shared | Independent |
+| Evidence | Assembled reader | Layout checks and a quote |
+
+## Follow a contact through the hinge
+
+For signal position *n*, the opposite position is *25 − n* on Rev A and
+*31 − n* on Rev B. On Rev B, main pin 26 faces Half B pin 5. Both are
+intentionally unused. The two lock contacts and two mounting pads are
+grounded on each board and stay out of that numbering rule.
+
+The [Rev B schematic notes](https://github.com/acornelissen/dyad.ink/blob/main/docs/schematic.md#37-hinge-connector-hingekicad_sch)
+give the pin map. Compare it with the [trial flex](https://github.com/acornelissen/dyad.ink/blob/main/hardware/hinge-flex/hinge-flex-revb-22.6.kicad_pcb).
+Several positions carry battery power on each board. The cable keeps
+each conductor separate so a router cannot join them into a tree.
+
+## Run the regression tests
+
+From a kicad-forge checkout with [mise installed](install.md), run these
+commands together. Git places the snapshots outside your working tree.
+The tests use the PCB reader directly and need no KiCad installation.
+
+```sh
+boards=$(mktemp -d)
+export KFORGE_DYADINK_A="$boards/rev-a"
+export KFORGE_DYADINK_B="$boards/rev-b"
+git clone --filter=blob:none --no-checkout https://github.com/acornelissen/dyad.ink.git "$KFORGE_DYADINK_B"
+git -C "$KFORGE_DYADINK_B" checkout --detach cf1b707180e9b4553b334dbe7aeab834f09ec891
+git -C "$KFORGE_DYADINK_B" worktree add --detach "$KFORGE_DYADINK_A" 54d39072555bed518f5aac4d77cb3924d2a73ef0
+mise exec -- uv run --locked pytest -q tests/test_dyadink_corpus.py
+```
+
+The [tests](../tests/test_dyadink_corpus.py) check both four-layer stacks,
+the connectors and their mirrored nets, then check the trial flex and
+its two stiffeners. The older snapshot predates the current configuration
+format. Use Rev B for the next step.
+
+## Which measurements travel with the part?
+
+The tests load the two Hirose connector patterns and rotations from
+kforge alone. They match the pad coordinates on both halves even though
+the projects use different KiCad library names. A part number by itself
+cannot establish which way a footprint was drawn.
+
+The Rev B snapshot pins kicad-forge 0.5.3. Keep its local measurements
+when reproducing that build. When upgrading to a version containing
+the [shared measurements](facts.md), review the duplicate findings from
+the gates before removing local copies. Compare each footprint, pad map
+and placement origin. Keep board-specific measurements in the project.
+
+## Check a layout
+
+With KiCad 10 installed, keep the same shell and run the layout stage on
+both Rev B boards. The explicit paths select one project at a time.
+
+```sh
+for board in main half-b; do
+  base="$KFORGE_DYADINK_B/hardware/$board/$board"
+  mise exec -- uv run --locked kforge gate --stage layout --repo "$KFORGE_DYADINK_B" \
+    --sch "$base.kicad_sch" --pcb "$base.kicad_pcb"
+done
+```
+
+Read the accepted findings alongside the [recorded reasons](https://github.com/acornelissen/dyad.ink/blob/main/kforge.overrides.toml).
+For example, switches overhang the edge so the case buttons can reach
+them. On Rev A the panel score ran under the switches. The Rev B
+[order review](https://github.com/acornelissen/dyad.ink/blob/main/docs/rev-b-order.md)
+calls for routed edges and review of the actual panel drawing.
+
+The layout verdict includes the project's accepted exceptions. Supplier
+approval of the flex notches, physical retention and repeated bending
+remain separate checks.

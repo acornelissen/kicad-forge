@@ -1,0 +1,6 @@
+mpn = "EVQP7J01P"
+footprint = "SW-SMD_EVQP7J01P"
+pad_count = 4
+pads = [[-1.8, -0.725, 1.4, 1.05], [-1.8, 0.725, 1.4, 1.05], [1.8, -0.725, 1.4, 1.05], [1.8, 0.725, 1.4, 1.05]]
+source = "Panasonic EVQP7/P3/9P7 (2013-09-01) p2 No. 1, PWB land pattern for reference (5.0 / 2.2 / 2.5 / 0.4)"
+verified_on = "2026-12-24"

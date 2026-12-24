@@ -1,0 +1,6 @@
+mpn = "CPH3225A"
+footprint = "CPH3225A_Seiko"
+pad_count = 2
+pads = [[-1.1, 0.0, 1.4, 1.4], [1.1, 0.0, 1.4, 1.4]]
+source = "Seiko Instruments Micro-Energy Division, capacitor drawing 3048 CPH1 rev 1 (2018-03-08) in spec STDE-B-CPH3225A1AG-0019-1 appendix: recommended land 1.4 x 1.4 pads, 3.6 overall, 0.8 gap, +/-0.05"
+verified_on = "2026-12-24"

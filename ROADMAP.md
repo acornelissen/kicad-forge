@@ -5,10 +5,14 @@ This file drifts; the tracker doesn't.
 
 ## Where things stand
 
-**Shipped and proven in hardware.** dyad.ink Rev A (NextPCB, plus a
-JLCPCB flex) and MRBP v3 (JLCPCB PCBA) were built from kforge's fab
-packages with no DFM queries, no rotation corrections and no hand
-rework, and worked first time. ICARUS Rev A (PCBWay,
+**Built and tested.** [dyad.ink Rev A](https://github.com/acornelissen/dyad.ink/tree/main/hardware/rev-a)
+uses NextPCB for the boards and JLCPCB for the hinge flex. MRBP v3
+uses JLCPCB assembly.
+
+**Awaiting hardware tests.** [dyad.ink Rev B](docs/dyadink.md) uses a 30-contact
+locking hinge connector. The boards are routed and quoted. The cable still
+needs a retention test and a review of copper clearance at the lock notches.
+ICARUS Rev A (PCBWay,
 laser microvias, a kforge-written HDI stackup) is the first PCBWay and
 HDI output and has not been checked in hardware yet.
 

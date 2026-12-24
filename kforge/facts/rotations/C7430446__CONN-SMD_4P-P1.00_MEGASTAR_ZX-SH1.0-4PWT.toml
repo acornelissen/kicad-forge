@@ -1,0 +1,17 @@
+lcsc = "C7430446"
+rotation = 0
+measured_by = "kforge facts verify-rotation"
+residual_mm = 0.0
+footprint = "CONN-SMD_4P-P1.00_MEGASTAR_ZX-SH1.0-4PWT"
+note = "Re-measured against EasyEDA on dyad.ink Rev B half-b J4"
+verified_on = "2026-12-24"
+origin_dx_mm = -0.0001
+origin_dy_mm = -0.0
+pads = [
+    ["1", -1.5, 1.7],
+    ["2", -0.5, 1.7],
+    ["3", 0.5, 1.7],
+    ["4", 1.5, 1.7],
+    ["5", 2.6, -1.7],
+    ["6", -2.6, -1.7],
+]

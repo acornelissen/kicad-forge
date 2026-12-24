@@ -127,3 +127,23 @@ def stock_footprints() -> Path:
     from kforge.kicad import library_dir
 
     return Path(library_dir("footprints") or BUNDLED_FOOTPRINTS)
+
+
+def _dyadink_checkout(variable: str) -> Path:
+    value = os.environ.get(variable)
+    if not value:
+        pytest.skip(f"set {variable} to the matching dyad.ink checkout")
+    root = Path(value)
+    if not (root / "hardware/main/main.kicad_pcb").is_file():
+        pytest.fail(f"{variable} must point to a dyad.ink repository root: {root}")
+    return root
+
+
+@pytest.fixture(scope="session")
+def dyadink_a() -> Path:
+    return _dyadink_checkout("KFORGE_DYADINK_A")
+
+
+@pytest.fixture(scope="session")
+def dyadink_b() -> Path:
+    return _dyadink_checkout("KFORGE_DYADINK_B")

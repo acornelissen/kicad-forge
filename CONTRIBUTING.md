@@ -30,6 +30,10 @@ skip unless `KFORGE_CORPUS` (an IDEN45 checkout) and
 `KFORGE_ICARUS_CORPUS` (an ICARUS checkout) say where those are. Put them
 in an untracked `mise.local.toml`.
 
+The [public dyad.ink tests](docs/dyadink.md#run-the-regression-tests) use
+two pinned checkouts in CI. Locally they skip without `KFORGE_DYADINK_A`
+or `KFORGE_DYADINK_B`. An explicitly configured but missing checkout fails.
+
 ## Changes to code
 
 - **Bug fixes start with a failing test** that reproduces the bug, then

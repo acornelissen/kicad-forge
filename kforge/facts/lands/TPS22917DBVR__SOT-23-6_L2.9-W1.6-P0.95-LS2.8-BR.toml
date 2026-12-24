@@ -1,0 +1,6 @@
+mpn = "TPS22917DBVR"
+footprint = "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BR"
+pad_count = 6
+pads = [[-1.3, -0.95, 1.1, 0.6], [-1.3, 0, 1.1, 0.6], [-1.3, 0.95, 1.1, 0.6], [1.3, -0.95, 1.1, 0.6], [1.3, 0, 1.1, 0.6], [1.3, 0.95, 1.1, 0.6]]
+source = "TI SLVSDW8B p27, DBV0006A example board layout (4214840/G): pads R0.05"
+verified_on = "2026-12-24"

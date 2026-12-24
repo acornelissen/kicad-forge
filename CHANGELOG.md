@@ -12,6 +12,15 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **71 shared component records from dyad.ink.** Added 47 rotations
+  remeasured against EasyEDA, 23 land patterns checked against manufacturer
+  drawings and the Nexperia 74LVC1G17GM supply and input checks. Review
+  local duplicates before upgrading a board that carries the same facts.
+
+- **Public dyad.ink regression boards.** CI reads both revisions of the
+  two rigid boards and the Rev B trial flex. The [walkthrough](docs/dyadink.md)
+  shows how to repeat the checks without a private board repository.
+
 - **`kforge board labels` decides in kforge.** Where each reference label
   goes is worked out from the board file as pcbnew worked it out, its
   stroke font and collision rounding included, and KiCad only sets each

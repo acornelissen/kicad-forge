@@ -1,0 +1,6 @@
+mpn = "RV-3032-C7-32.768KHZ-2.5PPM-TA-QA"
+footprint = "OSC-SMD_8P-L3.2-W1.5-P0.90-BL"
+pad_count = 8
+pads = [[-1.35, -0.6, 0.5, 0.8], [-1.35, 0.6, 0.5, 0.8], [-0.45, -0.6, 0.5, 0.8], [-0.45, 0.6, 0.5, 0.8], [0.45, -0.6, 0.5, 0.8], [0.45, 0.6, 0.5, 0.8], [1.35, -0.6, 0.5, 0.8], [1.35, 0.6, 0.5, 0.8]]
+source = "Micro Crystal RV-3032-C7 application manual rev 1.3 section 9.1: 0.5 x 0.8 pads, 0.9 pitch, 0.4 gap between rows; the TA-QA is the same part in AEC-Q200 grade (RV-3032-C7 datasheet, ordering information), so the same land"
+verified_on = "2026-12-24"

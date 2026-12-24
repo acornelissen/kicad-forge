@@ -1,0 +1,20 @@
+lcsc = "C2682616"
+rotation = 0
+measured_by = "kforge facts verify-rotation"
+residual_mm = 0.047
+footprint = "TDFN-8_L2.0-W2.0-P0.50-BL-EP1.2"
+note = "Re-measured against EasyEDA on dyad.ink Rev B main U4"
+verified_on = "2026-12-24"
+origin_dx_mm = 0.0
+origin_dy_mm = 0.0
+pads = [
+    ["1", -0.75, -0.99],
+    ["2", -0.25, -0.99],
+    ["3", 0.25, -0.99],
+    ["4", 0.75, -0.99],
+    ["5", 0.75, 0.99],
+    ["6", 0.25, 0.99],
+    ["7", -0.25, 0.99],
+    ["8", -0.75, 0.99],
+    ["9", 0.0, 0.0],
+]

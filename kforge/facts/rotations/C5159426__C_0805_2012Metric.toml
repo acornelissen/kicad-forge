@@ -1,0 +1,13 @@
+lcsc = "C5159426"
+rotation = 0
+measured_by = "kforge facts verify-rotation"
+residual_mm = 0.05
+footprint = "Capacitor_SMD:C_0805_2012Metric"
+note = "Re-measured against EasyEDA on dyad.ink Rev A main C13"
+verified_on = "2026-12-24"
+origin_dx_mm = 0.0
+origin_dy_mm = 0.0
+pads = [
+    ["1", -0.95, 0.0],
+    ["2", 0.95, 0.0],
+]

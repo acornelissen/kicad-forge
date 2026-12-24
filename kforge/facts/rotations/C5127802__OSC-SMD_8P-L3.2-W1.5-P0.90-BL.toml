@@ -1,0 +1,19 @@
+lcsc = "C5127802"
+rotation = 0
+measured_by = "kforge facts verify-rotation"
+residual_mm = 0.058
+footprint = "OSC-SMD_8P-L3.2-W1.5-P0.90-BL"
+note = "Re-measured against EasyEDA on dyad.ink Rev A main U5"
+verified_on = "2026-12-24"
+origin_dx_mm = 0.0
+origin_dy_mm = 0.0
+pads = [
+    ["1", -1.35, -0.6],
+    ["2", -0.45, -0.6],
+    ["3", 0.45, -0.6],
+    ["4", 1.35, -0.6],
+    ["5", 1.35, 0.6],
+    ["6", 0.45, 0.6],
+    ["7", -0.45, 0.6],
+    ["8", -1.35, 0.6],
+]

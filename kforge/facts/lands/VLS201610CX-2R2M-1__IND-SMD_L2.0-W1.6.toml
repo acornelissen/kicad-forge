@@ -1,0 +1,6 @@
+mpn = "VLS201610CX-2R2M-1"
+footprint = "IND-SMD_L2.0-W1.6"
+pad_count = 2
+pads = [[-0.675, 0, 0.65, 1.6], [0.675, 0, 0.65, 1.6]]
+source = "TDK VLS201610CX-1 datasheet (2018-07-10) p3 recommended land pattern (0.65 / 0.7 / 0.65, 1.6)"
+verified_on = "2026-12-24"

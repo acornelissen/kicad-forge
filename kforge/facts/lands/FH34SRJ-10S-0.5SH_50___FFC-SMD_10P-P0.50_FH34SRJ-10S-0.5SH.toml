@@ -1,0 +1,6 @@
+mpn = "FH34SRJ-10S-0.5SH(50)"
+footprint = "FFC-SMD_10P-P0.50_FH34SRJ-10S-0.5SH"
+pad_count = 12
+pads = [[-3.25, 1.25, 0.4, 0.8], [-2.25, -1.25, 0.3, 0.8], [-1.75, -1.25, 0.3, 0.8], [-1.25, -1.25, 0.3, 0.8], [-0.75, -1.25, 0.3, 0.8], [-0.25, -1.25, 0.3, 0.8], [0.25, -1.25, 0.3, 0.8], [0.75, -1.25, 0.3, 0.8], [1.25, -1.25, 0.3, 0.8], [1.75, -1.25, 0.3, 0.8], [2.25, -1.25, 0.3, 0.8], [3.25, 1.25, 0.4, 0.8]]
+source = "Hirose FH34 series catalogue 2026-08-01, pp.8-9 Recommended PCB Mounting Pattern: contact 0.3x0.8 at 0.5 pitch, tabs 0.4x0.8 between E 6.1 and F 6.9 (centres at +/-3.25), contact-row to tab-row 2.5 between centres"
+verified_on = "2026-12-24"

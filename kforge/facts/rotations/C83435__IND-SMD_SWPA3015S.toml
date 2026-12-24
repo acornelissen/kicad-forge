@@ -1,0 +1,13 @@
+lcsc = "C83435"
+rotation = 180
+measured_by = "kforge facts verify-rotation"
+residual_mm = 0.05
+footprint = "IND-SMD_SWPA3015S"
+note = "Re-measured against EasyEDA on dyad.ink Rev B main L1"
+verified_on = "2026-12-24"
+origin_dx_mm = 0.0
+origin_dy_mm = 0.0
+pads = [
+    ["1", -1.15, 0.0],
+    ["2", 1.15, 0.0],
+]

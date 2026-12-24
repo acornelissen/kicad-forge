@@ -1,0 +1,6 @@
+mpn = "DFE201612E-R47M=P2"
+footprint = "IND-SMD_L2.0-W1.6-1"
+pad_count = 2
+pads = [[-0.8, 0, 0.8, 1.8], [0.8, 0, 0.8, 1.8]]
+source = "Murata J(E)TE243A-0006B-01 p5 land pattern: 0.8 gap, 2.4 overall, 1.8 wide"
+verified_on = "2026-12-24"
