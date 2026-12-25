@@ -86,3 +86,12 @@ def test_rev_b_trial_flex(dyadink_b: Path):
     assert p1 == {31 - number: net for number, net in p2.items()}
     assert len(set(p1.values())) == 29
     assert {track.net for track in pcb.tracks} == set(p1.values())
+
+
+def test_split_stencil_is_the_same_copper(dyadink_a: Path, dyadink_b: Path):
+    """Rev B adds unnumbered F.Paste-only apertures over U2's and U11's
+    copper. They are not pads, so both revisions record the same ones."""
+    a = load_pcb(dyadink_a / "hardware/main/main.kicad_pcb")
+    b = load_pcb(dyadink_b / "hardware/main/main.kicad_pcb")
+    for ref in ("U2", "U11"):
+        assert same_pads(fact_pads(a.parts[ref]), fact_pads(b.parts[ref])), ref

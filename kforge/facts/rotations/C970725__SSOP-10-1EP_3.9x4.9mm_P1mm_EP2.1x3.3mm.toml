@@ -12,8 +12,9 @@ origin_dx_mm = 0
 origin_dy_mm = 0
 # 2026-12-09: angle and origin re-measured with kforge facts
 # verify-rotation, unchanged; these are the pads they hold on.
+# 2026-12-25: the footprint's unnumbered F.Paste-only apertures left the
+# pads: they carry no copper, and the rotation check no longer counts them.
 pads = [
-    ["", 0.0, 0.0],
     ["1", -2.6375, 2.0],
     ["10", 2.6375, 2.0],
     ["11", 0.0, 0.0],

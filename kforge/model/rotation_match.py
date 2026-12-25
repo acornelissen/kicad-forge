@@ -253,7 +253,10 @@ def board_pads_for_matching(part: Part) -> tuple[tuple[str, float, float], ...]:
 
 def fact_pads(part: Part) -> tuple[tuple[str, float, float], ...]:
     """The pads a rotation fact records and is matched on: the part's pads as
-    board_pads_for_matching gives them, less its thermal vias. A thermal via
+    board_pads_for_matching gives them, less its paste-only apertures and its
+    thermal vias. A paste-only aperture is a pad with no copper layer: a
+    footprint that splits its stencil out (dyad.ink Rev B's U2 and U11) puts
+    the part on the same copper as one that pastes each pad whole. A thermal via
     is a through-hole pad whose centre lies inside a larger pad with the same
     number. Boards add and drop them freely (IDEN45's T45 v6 has 12 fewer
     under the ESP32-S3's ground pad than KiCad's library), and the part
@@ -276,5 +279,12 @@ def fact_pads(part: Part) -> tuple[tuple[str, float, float], ...]:
             for pad in part.lands
         )
 
-    keep = tuple(land for land in part.lands if not via(land))
+    def paste_only(land) -> bool:
+        return (
+            land.pad_type != "np_thru_hole"
+            and bool(land.layers)
+            and not any(layer.endswith(".Cu") for layer in land.layers)
+        )
+
+    keep = tuple(land for land in part.lands if not via(land) and not paste_only(land))
     return board_pads_for_matching(replace(part, lands=keep))

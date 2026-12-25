@@ -12,6 +12,12 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **Paste-only apertures are not pads.** The rotation check matched a
+  footprint on its pads with no copper too, so a footprint that splits its
+  stencil into separate F.Paste openings (dyad.ink Rev B's U2 and U11) read
+  as a different part. Those openings no longer count, and the ESP32-S3-WROOM-1
+  and SSOP-10-1EP rotation facts drop the ones they listed.
+
 - **71 shared component records from dyad.ink.** Added 47 rotations
   remeasured against EasyEDA, 23 land patterns checked against manufacturer
   drawings and the Nexperia 74LVC1G17GM supply and input checks. Review
