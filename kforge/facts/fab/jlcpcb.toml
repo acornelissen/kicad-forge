@@ -275,6 +275,148 @@ gaps = [
   [{ ply = "3313", mm = 0.0994 }],
 ]
 
+# Read off the calculator's JLC04081H-3313 tab, board set to rigid, 4 layers,
+# 0.8 mm, 1 oz outer, 0.5 oz inner; the rest as for JLC04161H-7628 above.
+[[layup.trace]]
+ohms = 50
+layer = 1
+refs = [2]
+width_mm = 0.1509
+source = "https://jlcpcb.com/pcb-impedance-calculator, Single Ended (Non coplanar), L1 over L2: 5.94 mil"
+verified_on = "2026-12-25"
+
+[[layup.trace]]
+ohms = 50
+layer = 2
+refs = [1, 3]
+width_mm = 0.1278
+source = "https://jlcpcb.com/pcb-impedance-calculator, Single Ended (Non coplanar), L2 between L1 and L3: 5.03 mil"
+verified_on = "2026-12-25"
+
+[[layup.trace]]
+ohms = 50
+layer = 3
+refs = [2, 4]
+width_mm = 0.1278
+source = "https://jlcpcb.com/pcb-impedance-calculator, Single Ended (Non coplanar), L3 between L2 and L4: 5.03 mil"
+verified_on = "2026-12-25"
+
+[[layup.trace]]
+ohms = 50
+layer = 4
+refs = [3]
+width_mm = 0.1509
+source = "https://jlcpcb.com/pcb-impedance-calculator, Single Ended (Non coplanar), L4 over L3: 5.94 mil"
+verified_on = "2026-12-25"
+
+[[layup.trace]]
+ohms = 90
+layer = 1
+refs = [2]
+width_mm = 0.1234
+gap_mm = 0.127
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L1 over L2, spacing 5 mil: 4.86 mil"
+verified_on = "2026-12-25"
+
+[[layup.trace]]
+ohms = 90
+layer = 1
+refs = [2]
+width_mm = 0.1356
+gap_mm = 0.1524
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L1 over L2, spacing 6 mil: 5.34 mil"
+verified_on = "2026-12-25"
+
+[[layup.trace]]
+ohms = 90
+layer = 1
+refs = [2]
+width_mm = 0.1537
+gap_mm = 0.2032
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L1 over L2, spacing 8 mil: 6.05 mil"
+verified_on = "2026-12-25"
+
+[[layup.trace]]
+ohms = 90
+layer = 4
+refs = [3]
+width_mm = 0.1234
+gap_mm = 0.127
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L4 over L3, spacing 5 mil: 4.86 mil"
+verified_on = "2026-12-25"
+
+[[layup.trace]]
+ohms = 90
+layer = 4
+refs = [3]
+width_mm = 0.1356
+gap_mm = 0.1524
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L4 over L3, spacing 6 mil: 5.34 mil"
+verified_on = "2026-12-25"
+
+[[layup.trace]]
+ohms = 90
+layer = 4
+refs = [3]
+width_mm = 0.1537
+gap_mm = 0.2032
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L4 over L3, spacing 8 mil: 6.05 mil"
+verified_on = "2026-12-25"
+
+[[layup.trace]]
+ohms = 100
+layer = 1
+refs = [2]
+width_mm = 0.0935
+gap_mm = 0.127
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L1 over L2, spacing 5 mil: 3.68 mil"
+verified_on = "2026-12-25"
+
+[[layup.trace]]
+ohms = 100
+layer = 1
+refs = [2]
+width_mm = 0.1041
+gap_mm = 0.1524
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L1 over L2, spacing 6 mil: 4.10 mil"
+verified_on = "2026-12-25"
+
+[[layup.trace]]
+ohms = 100
+layer = 1
+refs = [2]
+width_mm = 0.1191
+gap_mm = 0.2032
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L1 over L2, spacing 8 mil: 4.69 mil"
+verified_on = "2026-12-25"
+
+[[layup.trace]]
+ohms = 100
+layer = 4
+refs = [3]
+width_mm = 0.0935
+gap_mm = 0.127
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L4 over L3, spacing 5 mil: 3.68 mil"
+verified_on = "2026-12-25"
+
+[[layup.trace]]
+ohms = 100
+layer = 4
+refs = [3]
+width_mm = 0.1041
+gap_mm = 0.1524
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L4 over L3, spacing 6 mil: 4.10 mil"
+verified_on = "2026-12-25"
+
+[[layup.trace]]
+ohms = 100
+layer = 4
+refs = [3]
+width_mm = 0.1191
+gap_mm = 0.2032
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L4 over L3, spacing 8 mil: 4.69 mil"
+verified_on = "2026-12-25"
+
 # The impedance page lists no 0.8 mm 6-layer build; JLCPCB's order form
 # offers this one (ICARUS's display board, ordered 2026-10).
 [[layup]]

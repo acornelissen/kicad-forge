@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from kforge.facts import load_fab_profile
 from kforge.gates.base import UNCHECKED_KEY, Context
 from kforge.gates.fab_impedance import FabImpedance
@@ -158,9 +160,10 @@ def test_passes_a_pair_at_the_calculators_width(tmp_path):
     assert r.status == "pass", r.findings
 
 
-def test_every_jlcpcb_4_layer_trace_row_is_whole():
-    """Each stored row of the standard build reads back with its source."""
-    layup = load_fab_profile("jlcpcb").layup("JLC04161H-7628")
+@pytest.mark.parametrize("name", ["JLC04161H-7628", "JLC04081H-3313"])
+def test_every_jlcpcb_4_layer_trace_row_is_whole(name):
+    """Each 4-layer build holds its 16 calculator rows, each with a source."""
+    layup = load_fab_profile("jlcpcb").layup(name)
     assert layup is not None
     assert len(layup.traces) == 16
     for t in layup.traces:
