@@ -25,7 +25,9 @@ sync` and then the gates.
   fact refuses and names the calculator row to add. JLCPCB's standard 4-layer builds,
   JLC04161H-7628 (1.6 mm) and JLC04081H-3313 (0.8 mm), have their rows: 50
   ohm single-ended on every layer, and 90 and 100 ohm pairs at 5, 6 and 8
-  mil spacing on both outer layers. The 6-layer build has none yet.
+  mil spacing on both outer layers. The 0.8 mm 6-layer build,
+  JLC06081H-2116, has the same on L1, L2, L5 and L6 only: the calculator's
+  middle prepreg differs from the stored layup's, so L3 and L4 refuse.
 
 - **71 shared component records from dyad.ink.** Added 47 rotations
   remeasured against EasyEDA, 23 land patterns checked against manufacturer

@@ -169,3 +169,13 @@ def test_every_jlcpcb_4_layer_trace_row_is_whole(name):
     for t in layup.traces:
         assert (t.gap_mm is None) == (t.ohms == 50), t
         assert f"L{t.layer} " in t.source and t.verified_on, t
+
+
+def test_the_6_layer_build_stores_only_layers_its_middle_prepreg_does_not_touch():
+    """The calculator's middle 7628 differs from the stored layup's, so no
+    L3 or L4 row is kept: a profile there refuses rather than pass on a
+    width worked out for another build."""
+    layup = load_fab_profile("jlcpcb").layup("JLC06081H-2116")
+    assert layup is not None
+    assert len(layup.traces) == 16
+    assert {t.layer for t in layup.traces} == {1, 2, 5, 6}
