@@ -18,6 +18,13 @@ sync` and then the gates.
   as a different part. Those openings no longer count, and the ESP32-S3-WROOM-1
   and SSOP-10-1EP rotation facts drop the ones they listed.
 
+- **New gate FAB-IMPEDANCE.** At the layout and fab stages it holds each
+  KiCad 10 tuning profile's track widths to the fab calculator's for the
+  layup `kforge.toml` names, within 0.01 mm. The widths are facts read off
+  the calculator (`[[layup.trace]]` in the fab profile); a width with no
+  fact refuses and names the calculator row to add. Only JLCPCB's 50 ohm
+  single-ended top-layer width on JLC04161H-7628 is stored so far.
+
 - **71 shared component records from dyad.ink.** Added 47 rotations
   remeasured against EasyEDA, 23 land patterns checked against manufacturer
   drawings and the Nexperia 74LVC1G17GM supply and input checks. Review
