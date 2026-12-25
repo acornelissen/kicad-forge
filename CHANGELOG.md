@@ -22,8 +22,9 @@ sync` and then the gates.
   KiCad 10 tuning profile's track widths to the fab calculator's for the
   layup `kforge.toml` names, within 0.01 mm. The widths are facts read off
   the calculator (`[[layup.trace]]` in the fab profile); a width with no
-  fact refuses and names the calculator row to add. Only JLCPCB's 50 ohm
-  single-ended top-layer width on JLC04161H-7628 is stored so far.
+  fact refuses and names the calculator row to add. JLCPCB's standard 1.6 mm build,
+  JLC04161H-7628, has its rows: 50 ohm single-ended on every layer, and
+  90 and 100 ohm pairs at 5, 6 and 8 mil spacing on both outer layers.
 
 - **71 shared component records from dyad.ink.** Added 47 rotations
   remeasured against EasyEDA, 23 land patterns checked against manufacturer

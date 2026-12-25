@@ -132,8 +132,37 @@ def test_fails_a_class_naming_a_profile_that_is_not_defined(tmp_path):
 
 
 def test_the_bottom_layer_counts_from_the_top(tmp_path):
-    """B.Cu on a 4-layer board is L4; with no L4 row the gate refuses and
-    says L4 over L3, not L2 over L1."""
+    """B.Cu on a 4-layer board is L4: it passes at the calculator's L4 width,
+    and a row the facts lack is named L4 over L3, not L2 over L1."""
     r = _board(tmp_path, [_profile(layer="B.Cu", bottom="In2.Cu")], RF)
+    assert r.status == "pass", r.findings
+    pair = _profile(
+        name="USB",
+        ohms=90.0,
+        width_nm=200_000,
+        gap_nm=133_000,
+        kind=1,
+        layer="B.Cu",
+        bottom="In2.Cu",
+    )
+    r = _board(tmp_path, [pair], [{"name": "USB", "tuning_profile": "USB"}])
     assert r.findings[0].key == UNCHECKED_KEY
     assert "on L4 over L3" in r.findings[0].detail
+
+
+def test_passes_a_pair_at_the_calculators_width(tmp_path):
+    """JLCPCB's calculator: 90 ohm pair, 5 mil spacing, L1 over L2 on
+    JLC04161H-7628 is 8.61 mil."""
+    pair = _profile(name="USB", ohms=90.0, width_nm=218_700, gap_nm=127_000, kind=1)
+    r = _board(tmp_path, [pair], [{"name": "USB", "tuning_profile": "USB"}])
+    assert r.status == "pass", r.findings
+
+
+def test_every_jlcpcb_4_layer_trace_row_is_whole():
+    """Each stored row of the standard build reads back with its source."""
+    layup = load_fab_profile("jlcpcb").layup("JLC04161H-7628")
+    assert layup is not None
+    assert len(layup.traces) == 16
+    for t in layup.traces:
+        assert (t.gap_mm is None) == (t.ohms == 50), t
+        assert f"L{t.layer} " in t.source and t.verified_on, t
