@@ -167,7 +167,7 @@ case.
   Matching functions gives 0°. C49435764 also numbers the anode 1, but its
   large terminal is the anode. Turning it to fix polarity leaves that terminal
   on the small land. Check both pad widths before changing a rotation.
-  See kicad-forge-jqg (2026-12-26).
+  Check dated 2026-12-26.
 
 ## FPC tails and their connectors
 
