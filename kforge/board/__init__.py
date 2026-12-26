@@ -26,7 +26,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -1501,6 +1501,88 @@ def route(
         complete=complete,
         closed=closed,
         still_open=still_open,
+    )
+
+
+def route_grid(
+    pcb: Path,
+    *,
+    repo: Path,
+    passes: int | None = None,
+    fresh: bool = False,
+    nets: Sequence[str] = (),
+    progress: Callable[[str], None] | None = None,
+) -> RouteReport:
+    """Route pcb with kforge's own grid router (kforge.board.grid_router),
+    for small dense boards, and write the result into it.
+
+    `fresh` and `nets` mean what they mean to route: fresh deletes every
+    unlocked track and via first; nets routes only those, after deleting
+    their unlocked copper, and a named net with nothing unconnected is
+    left as it is. Everything else on the board stays and is an obstacle.
+    The router reads its settings from the board's [board.grid_route] in
+    repo's kforge.toml, and the board's rules from its project file.
+
+    The board is written once, after the router has answered: a router
+    that refuses leaves it as it was. A net the router could not route,
+    or could not clear of every other, is left out and named in
+    still_open. The grid's clearances are conservative, but it reads no
+    custom .kicad_dru rules: KiCad's DRC, through the layout gates, has
+    the last word."""
+    from kforge.board import router
+    from kforge.board.clearance import Copper
+    from kforge.board.edits import AddTrack, AddVia, Remove, routed_items, to_json
+    from kforge.board.grid_router import TABLE, grid_config, plan_grid_route
+    from kforge.config import board_config, board_names
+    from kforge.model.from_pcb import load_pcb
+
+    pcb = Path(pcb).resolve()
+    nets = list(nets)
+    if nets and fresh:
+        raise ForgeError(
+            "--fresh deletes every unlocked track, and --net keeps all but "
+            "its own nets: pass one or the other"
+        )
+    complete: list[str] = []
+    if nets:
+        _require(pcb, nets=nets)
+        complete = _whole_nets(pcb, nets)
+        nets = [n for n in nets if n not in complete]
+        if not nets:
+            items = routed_items(pcb)
+            return RouteReport(
+                tracks=sum(i.kind == "segment" for i in items),
+                vias=sum(i.kind == "via" for i in items),
+                log="",
+                complete=complete,
+                ran=False,
+            )
+    config = grid_config(board_config(repo, board_names(repo, pcb)).get(TABLE))
+    items = routed_items(pcb)
+    wanted = set(nets)
+    if fresh:
+        gone = [i for i in items if not i.locked]
+    else:
+        gone = [i for i in items if i.net in wanted and not i.locked]
+    copper = Copper(pcb)
+    ids = {i.uuid for i in gone}
+    for item in [i for i in copper.items if i.uuid in ids and i.kind != "pad"]:
+        copper.replace(item, None)
+    plan = plan_grid_route(copper, config, nets or None, passes, progress)
+    edits: list = [Remove(tuple(i.uuid for i in gone))] if gone else []
+    edits += [AddTrack(t.start, t.end, t.width, t.layer, t.net) for t in plan.tracks]
+    edits += [AddVia(v.at, v.width, v.drill, v.net) for v in plan.vias]
+    if edits:
+        _run({"pcb": str(pcb), "edits": to_json(edits), "seed_step": "grid"}, "apply")
+    after = routed_items(pcb)
+    return RouteReport(
+        tracks=sum(i.kind == "segment" for i in after),
+        vias=sum(i.kind == "via" for i in after),
+        log="\n".join(plan.log[-3:]),
+        inside_edge=router.pads_inside_edge(load_pcb(pcb), _edge_clearance_mm(pcb)),
+        complete=complete,
+        ran=bool(edits or plan.unrouted),
+        still_open=[plan.unrouted[n] for n in sorted(plan.unrouted)],
     )
 
 

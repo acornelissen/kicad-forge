@@ -12,6 +12,23 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`board route --engine grid`: a grid router for small, dense boards.**
+  A negotiated-congestion router of kforge's own, grown on the ICARUS
+  watch boards, where Freerouting took 40 minutes a pass round fixed
+  matrix copper and connected nothing. It routes each net as a tree by A*
+  over a raster of each layer, lets nets negotiate cells over the passes,
+  rips up what is left in conflict, and ends with a strict endgame. It
+  takes the outline from Edge.Cuts, widths, vias and clearances from the
+  net classes and board rules, and its own settings from `[board.grid_route]`
+  in `kforge.toml`: pitch, layers and their costs, nets held to layers or
+  kept off vias, parts kept clear, via-in-pad parts and passes. Wide nets
+  neck near their own pads. Every clearance radius is rounded up by a whole
+  cell, so a track between cells never undercuts a rule, and a new via
+  keeps hole-to-hole spacing from every hole, its own net's vias included.
+  It refuses a board over about 50 x 50 mm at its 0.025 mm pitch, naming
+  the size and cell count. Freerouting stays the default; KiCad's DRC, in
+  the layout gates, still has the last word.
+
 - **Five more fab houses for the DFM checks.** `aisler` (ENIG, 2 to 8
   layers), `aisler-hasl` (2-layer HASL, whose rules are stricter),
   `eurocircuits` (STANDARD pool), `oshpark` (its 2, 4 and 6 layer

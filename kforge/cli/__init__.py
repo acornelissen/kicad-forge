@@ -1559,12 +1559,22 @@ def _add_board_subcommand(subparsers) -> None:
     )
     broute.add_argument("--pcb", required=True)
     broute.add_argument(
+        "--engine", choices=("freerouting", "grid"), default="freerouting",
+        help="freerouting (the default), or grid: kforge's own negotiated grid"
+        " router, for small dense boards (up to about 50 x 50 mm at 0.025 mm),"
+        " set up in kforge.toml's [board.grid_route]",
+    )  # fmt: skip
+    broute.add_argument(
+        "--repo", default=".", help="board repo, for its kforge.toml (--engine grid)"
+    )
+    broute.add_argument(
         "--freerouting",
         help="Freerouting jar (default: KFORGE_FREEROUTING_JAR or ~/.cache/kforge)",
     )
     broute.add_argument(
-        "--passes", type=int, default=20,
-        help="the most passes the router may make (default: 20)",
+        "--passes", type=int, default=None,
+        help="the most passes the router may make (default: 20 for Freerouting;"
+        " for the grid, its passes setting, else 80)",
     )  # fmt: skip
     broute.add_argument(
         "--fresh", action="store_true", help="delete all tracks and vias before routing"
@@ -2415,13 +2425,24 @@ def _cmd_board_unroute(args: argparse.Namespace) -> int:
 
 
 def _cmd_board_route(args: argparse.Namespace) -> int:
-    from kforge.board import freerouting_jar, route
+    from kforge.board import freerouting_jar, route, route_grid
 
-    jar = Path(args.freerouting) if args.freerouting else freerouting_jar()
-    report = route(
-        Path(args.pcb), jar=jar, passes=args.passes, fresh=args.fresh,
-        nets=args.net or [],
-    )  # fmt: skip
+    if args.passes is not None and args.passes < 1:
+        raise ForgeError("--passes must be 1 or more")
+    if args.engine == "grid":
+        if args.freerouting:
+            raise ForgeError("--freerouting goes with --engine freerouting")
+        report = route_grid(
+            Path(args.pcb), repo=Path(args.repo), passes=args.passes,
+            fresh=args.fresh, nets=args.net or [],
+            progress=lambda line: print(line, flush=True),
+        )  # fmt: skip
+    else:
+        jar = Path(args.freerouting) if args.freerouting else freerouting_jar()
+        report = route(
+            Path(args.pcb), jar=jar, passes=args.passes or 20, fresh=args.fresh,
+            nets=args.net or [],
+        )  # fmt: skip
     if report.complete:
         print(
             "nothing unconnected, so left as they are: "
@@ -2431,7 +2452,8 @@ def _cmd_board_route(args: argparse.Namespace) -> int:
     if not report.ran:
         print(f"nothing to route: {args.pcb} is unchanged")
         return 0
-    print(report.log)
+    if args.engine != "grid":  # the grid printed its passes as it went
+        print(report.log)
     print(f"routed: {report.tracks} tracks, {report.vias} vias -> {args.pcb}")
     if report.closed:
         print("closed with a straight stub: " + ", ".join(report.closed))
@@ -2445,6 +2467,11 @@ def _cmd_board_route(args: argparse.Namespace) -> int:
             "inside the edge clearance, so out of the router's reach: "
             + ", ".join(report.inside_edge)
             + " (lead them out first: kforge board fanout)"
+        )
+    if args.engine == "grid":
+        print(
+            "the grid keeps the net classes' clearances; KiCad's DRC has the "
+            f"last word: kforge gate --stage layout --pcb {args.pcb}"
         )
     return 0
 

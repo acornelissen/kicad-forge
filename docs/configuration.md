@@ -136,6 +136,36 @@ These keys go under `[board]`, or under `[boards.<name>]` for one board.
 | `panel.edge_keepout_mm` | FAB-PANEL | The band along the edge that depaneling needs kept clear. |
 | `stiffener_layer`, `stiffener_side`, `stiffener_material`, `stiffener_thickness_mm` | FAB-FLEX, `kforge board fab` | A flex board's stiffener: the user layer it is drawn on, the side it is bonded to (`"F"` or `"B"`), and a material and thickness the house lists. |
 
+## `[board.grid_route]`
+
+`kforge board route --engine grid --pcb b.kicad_pcb` routes with kforge's
+own grid router instead of Freerouting. It is for small, dense boards: it
+refuses a grid of more than 2001 x 2001 cells, a 50 x 50 mm board at its
+0.025 mm pitch. Track widths, vias and clearances come from the net
+classes and board rules in the project file. It does not read custom
+`.kicad_dru` rules, so run the layout gates after it: KiCad's DRC has the
+last word. Every key is optional:
+
+```toml
+[board.grid_route]
+pitch_mm = 0.025                 # the grid; at most half the narrowest track
+layers = ["F.Cu", "B.Cu"]        # the layers it routes on (default: all copper)
+layer_cost = { "B.Cu" = 1.3 }    # cost per cell against 1.0: a dear layer is used less
+via_cost = 30                    # a layer change, in cells
+passes = 80                      # --passes overrides it
+history_step = 0.5               # how fast fought-over cells grow dearer
+neck_mm = 0.7                    # a wide net necks this close to its own pads (0: never)
+neck_width_mm = 0.2              # to this width (default: the Default class's)
+net_layers = { SW = ["F.Cu"] }   # nets held to some layers
+no_vias = ["RF"]                 # nets that may not change layer
+via_in_pad = ["U5"]              # parts whose pads take a via of their own net
+keep_clear = [{ ref = "Y1", layers = ["F.Cu"], allow = ["GND"] }]
+                                 # parts other nets may not route under
+```
+
+A net it cannot route, or cannot clear of every other net by its last
+pass, is left unrouted and named.
+
 Two settings sit outside `[board]`:
 
 ```toml
