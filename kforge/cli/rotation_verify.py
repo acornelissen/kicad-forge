@@ -20,6 +20,7 @@ from kforge.model.rotation_match import (
     board_pads_for_matching,
     fact_pads,
     marked_pad,
+    origin_by_extent,
     origin_offset,
 )
 from kforge.source.easyeda import Fetch, component_footprint
@@ -35,6 +36,10 @@ class RotationVerification:
     agrees: bool | None
     other_footprints: tuple[tuple[str, int], ...] = ()
     origin: tuple[float, float] = (0.0, 0.0)  # EasyEDA's origin in the footprint
+    # The same origin found from the midpoint of the pads' extent instead of
+    # their average. Where the two differ by more than ORIGIN_AGREE_MM, the
+    # origin is not known and is not recorded without one given by hand.
+    origin_by_extent: tuple[float, float] = (0.0, 0.0)
     # The part's pads, (number, x, y) in its footprint's frame with y up:
     # what a recorded fact keeps so it is not trusted on another drawing.
     pads: tuple[tuple[str, float, float], ...] = ()
@@ -148,6 +153,11 @@ def run_verify_rotation(
         pads=fact_pads(part),
         origin=(
             origin_offset(_local(part), easyeda_pads, match.correction_deg)
+            if match.correction_deg is not None
+            else (0.0, 0.0)
+        ),
+        origin_by_extent=(
+            origin_by_extent(_local(part), easyeda_pads, match.correction_deg)
             if match.correction_deg is not None
             else (0.0, 0.0)
         ),

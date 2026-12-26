@@ -230,6 +230,41 @@ def origin_offset(
     return (kc[0] - rx, kc[1] - ry)
 
 
+# How far apart origin_offset and origin_by_extent may put EasyEDA's origin
+# before neither is trusted. Both are exact on a symmetric land; the bias
+# zh6 found on a SOT-23-3 was 0.03 mm.
+ORIGIN_AGREE_MM = 0.01
+
+
+def origin_by_extent(
+    kicad: tuple[Pad, ...], easyeda: tuple[Pad, ...], correction_deg: int
+) -> tuple[float, float]:
+    """origin_offset with each footprint's shared pads located by the
+    midpoint of their extent rather than their average.
+
+    The average leans toward the side with more pads, and by more on the
+    wider of two drawings: a SOT-23-3 drawn with rows at +-1.14 mm
+    (EasyEDA's C140921) against +-1.05 mm (TI's DBZ0003A) puts the origin
+    0.03 mm off, though both are centred on the body. The extent's midpoint
+    does not lean, but has its own blind spot on lands that are not
+    symmetric. Neither is right everywhere: when the two disagree, the
+    origin is not known."""
+    common = sorted({n for n, _, _ in kicad} & {n for n, _, _ in easyeda})
+    if not common:
+        raise ValueError("no pad numbers in common")
+    K, E = _bucket(kicad), _bucket(easyeda)
+    kc = _mid([K[n] for n in common])
+    ec = _mid([E[n] for n in common])
+    rx, ry = _rotate(ec[0], ec[1], correction_deg)
+    return (kc[0] - rx, kc[1] - ry)
+
+
+def _mid(points: list[tuple[float, float]]) -> tuple[float, float]:
+    xs = [x for x, _ in points]
+    ys = [y for _, y in points]
+    return ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
+
+
 def board_pads_for_matching(part: Part) -> tuple[tuple[str, float, float], ...]:
     """A placed part's pads in the canonical Y-up frame the matcher and
     EasyEDA both use.

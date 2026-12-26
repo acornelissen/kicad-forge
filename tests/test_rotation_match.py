@@ -179,3 +179,41 @@ def test_a_mirrored_footprint_is_still_named_when_pad_sizes_are_known():
     m = best_fit_rotation(kicad, easyeda, _half(kicad, 0.2, 0.3))
     assert m.correction_deg is None
     assert "MIRRORED FRAME" in m.note
+
+
+# A SOT-23-3 as two libraries draw it, both centred on the body: KiCad's
+# rows at +-1.05 mm (TI's DBZ0003A land), EasyEDA's at +-1.14 mm (C140921).
+_SOT23_3_KICAD = (("1", -1.05, 0.95), ("2", -1.05, -0.95), ("3", 1.05, 0.0))
+_SOT23_3_EASYEDA = (("1", -1.14, 0.95), ("2", -1.14, -0.95), ("3", 1.14, 0.0))
+
+
+def test_pad_averages_misplace_the_origin_when_rows_differ_in_spread():
+    """Two pads on one side and one on the other pull the pads' average
+    toward the pair, and by more on the wider drawing: 0.03 mm here, though
+    both origins sit on the body centre. The midpoint of the pads' extent
+    does not move, so the two estimates disagree and say so."""
+    from kforge.model.rotation_match import origin_by_extent, origin_offset
+
+    m = best_fit_rotation(_SOT23_3_KICAD, _SOT23_3_EASYEDA)
+    assert m.correction_deg == 0
+    dx, _ = origin_offset(_SOT23_3_KICAD, _SOT23_3_EASYEDA, 0)
+    assert dx == pytest.approx(0.03)
+    assert origin_by_extent(_SOT23_3_KICAD, _SOT23_3_EASYEDA, 0) == (
+        pytest.approx(0.0, abs=1e-9),
+        pytest.approx(0.0, abs=1e-9),
+    )
+
+
+def test_origin_by_extent_follows_the_turn():
+    """The extent is taken in each footprint's own frame, so it must agree
+    with origin_offset wherever the pads are symmetric, turned or not."""
+    from kforge.model.rotation_match import origin_by_extent, origin_offset
+
+    centred = _sot23_6_kicad()
+    kicad = tuple((n, x + 1.0, y) for n, x, y in centred)
+    easyeda = tuple((n, *_rot(x + 0.3, y - 0.2, 270)) for n, x, y in centred)
+    m = best_fit_rotation(kicad, easyeda)
+    assert m.correction_deg is not None
+    a = origin_offset(kicad, easyeda, m.correction_deg)
+    b = origin_by_extent(kicad, easyeda, m.correction_deg)
+    assert b == (pytest.approx(a[0]), pytest.approx(a[1]))

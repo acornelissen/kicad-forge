@@ -616,11 +616,13 @@ def _cmd_facts_generate_land(args: argparse.Namespace) -> int:
 
 
 def _cmd_facts_verify_rotation(args: argparse.Namespace) -> int:
+    import math
+
     from kforge.cli.rotation_verify import run_verify_rotation
     from kforge.facts import load_rotations, same_pads
     from kforge.model import same_land
     from kforge.model.from_pcb import load_pcb
-    from kforge.model.rotation_match import fact_pads
+    from kforge.model.rotation_match import ORIGIN_AGREE_MM, fact_pads
 
     repo = Path(args.repo).resolve()
     pcb = Path(args.pcb) if args.pcb else discover(repo)[1]
@@ -676,7 +678,20 @@ def _cmd_facts_verify_rotation(args: argparse.Namespace) -> int:
             f"{m.worst_pad_fraction:.0%} of the way to the pad's edge)"
         )
     ox, oy = result.origin
-    print(f"  EasyEDA origin at ({ox:.3f}, {oy:.3f}) mm in the footprint")
+    ex, ey = result.origin_by_extent
+    disputed = math.hypot(ox - ex, oy - ey) > ORIGIN_AGREE_MM
+    if not disputed:
+        print(f"  EasyEDA origin at ({ox:.3f}, {oy:.3f}) mm in the footprint")
+    else:
+        # The pads' average leans toward the side with more pads, the
+        # midpoint of their extent does not, and each is wrong on some
+        # lands. Which is right here takes a look at both drawings.
+        print(
+            f"  EasyEDA origin NOT KNOWN: ({ox:.3f}, {oy:.3f}) mm by the pads' "
+            f"average, ({ex:.3f}, {ey:.3f}) mm by the middle of their extent. "
+            "Check where each footprint's origin sits on the body (EasyEDA's "
+            "is usually the body centre) and give it with --origin DX,DY"
+        )
     if m.note != "ok":
         print(f"  {m.note}")
 
@@ -693,9 +708,15 @@ def _cmd_facts_verify_rotation(args: argparse.Namespace) -> int:
         print(f"  DISAGREES with recorded fact ({result.existing_rotation})")
     disagrees = not elsewhere and result.agrees is False
 
+    if args.origin:
+        ox, oy = _parse_origin(args.origin)
+        disputed = False
     if not args.record:
         print(f"  to record what was measured here: {hint}")
         return 1 if disagrees else 0
+    if disputed:
+        print("  not recorded: the origin is not known; give it with --origin DX,DY")
+        return 2
 
     from kforge.facts import rotation_fact_filename, write_rotation_fact
 
@@ -906,6 +927,13 @@ def _add_facts_subcommand(subparsers) -> None:
     )
     verify_rotation.add_argument(
         "--note", default="", help="with --record: a note kept in the fact"
+    )
+    verify_rotation.add_argument(
+        "--origin",
+        default="",
+        help="with --record: DX,DY mm, where EasyEDA's origin sits in the "
+        "footprint, Y-up, in place of the measured one; needed when the "
+        "measurement cannot settle it",
     )
     verify_rotation.set_defaults(func=_cmd_facts_verify_rotation)
 

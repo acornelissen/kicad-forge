@@ -152,6 +152,10 @@ for what counts as a source, and what a reviewer checks, are in
 
 `kforge facts verify-rotation REF --record` writes all of these from a
 board. `kforge facts add-rotation` records one measured some other way.
+It finds EasyEDA's origin two ways, from the pads' average and from the
+middle of their extent. Where those differ by more than 0.01 mm (a land
+with more pads on one side, drawn at a different spread by each library)
+it will not record until you give the origin with `--origin DX,DY`.
 Facts recorded before `pads` existed are matched by name alone; measure
 one again when you have a board with the part on it.
 

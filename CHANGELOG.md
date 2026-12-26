@@ -12,6 +12,14 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **verify-rotation will not record an origin it cannot settle.** It
+  found EasyEDA's origin from the pads' average, which leans toward the
+  side with more pads: on a SOT-23-3 drawn at +-1.14 mm by EasyEDA and
+  +-1.05 mm by KiCad it was 0.03 mm off, though both sit on the body
+  centre. It now also finds it from the middle of the pads' extent, and
+  where the two differ by more than 0.01 mm it prints both and `--record`
+  refuses unless `--origin DX,DY` gives it.
+
 - **Paste-only apertures are not pads.** The rotation check matched a
   footprint on its pads with no copper too, so a footprint that splits its
   stencil into separate F.Paste openings (dyad.ink Rev B's U2 and U11) read

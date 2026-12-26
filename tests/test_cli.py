@@ -679,6 +679,53 @@ def test_verify_rotation_record_writes_the_fact_it_measured(
     assert "OK - agrees with recorded fact (0)" in capsys.readouterr().out
 
 
+# KiCad's SOT-23-3 rows at +-1.05 mm, EasyEDA's at +-1.14: both centred on
+# the body, but two pads on one side pull the pads' average by 0.03 mm.
+_SOT23_3_KICAD_FILE = [("1", -1.05, -0.95), ("2", -1.05, 0.95), ("3", 1.05, 0.0)]
+_SOT23_3_EASYEDA = [("1", -1.14, -0.95), ("2", -1.14, 0.95), ("3", 1.14, 0.0)]
+
+
+def test_verify_rotation_will_not_record_an_origin_its_two_estimates_dispute(
+    tmp_path, capsys, monkeypatch
+):
+    """The pads' average and the midpoint of their extent put EasyEDA's
+    origin 0.03 mm apart. Neither is known right, so --record refuses until
+    the origin is given by hand, and then writes that one."""
+    from kforge import facts
+    from kforge.facts import load_rotations
+    from kforge.source import easyeda
+
+    (tmp_path / "kforge.toml").write_text("")
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(_rotation_pcb_text(_SOT23_3_KICAD_FILE))
+    monkeypatch.setattr(easyeda, "_curl_fetch", _rotation_fetch(_SOT23_3_EASYEDA))
+    shipped = tmp_path / "shipped"
+    (shipped / "rotations").mkdir(parents=True)
+    monkeypatch.setattr(facts, "_root", lambda: shipped)
+    args = [
+        "facts",
+        "verify-rotation",
+        "U2",
+        "--pcb",
+        str(pcb),
+        "--repo",
+        str(tmp_path),
+    ]
+
+    assert main(args) == 0
+    out = capsys.readouterr().out
+    assert "(0.030, 0.000)" in out and "(0.000, 0.000)" in out
+    assert "--origin" in out
+
+    assert main([*args, "--record"]) == 2
+    assert "--origin" in capsys.readouterr().out
+    assert load_rotations(tmp_path).on("C205990", "X") is None
+
+    assert main([*args, "--record", "--origin", "0,0"]) == 0
+    fact = must(load_rotations(tmp_path).on("C205990", "X"))
+    assert (fact.origin_dx_mm, fact.origin_dy_mm) == (0.0, 0.0)
+
+
 def test_verify_rotation_record_says_what_it_replaces(tmp_path, capsys, monkeypatch):
     from kforge import facts
     from kforge.facts import load_rotations

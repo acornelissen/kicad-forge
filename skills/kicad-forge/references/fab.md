@@ -67,7 +67,9 @@ stored - SRC-LIVE re-fetches at gate time.
 - Look up: `kforge facts show rotations`
 - Measure a rotation: `kforge facts verify-rotation U3`. Add `--record`
   to write what it measured as the part's fact: angle, origin, footprint
-  and where each pad sits. Nothing is pasted.
+  and where each pad sits. Nothing is pasted. When it prints `origin NOT
+  KNOWN`, the two ways it finds EasyEDA's origin disagree: check where
+  each footprint puts its origin on the body and pass `--origin DX,DY`.
 - On a part with two pads, only the pad numbers say which end is which.
   Where both footprints draw a polarity dot and they mark different pads,
   `verify-rotation` is INCONCLUSIVE and names the angle that puts the dots
