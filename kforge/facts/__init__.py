@@ -87,6 +87,18 @@ class RotationFact:
     # name with its pads a quarter turn round. Empty in a fact recorded
     # before this, which is then matched by name alone.
     pads: tuple[tuple[str, float, float], ...] = ()
+    # Why this part cannot be placed on this footprint at any angle, with
+    # its source: C49435764's large pad is its anode, LED_PLCC_2835's its
+    # cathode. Empty for a part that fits. A fact that says it leaves
+    # `rotation` out; FAB-ROT fails the part with this reason.
+    incompatible: str = ""
+
+    def says(self) -> str:
+        """The fact in a few words: its angle, or that the part does not
+        fit the footprint."""
+        if self.incompatible:
+            return "no angle, as the part does not fit this footprint"
+        return f"{self.rotation} degrees"
 
 
 # How far a pad may sit from where a fact has it and still be the same
@@ -262,6 +274,20 @@ def _rotations_from(rotations_dir) -> dict[tuple[str, str], RotationFact]:
                 )
         lcsc = data.get("lcsc", entry.name.removesuffix(".toml").split("__")[0])
         footprint = data.get("footprint", "")
+        incompatible = data.get("incompatible", "")
+        if not isinstance(incompatible, str):
+            raise ForgeError(
+                f"{entry.name}: 'incompatible' is the reason the part does not "
+                "fit the footprint, as text"
+            )
+        incompatible = incompatible.strip()
+        if incompatible and not footprint:
+            raise ForgeError(
+                f"{entry.name}: a part is incompatible with a footprint, so "
+                "the fact must name the footprint"
+            )
+        if "rotation" not in data and not incompatible:
+            raise ForgeError(f"{entry.name}: fact missing 'rotation'")
         key = (lcsc, library_basename(footprint))
         if key in facts:
             raise ForgeError(
@@ -272,7 +298,7 @@ def _rotations_from(rotations_dir) -> dict[tuple[str, str], RotationFact]:
         files[key] = entry.name
         facts[key] = RotationFact(
             lcsc=lcsc,
-            rotation=data["rotation"],
+            rotation=0 if incompatible else data["rotation"],
             measured_by=data["measured_by"],
             residual_mm=data["residual_mm"],
             verified_on=str(data["verified_on"]),
@@ -285,6 +311,7 @@ def _rotations_from(rotations_dir) -> dict[tuple[str, str], RotationFact]:
             pads=tuple(
                 (str(n), float(x), float(y)) for n, x, y in data.get("pads", [])
             ),
+            incompatible=incompatible,
         )
     return facts
 
@@ -325,8 +352,9 @@ class Placement:
     "missing" (no fact), "elsewhere" (the fact was measured on another
     footprint), "redrawn" (on a footprint of the same name whose pads sit
     elsewhere), "no_origin" (the fact does not say where EasyEDA's origin
-    sits) or "unknown_land" (the fact does not say which footprint it
-    measured).
+    sits), "unknown_land" (the fact does not say which footprint it
+    measured) or "incompatible" (the fact says the part does not fit this
+    footprint at any angle).
     """
 
     status: str
@@ -364,6 +392,8 @@ def resolve_placement(
         return Placement("ok") if chip else Placement("elsewhere", fact)
     if fact.pads and pads is not None and not same_pads(fact.pads, pads):
         return Placement("redrawn", fact)
+    if fact.incompatible:
+        return Placement("incompatible", fact)
     measured = fact.origin_dx_mm is not None and fact.origin_dy_mm is not None
     origin = (fact.origin_dx_mm, fact.origin_dy_mm) if measured else (0.0, 0.0)
     if chip:
@@ -490,28 +520,31 @@ def fact_conflicts(repo: Path | None) -> tuple[FactConflict, ...]:
         if shipped is None:
             continue
         lcsc = local.lcsc
-        same_angle = shipped.rotation == local.rotation
+        same_angle = (shipped.rotation, shipped.incompatible) == (
+            local.rotation,
+            local.incompatible,
+        )
         local_origin = (local.origin_dx_mm, local.origin_dy_mm)
         shipped_origin = (shipped.origin_dx_mm, shipped.origin_dy_mm)
         same_origin = local_origin == shipped_origin or local_origin == (None, None)
         if same_angle and same_origin:
             detail = (
                 f"{lcsc}: this repo's rotation fact agrees with the one "
-                f"kforge ships ({shipped.rotation} degrees) - promote it "
+                f"kforge ships ({shipped.says()}) - promote it "
                 "upstream instead of keeping a private copy"
             )
         elif same_angle:
             detail = (
-                f"{lcsc}: this repo and kforge agree on {shipped.rotation} "
-                f"degrees but not on the footprint origin: {local_origin} "
+                f"{lcsc}: this repo and kforge agree on {shipped.says()} "
+                f"but not on the footprint origin: {local_origin} "
                 f"here, {shipped_origin} shipped. The local measurement is "
                 "being used"
             )
         else:
             detail = (
-                f"{lcsc}: this repo measured {local.rotation} degrees "
+                f"{lcsc}: this repo measured {local.says()} "
                 f"({local.measured_by}), kforge ships "
-                f"{shipped.rotation} ({shipped.measured_by}). The "
+                f"{shipped.says()} ({shipped.measured_by}). The "
                 "local measurement is being used"
             )
         conflicts.append(
@@ -683,7 +716,9 @@ def load_fab(name: str = "jlcpcb") -> dict:
 def render_rotation_toml(fact: RotationFact) -> str:
     lines = [
         f'lcsc = "{toml_escape(fact.lcsc)}"',
-        f"rotation = {fact.rotation}",
+        f'incompatible = "{toml_escape(fact.incompatible)}"'
+        if fact.incompatible
+        else f"rotation = {fact.rotation}",
         f'measured_by = "{toml_escape(fact.measured_by)}"',
         f"residual_mm = {fact.residual_mm}",
     ]

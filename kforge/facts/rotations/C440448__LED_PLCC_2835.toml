@@ -1,17 +1,18 @@
 lcsc = "C440448"
-rotation = 180
-measured_by = "derive_cpl_rotations.py (IDEN45 scripts/kicad/)"
+rotation = 0
+measured_by = "kforge facts verify-rotation"
 residual_mm = 0.009
-note = "green LED_PLCC_2835; resid 0.009, margin 1.593"
-verified_on = "2026-10-04"
-imported_from = "IDEN45's rotation table"
-# 2026-10-04: rotation re-verified with kforge facts verify-rotation, which
-# also measured where EasyEDA's origin sits in this footprint.
 footprint = "LED_SMD:LED_PLCC_2835"
-origin_dx_mm = 0.237
-origin_dy_mm = 0
-# 2026-12-09: angle and origin re-measured with kforge facts
-# verify-rotation, unchanged; these are the pads they hold on.
+note = "green TOGIALED TJ-S2835UG2W8TLC2G-A5. Measured by polarity role: EasyEDA's pad 1 is the anode (symbol pin '+', the 1.50 x 2.20 mm pad) and pad 2 the cathode ('-', 2.20 x 2.20 mm); LED_PLCC_2835's pad 1 is K, the large pad, and pad 2 A. Paired by role the lands agree at 0."
+contradicts = "previous fact: 180, from IDEN45's rotation table before its v4.3, measured by pad number: it put EasyEDA's anode on KiCad's cathode pad and placed the LED reversed"
+verified_on = "2026-12-26"
+origin_dx_mm = 0.2375
+origin_dy_mm = 0.0
+# 2026-12-26: re-measured by polarity role and re-verified against EasyEDA's
+# footprint and symbol. The origin is the one the 180 fact had (0.237, now
+# not rounded): the land's centroid is the same either way round. IDEN45's
+# own v4.4 package moved these LEDs off LED_PLCC_2835 to a footprint with
+# the cathode on pad 1, after finding the same reversal.
 pads = [
     ["1", -0.9, 0.0],
     ["2", 1.375, 0.0],

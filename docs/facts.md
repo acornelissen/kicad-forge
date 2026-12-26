@@ -234,6 +234,34 @@ it will not record until you give the origin with `--origin DX,DY`.
 Facts recorded before `pads` existed are matched by name alone; measure
 one again when you have a board with the part on it.
 
+On a polarised part, `verify-rotation` pairs EasyEDA's pads with the
+board's by the anode and cathode both symbols name (pins named `A`,
+`anode` or `+`, and `K`, `cathode` or `-`; `C` counts as the cathode on a
+symbol that also names an anode). A two-pad part fits at 0 and at 180
+alike once its pads are centred, so pairing by number can read a reversed
+LED as a perfect fit. Where either symbol names no polarity, it pairs by
+number. Either way it then compares the paired pads' sizes, and refuses a
+pairing whose lands clearly disagree: one pad clearly larger than another
+on one footprint and clearly smaller on the other, or a clearly long pad
+lying across the other axis.
+
+A part that fits its footprint at no angle has a fact that says so, in
+place of `rotation`:
+
+- `incompatible`: why, with its source. FAB-ROT fails a part on that
+  footprint with this reason, and `kforge board fab` refuses it. It still
+  needs `measured_by`, `residual_mm` (the residual of the pairing that was
+  refused), `verified_on` and `footprint`.
+
+```toml
+lcsc = "C49435764"
+incompatible = "its large pad is the anode (EasyEDA's footprint and symbol ...), and LED_PLCC_2835's large pad is the cathode (pad 1, K) ..."
+measured_by = "kforge facts verify-rotation, pairing by polarity role"
+residual_mm = 0.012
+footprint = "LED_SMD:LED_PLCC_2835"
+verified_on = "2026-12-26"
+```
+
 A rotation holds only on the footprint it was measured on. Two footprints
 for one part can be drawn a quarter turn apart, and each then measures a
 different angle. kforge refuses a fact on any other footprint, so record

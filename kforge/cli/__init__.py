@@ -374,12 +374,12 @@ def _cmd_facts_show(args: argparse.Namespace) -> int:
 
     if args.what == "rotations":
         for r in load_rotations(Path(args.repo)).all():
-            print(
-                f"{r.lcsc:<12} {r.rotation:>3}  resid={r.residual_mm:<6}  "
-                f"{r.measured_by}"
-            )
+            angle = "  -" if r.incompatible else f"{r.rotation:>3}"
+            print(f"{r.lcsc:<12} {angle}  resid={r.residual_mm:<6}  {r.measured_by}")
             if r.footprint:
                 print(f"             footprint: {r.footprint}")
+            if r.incompatible:
+                print(f"             incompatible: {r.incompatible}")
             if r.contradicts:
                 print(f"             contradicts: {r.contradicts}")
     elif args.what == "lands":
@@ -643,6 +643,7 @@ def _cmd_facts_verify_rotation(args: argparse.Namespace) -> int:
     part = design.parts.get(args.ref)
     existing = None
     elsewhere = ""
+    incompatible = ""
     if part is not None and part.lcsc:
         fact = load_rotations(repo).on(part.lcsc, part.footprint)
         # A fact holds on the land it was measured on. One for another
@@ -652,6 +653,8 @@ def _cmd_facts_verify_rotation(args: argparse.Namespace) -> int:
             elsewhere = f"{fact.footprint}, another footprint"
         elif fact and fact.pads and not same_pads(fact.pads, fact_pads(part)):
             elsewhere = f"a footprint called {fact.footprint} that is drawn differently"
+        elif fact and fact.incompatible:
+            incompatible = fact.incompatible
         elif fact:
             existing = fact.rotation
 
@@ -659,6 +662,8 @@ def _cmd_facts_verify_rotation(args: argparse.Namespace) -> int:
     m = result.match
 
     print(f"{result.ref} ({result.lcsc}): {m.n_pads} pads matched against EasyEDA")
+    if result.pairing:
+        print(f"  paired by polarity role: {result.pairing}")
     if result.other_footprints:
         others = "; ".join(
             f"{fp or '(no footprint)'} ({n} part{'s' if n != 1 else ''})"
@@ -670,6 +675,8 @@ def _cmd_facts_verify_rotation(args: argparse.Namespace) -> int:
         )
     if m.correction_deg is None or m.residual_mm is None:
         print(f"  INCONCLUSIVE: {m.note}")
+        if incompatible:
+            print(f"  the recorded fact says it does not fit: {incompatible}")
         if result.marks_deg is not None and existing == result.marks_deg:
             print(
                 f"  the recorded fact ({existing}) is the angle that puts the "
@@ -709,13 +716,17 @@ def _cmd_facts_verify_rotation(args: argparse.Namespace) -> int:
         print(
             f"  the recorded fact was measured on {elsewhere}, and does not hold here"
         )
+    elif incompatible:
+        print(
+            f"  DISAGREES with recorded fact, which says it does not fit: {incompatible}"
+        )
     elif result.existing_rotation is None:
         print("  no recorded fact yet")
     elif result.agrees:
         print(f"  OK - agrees with recorded fact ({result.existing_rotation})")
     else:
         print(f"  DISAGREES with recorded fact ({result.existing_rotation})")
-    disagrees = not elsewhere and result.agrees is False
+    disagrees = not elsewhere and (result.agrees is False or bool(incompatible))
 
     if args.origin:
         ox, oy = _parse_origin(args.origin)
@@ -737,7 +748,11 @@ def _cmd_facts_verify_rotation(args: argparse.Namespace) -> int:
         residual_mm=round(m.residual_mm, 3),
         footprint=result.footprint or "",
         note=args.note or "",
-        contradicts=(f"previous fact: {result.existing_rotation}" if disagrees else ""),
+        contradicts=(
+            f"previous fact: {'incompatible' if incompatible else result.existing_rotation}"
+            if disagrees
+            else ""
+        ),
         origin=(ox, oy),
         pads=result.pads,
     )

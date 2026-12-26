@@ -19,9 +19,12 @@ from kforge.model.rotation_match import (
     best_fit_rotation,
     board_pads_for_matching,
     fact_pads,
+    land_size_conflict,
     marked_pad,
     origin_by_extent,
     origin_offset,
+    pair_pads,
+    renamed,
 )
 from kforge.source.easyeda import Fetch, component_footprint
 
@@ -46,6 +49,11 @@ class RotationVerification:
     # For a two-pad part whose dots say the pads' angle is wrong: the angle
     # that puts EasyEDA's dot on KiCad's. None otherwise.
     marks_deg: int | None = None
+    # "polarity role" when the pads were paired by the anode and cathode
+    # both symbols name, "pad number" otherwise; `pairing` says which pad
+    # took which when paired by role.
+    paired_by: str = "pad number"
+    pairing: str = ""
 
 
 def pad_half_sizes(part: Part) -> dict[str, tuple[float, float]]:
@@ -63,6 +71,26 @@ def pad_half_sizes(part: Part) -> dict[str, tuple[float, float]]:
             hx, hy = min(hx, half[land.number][0]), min(hy, half[land.number][1])
         half[land.number] = (hx, hy)
     return half
+
+
+def _unique_sizes(
+    half: dict[str, tuple[float, float]], numbers: list[str]
+) -> dict[str, tuple[float, float]]:
+    """Full sizes for the pad numbers that only one pad carries: where
+    several share a number, which of them pairs with which is not known."""
+    return {
+        n: (2 * hx, 2 * hy) for n, (hx, hy) in half.items() if numbers.count(n) == 1
+    }
+
+
+def pin_names(part: Part) -> dict[str, str]:
+    """Each pad number's pin name as the board's symbol gives it."""
+    names: dict[str, str] = {}
+    for land in part.lands:
+        name = land.pin_function.strip()
+        if name and name != "~":
+            names.setdefault(land.number, name)
+    return names
 
 
 def _local(part: Part) -> tuple[tuple[str, float, float], ...]:
@@ -107,8 +135,46 @@ def run_verify_rotation(
 
     kicad_pads = board_pads_for_matching(part)
     easyeda = component_footprint(part.lcsc, fetch=fetch)
-    easyeda_pads = easyeda.pads
-    match = best_fit_rotation(kicad_pads, easyeda_pads, pad_half_sizes(part))
+    kicad_names = pin_names(part)
+    easyeda_names = dict(easyeda.pin_names)
+    pairing = pair_pads(
+        kicad_names, easyeda_names, frozenset(n for n, _, _ in easyeda.pads)
+    )
+    paired_by = "polarity role" if pairing.by_role else "pad number"
+    described = ", ".join(
+        f"EasyEDA's pad {e} ({easyeda_names.get(e, '')}) with KiCad's pad "
+        f"{k} ({kicad_names.get(k, '')})"
+        for e, k in sorted(pairing.renames.items())
+    )
+    easyeda_pads = renamed(easyeda.pads, pairing.renames)
+    if pairing.refusal is not None:
+        match = RotationMatch(None, None, None, 0, pairing.refusal)
+    else:
+        match = best_fit_rotation(kicad_pads, easyeda_pads, pad_half_sizes(part))
+
+    # Centres alone cannot tell which end of a two-pad part is which: C49435764's large pad is its anode and LED_PLCC_2835's is its
+    # cathode, and by role the centres fit at 0 all the same. The pads'
+    # sizes can, so a pairing whose lands disagree has no angle.
+    if match.correction_deg is not None:
+        sized = renamed(easyeda.sizes, pairing.renames)
+        numbers = [n for n, _, _ in sized]
+        conflict = land_size_conflict(
+            _unique_sizes(pad_half_sizes(part), [land.number for land in part.lands]),
+            {n: (w, h) for n, w, h in sized if numbers.count(n) == 1},
+            match.correction_deg,
+        )
+        if conflict is not None:
+            match = replace(
+                match,
+                correction_deg=None,
+                note=(
+                    f"the footprint does not fit the part: paired by "
+                    f"{paired_by}, the pads' centres fit at "
+                    f"{match.correction_deg}, but the lands disagree: {conflict}. "
+                    "Check the datasheet's land pattern; the part needs a "
+                    "footprint drawn for it"
+                ),
+            )
 
     # On a part with two pads, nothing in their shape says which end is
     # which: the fit at 0 against 180 rests on pad numbers alone, and the
@@ -123,6 +189,8 @@ def run_verify_rotation(
             part.marks,
         )
         theirs = marked_pad(easyeda_pads, easyeda.dots)
+        original = {k: e for e, k in pairing.renames.items()}
+        paired = f" (paired with KiCad's {theirs})" if theirs in original else ""
         if own and theirs and own != theirs:
             marks_deg = (match.correction_deg + 180) % 360
             match = replace(
@@ -130,8 +198,9 @@ def run_verify_rotation(
                 correction_deg=None,
                 note=(
                     f"POLARITY: the pads fit at {match.correction_deg} by "
-                    f"number, but EasyEDA's dot is by its pad {theirs}, "
-                    f"KiCad's by pad {own}. {marks_deg} puts the two dots "
+                    f"{paired_by.removeprefix('pad ')}, but EasyEDA's dot is by its pad "
+                    f"{original.get(theirs, theirs)}{paired}, KiCad's by pad "
+                    f"{own}. {marks_deg} puts the two dots "
                     "together. Check which end the datasheet marks, and "
                     "record the angle by hand"
                 ),
@@ -162,4 +231,6 @@ def run_verify_rotation(
             else (0.0, 0.0)
         ),
         marks_deg=marks_deg,
+        paired_by=paired_by,
+        pairing=described,
     )

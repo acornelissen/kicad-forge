@@ -1,5 +1,6 @@
 """Find the rotation that best aligns one footprint's pad layout onto
-another's, matched by pad number. Ported from IDEN45's
+another's, matched by pad number (pair_pads first pairs a polarised
+part's pads by role where both symbols name it). Ported from IDEN45's
 derive_cpl_rotations.py, which measured every RotationFact currently in
 kforge/facts/rotations/*.toml this way: fetch a part's real EasyEDA
 footprint, compare its pad positions against KiCad's, and find which of
@@ -187,6 +188,178 @@ def best_fit_rotation(
     elif margin < MIN_MARGIN_MM:
         note = f"AMBIGUOUS: {best} and {second} within {margin:.3f}mm"
     return RotationMatch(correction, residual, margin, len(common), note, worst)
+
+
+# The pin names that say which end of a polarised part is which. "+" and
+# "-" count: EasyEDA's LED symbols name the anode "+" (C440448), and a
+# battery's or buzzer's positive pin is the one an anode's place takes.
+_ROLES = {
+    "a": "anode",
+    "anode": "anode",
+    "+": "anode",
+    "k": "cathode",
+    "cathode": "cathode",
+    "-": "cathode",
+}
+
+
+def polarity_role(name: str) -> str | None:
+    """The polarity role, "anode" or "cathode", a pin name says, or None."""
+    return _ROLES.get(name.strip().lower())
+
+
+def _roles(names: dict[str, str]) -> dict[str, str]:
+    """Each pad number's polarity role, by its pin name. EasyEDA names many
+    diodes' pins A and C (C908233, C82046): a "C" counts as the cathode on
+    a symbol that also names an anode, and on no other, where it may be a
+    collector."""
+    roles = {n: r for n, name in names.items() if (r := polarity_role(name))}
+    if "anode" in roles.values():
+        for n, name in names.items():
+            if name.strip().lower() == "c":
+                roles[n] = "cathode"
+    return roles
+
+
+@dataclass(frozen=True)
+class Pairing:
+    """How EasyEDA's pads are paired with KiCad's. `renames` gives, for
+    each EasyEDA pad number paired by role, the KiCad pad number it pairs
+    with; every other pad pairs with the KiCad pad of its own number.
+    `refusal` says why no pairing can be trusted, when none can."""
+
+    renames: dict[str, str]
+    by_role: bool
+    refusal: str | None = None
+
+
+def pair_pads(
+    kicad_names: dict[str, str],
+    easyeda_names: dict[str, str],
+    easyeda_numbers: frozenset[str] = frozenset(),
+) -> Pairing:
+    """Pair pads by polarity role where both symbols name it.
+
+    On a part with two pads, any pairing with equal spacing fits once the
+    pads are centred, so pairing by number reads a reversed LED as a perfect
+    fit: C440448's EasyEDA pad 1 is its anode, KiCad's LED_PLCC_2835's pad 1
+    its cathode, and the 180 measured by number put one on the other.
+
+    The names map a pad number to its symbol's pin name; easyeda_numbers
+    are EasyEDA's pad numbers, named or not. Where both
+    sides name each role on exactly one pad, those pads pair by role. Where
+    both name roles but not one pad each, pads pair by number unless some
+    number is the anode on one side and the cathode on the other, which
+    refuses. Where either side names none, pads pair by number."""
+    k_roles, e_roles = _roles(kicad_names), _roles(easyeda_names)
+    if not k_roles or not e_roles:
+        return Pairing({}, False)
+
+    def by_role(roles: dict[str, str]) -> dict[str, list[str]]:
+        out: dict[str, list[str]] = {}
+        for n, r in sorted(roles.items()):
+            out.setdefault(r, []).append(n)
+        return out
+
+    k_by, e_by = by_role(k_roles), by_role(e_roles)
+    if set(k_by) == set(e_by) and all(
+        len(k_by[r]) == 1 and len(e_by[r]) == 1 for r in k_by
+    ):
+        renames = {e_by[r][0]: k_by[r][0] for r in k_by}
+        # A pad left to pair by number must not take a number a role pad
+        # was given: both would land on one KiCad pad.
+        for n in (easyeda_names.keys() | easyeda_numbers) - renames.keys():
+            if n in renames.values():
+                return Pairing(
+                    {},
+                    True,
+                    f"EasyEDA's pad {n} is not paired by role, but KiCad's pad "
+                    f"{n} is its {k_roles[n]}: cannot pair the pads",
+                )
+        return Pairing(renames, True)
+    crossed = sorted(n for n in k_roles.keys() & e_roles.keys()
+                     if k_roles[n] != e_roles[n])  # fmt: skip
+    if crossed or not k_roles.keys() & e_roles.keys():
+        why = (
+            f"pad {crossed[0]} is the {k_roles[crossed[0]]} on KiCad's symbol "
+            f"and the {e_roles[crossed[0]]} on EasyEDA's"
+            if crossed
+            else "no pad is named the same role on both symbols"
+        )
+        return Pairing(
+            {},
+            False,
+            f"POLARITY: both symbols name anode and cathode pins, but not one "
+            f"pad each, and {why}: cannot pair the pads",
+        )
+    return Pairing({}, False)
+
+
+def renamed(pads: tuple[Pad, ...], renames: dict[str, str]) -> tuple[Pad, ...]:
+    """`pads` with each number in `renames` replaced by the one it maps to."""
+    return tuple((renames.get(n, n), x, y) for n, x, y in pads)
+
+
+# How far apart two pads' areas must be to count as clearly different: a
+# library draws a land a little larger or smaller than another, but not a
+# quarter larger on one pad and a quarter smaller on its neighbour. By
+# number, C440448's pad 1 is 1.76 times its pad 2 on LED_PLCC_2835 and 0.68
+# times on EasyEDA's footprint.
+SIZE_RATIO = 1.25
+# How elongated a pad must be, on both footprints, for its long side to
+# count. Libraries draw a SOD-123 pad either way: 0.90 x 1.20 mm on KiCad's
+# D_SOD-123 and 1.20 x 0.95 mm on EasyEDA's for C82046, which fits both.
+ASPECT_RATIO = 2.0
+
+
+def land_size_conflict(
+    kicad: dict[str, tuple[float, float]],
+    easyeda: dict[str, tuple[float, float]],
+    correction_deg: int,
+) -> str | None:
+    """Why the paired pads' lands clearly disagree at `correction_deg`, or
+    None when they do not.
+
+    Each argument maps a pad number (EasyEDA's already paired to KiCad's)
+    to its pad's (width, height) in mm on its footprint's axes. EasyEDA's
+    are turned by the correction first. Two things count, and only where
+    both are clear: a pad long across one axis on one side and across the
+    other on the other, and two pads whose sizes are the other way round
+    on the two sides (KiCad's pad 1 the larger, EasyEDA's the smaller).
+    A footprint drawn a little larger all over passes."""
+    turned = correction_deg % 180 == 90
+    e = {n: ((h, w) if turned else (w, h)) for n, (w, h) in easyeda.items()}
+    common = sorted(n for n in kicad.keys() & e.keys()
+                    if min(kicad[n]) > 0 and min(e[n]) > 0)  # fmt: skip
+
+    def clear(a: float, b: float, ratio: float = SIZE_RATIO) -> int:
+        """1 if a is clearly larger than b, -1 if clearly smaller, else 0."""
+        if a >= ratio * b:
+            return 1
+        if b >= ratio * a:
+            return -1
+        return 0
+
+    for n in common:
+        (kw, kh), (ew, eh) = kicad[n], e[n]
+        if clear(kw, kh, ASPECT_RATIO) * clear(ew, eh, ASPECT_RATIO) < 0:
+            return (
+                f"pad {n} is {kw:.2f} x {kh:.2f} mm on KiCad's footprint and "
+                f"{ew:.2f} x {eh:.2f} mm on EasyEDA's at {correction_deg}: "
+                "long across the other axis"
+            )
+    area = {n: (kicad[n][0] * kicad[n][1], e[n][0] * e[n][1]) for n in common}
+    for i, a in enumerate(common):
+        for b in common[i + 1 :]:
+            if clear(area[a][0], area[b][0]) * clear(area[a][1], area[b][1]) < 0:
+                big, small = (a, b) if area[a][0] > area[b][0] else (b, a)
+                return (
+                    f"KiCad's pad {big} is larger than its pad {small} "
+                    f"({area[big][0]:.2f} against {area[small][0]:.2f} mm2), "
+                    f"but the EasyEDA pad paired with {big} is the smaller "
+                    f"({area[big][1]:.2f} against {area[small][1]:.2f} mm2)"
+                )
+    return None
 
 
 def marked_pad(

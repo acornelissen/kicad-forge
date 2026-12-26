@@ -70,10 +70,19 @@ stored - SRC-LIVE re-fetches at gate time.
   and where each pad sits. Nothing is pasted. When it prints `origin NOT
   KNOWN`, the two ways it finds EasyEDA's origin disagree: check where
   each footprint puts its origin on the body and pass `--origin DX,DY`.
-- On a part with two pads, only the pad numbers say which end is which.
+- On a part with two pads, the pads' centres fit at 0 and at 180 alike.
+  Where the board's symbol and EasyEDA's both name the anode and cathode
+  (A, K, +, -; C beside an A), `verify-rotation` pairs the pads by those
+  roles and says so; otherwise it pairs them by number. Either way it
+  compares the paired pads' sizes, and a pairing whose lands clearly
+  disagree (a large pad on a small one) is INCONCLUSIVE: the footprint
+  does not fit the part, and the part needs a footprint drawn for it.
   Where both footprints draw a polarity dot and they mark different pads,
-  `verify-rotation` is INCONCLUSIVE and names the angle that puts the dots
-  together: check the datasheet's mark and record that angle by hand.
+  it is INCONCLUSIVE too and names the angle that puts the dots together:
+  check the datasheet's mark and record that angle by hand.
+- A fact can record that a part fits its footprint at no angle
+  (`incompatible = "why"`, as C49435764 on LED_PLCC_2835). FAB-ROT fails
+  such a part with that reason, and `board fab` refuses it.
 - A rotation holds on the footprint it was measured on and no other. A
   part moved to another footprint is measured again; a fact for the old
   one fails FAB-ROT, and so does one for a footprint of the same name

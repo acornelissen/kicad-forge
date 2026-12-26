@@ -22,6 +22,10 @@ and was then refused). So does a polarised part whose fact has no origin at
 all: board fab will not guess where EasyEDA's origin sits. The gate and the
 package ask kforge.facts.resolve_placement the same question, so they
 cannot disagree again.
+
+A fact can also say a part does not fit its footprint at any angle
+(C49435764, whose large pad is the anode, on LED_PLCC_2835, whose large pad
+is the cathode). Such a part fails here with the fact's reason.
 """
 
 from __future__ import annotations
@@ -135,6 +139,20 @@ class FabRot:
             part = design.parts[ref]
             fact = rotations.on(part.lcsc, part.footprint)
             placed = resolve_placement(part.footprint, fact, nonpolar, fact_pads(part))
+            if placed.status == "incompatible" and fact is not None:
+                # Not a measurement to redo: the part's lands are not the
+                # footprint's, and only another footprint places it.
+                findings.append(
+                    Finding(
+                        key=ref,
+                        detail=(
+                            f"{part.lcsc} does not fit {part.footprint} at any "
+                            f"angle: {fact.incompatible.rstrip('.')}. Put it on a footprint "
+                            "drawn for it, or choose a part that fits this one."
+                        ),
+                    )
+                )
+                continue
             why = _REFUSALS.get(placed.status)
             if why is None or fact is None:  # a part with no fact is in `missing`
                 continue

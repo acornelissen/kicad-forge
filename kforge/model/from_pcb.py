@@ -178,6 +178,9 @@ def _lands(fp: Node, names: dict[str, str]) -> tuple[Land, ...]:
                 clearance_mm=float(own.atom(0))
                 if (own := pad.first("clearance")) and own.atoms()
                 else 0.0,
+                pin_function=fn.atom(0)
+                if (fn := pad.first("pinfunction")) and fn.atoms()
+                else "",
             )
         )
     return tuple(out)

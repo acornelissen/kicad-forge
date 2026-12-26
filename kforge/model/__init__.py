@@ -36,6 +36,9 @@ class Land:
     # The pad's own clearance, (clearance ...) in the pad; 0.0 when it asks
     # for none and takes its net class's.
     clearance_mm: float = 0.0
+    # The name the board's symbol gives this pad's pin, (pinfunction ...)
+    # in the pad: "K" and "A" on an LED. Empty when the symbol names none.
+    pin_function: str = ""
 
 
 @dataclass(frozen=True)

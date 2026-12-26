@@ -12,6 +12,29 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`facts verify-rotation` pairs a polarised part's pads by anode and
+  cathode, and checks their sizes; three shipped LED facts corrected.**
+  A two-pad part fits at 0 and at 180 alike once its pads are centred, so
+  pairing EasyEDA's pads with the board's by number measured reversed LEDs
+  as clean fits. Where both the board's symbol and EasyEDA's name the
+  anode and cathode (A, K, +, -), the pads now pair by those roles; where
+  either names none, by number as before. Either way the paired pads'
+  sizes are compared, and a pairing whose lands clearly disagree is
+  refused: the footprint does not fit the part. The board reader now keeps
+  each pad's pin name (`Land.pin_function`) and the EasyEDA reader each
+  pad's size and the symbol's pin names, from the same request.
+  - C440448 and C440449 (TOGIALED 2835 LEDs) on `LED_SMD:LED_PLCC_2835`
+    are now 0, not 180. **A board assembled at JLCPCB with the old facts
+    had these LEDs placed reversed**: EasyEDA's pad 1 is their anode and
+    KiCad's pad 1 the cathode. Check boards built with them, and rebuild
+    the placement file. The old facts came from IDEN45's rotation table
+    from before its v4.3, which found the same reversal.
+  - C49435764 (HONGLITRONIC 2835 LED) fits `LED_PLCC_2835` at no angle:
+    its large pad is the anode, the footprint's the cathode. Its fact is
+    now `incompatible`, a new rotation fact field that FAB-ROT fails with
+    its reason and `board fab` refuses (see docs/facts.md). Its old 180
+    also placed it reversed.
+
 - **`board route --engine grid`: a grid router for small, dense boards.**
   A negotiated-congestion router of kforge's own, grown on the ICARUS
   watch boards, where Freerouting took 40 minutes a pass round fixed

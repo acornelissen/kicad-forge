@@ -151,11 +151,13 @@ def cpl_rows(design: Design, repo: Path | None) -> list[dict[str, str]]:
         fact = rotations.on(p.lcsc, p.footprint)
         placed = resolve_placement(p.footprint, fact, nonpolar, fact_pads(p))
         if placed.status != "ok":
-            refused.setdefault(placed.status, []).append(
-                f"{p.ref} (measured on {fact.footprint})"
-                if placed.status == "elsewhere" and fact is not None
-                else p.ref
-            )
+            if placed.status == "elsewhere" and fact is not None:
+                said = f"{p.ref} (measured on {fact.footprint})"
+            elif placed.status == "incompatible" and fact is not None:
+                said = f"{p.ref} ({p.lcsc} on {p.footprint}: {fact.incompatible})"
+            else:
+                said = p.ref
+            refused.setdefault(placed.status, []).append(said)
             continue
         correction = placed.rotation
         dx, dy = placed.origin
@@ -177,6 +179,12 @@ def cpl_rows(design: Design, repo: Path | None) -> list[dict[str, str]]:
                 "Layer": "Bottom" if p.side == "B" else "Top",
                 "Rotation": f"{rotation:g}",
             }
+        )
+    if "incompatible" in refused:
+        raise ForgeError(
+            "parts that do not fit their footprints at any angle, as their "
+            f"rotation facts record: {'; '.join(refused['incompatible'])}. Put "
+            "each on a footprint drawn for it"
         )
     if "missing" in refused:
         raise ForgeError(

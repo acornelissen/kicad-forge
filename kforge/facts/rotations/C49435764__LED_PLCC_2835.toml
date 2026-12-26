@@ -1,17 +1,13 @@
 lcsc = "C49435764"
-rotation = 180
-measured_by = "derive_cpl_rotations.py (IDEN45 scripts/kicad/)"
+incompatible = "its large pad is the anode (EasyEDA's footprint and symbol: pad 1, 2.30 x 2.35 mm, pin 'A'; pad 2, 1.20 x 2.35 mm, pin 'K'; the HONGLITRONIC HL-AS-2835D15FC datasheet p2 agrees), and LED_PLCC_2835's large pad is the cathode (pad 1, K). By role its pads' centres fit at 0, but each lands on a pad of the other size; by number it fits at 180 with the anode on the cathode's net."
+measured_by = "kforge facts verify-rotation, pairing by polarity role"
 residual_mm = 0.012
-note = "white LED_PLCC_2835; resid 0.012, margin 1.588"
-verified_on = "2026-10-04"
-imported_from = "IDEN45's rotation table"
-# 2026-10-04: rotation re-verified with kforge facts verify-rotation, which
-# also measured where EasyEDA's origin sits in this footprint.
 footprint = "LED_SMD:LED_PLCC_2835"
-origin_dx_mm = 0.237
-origin_dy_mm = 0
-# 2026-12-09: angle and origin re-measured with kforge facts
-# verify-rotation, unchanged; these are the pads they hold on.
+note = "white HONGLITRONIC HL-AS-2835D15FC-S1-08-PCT-ZW-P6"
+contradicts = "previous fact: 180, from IDEN45's rotation table before its v4.3, measured by pad number, which placed the LED reversed"
+verified_on = "2026-12-26"
+# 2026-12-26: IDEN45's own v4.4 package moved this LED to a footprint with
+# the anode on the large pad. The pads below are the footprint this holds on.
 pads = [
     ["1", -0.9, 0.0],
     ["2", 1.375, 0.0],

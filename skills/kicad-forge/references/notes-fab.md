@@ -167,7 +167,12 @@ case.
   Matching functions gives 0°. C49435764 also numbers the anode 1, but its
   large terminal is the anode. Turning it to fix polarity leaves that terminal
   on the small land. Check both pad widths before changing a rotation.
-  Check dated 2026-12-26.
+  Check dated 2026-12-26. Since then `verify-rotation` pairs pads by role
+  where both symbols name anode and cathode, and refuses a pairing whose
+  pad sizes clearly disagree; the shipped facts for these three were
+  corrected. Where EasyEDA's symbol numbers its pins without names (C475394
+  names them 1 and 2) it still pairs by number, and only the pad sizes are
+  checked: confirm the polarity from the datasheet.
 
 ## FPC tails and their connectors
 

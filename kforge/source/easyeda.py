@@ -2,7 +2,9 @@
 
 Exists for one purpose: kforge.model.rotation_match needs a ground-truth pad
 layout to compare against a board's own KiCad pads, to check a measured
-RotationFact is actually right. derive_cpl_rotations.py (IDEN45 corpus)
+RotationFact is actually right. The same reply carries the part's EasyEDA
+symbol, whose pin names say which pad is a polarised part's anode, and each
+pad's size; both are read from it, with no second request. derive_cpl_rotations.py (IDEN45 corpus)
 proved this endpoint and this parsing against real boards.
 
 Not a published API and carries no stability promise - same risk class as
@@ -18,13 +20,14 @@ serving 403 after roughly 15-20 requests in quick succession.
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from kforge import ForgeError
 from kforge.model import lcsc_number
-from kforge.source.reply import not_json, shown
+from kforge.source.reply import not_json, printable, shown
 
 API = "https://easyeda.com/api/products/{lcsc}/components"
 
@@ -89,6 +92,12 @@ class Footprint:
 
     pads: tuple[tuple[str, float, float], ...]
     dots: tuple[tuple[float, float], ...]  # silk and document dots
+    # (pad number, width, height) in mm, as the pad's extent on the
+    # footprint's own axes, for each pad whose size the reply gives.
+    sizes: tuple[tuple[str, float, float], ...] = ()
+    # (pin number, pin name) from the part's EasyEDA symbol, in the same
+    # reply: what says which pad is the anode. Empty when it names none.
+    pin_names: tuple[tuple[str, str], ...] = ()
 
 
 def component_pads(
@@ -136,6 +145,7 @@ def component_footprint(lcsc: str, *, fetch: Fetch | None = None) -> Footprint:
     ox, oy = float(head.get("x", 0)), float(head.get("y", 0))
     pads = []
     dots = []
+    sizes = []
     for line in shape:
         fields = line.split("~")
         if fields[0] == "PAD":
@@ -146,6 +156,9 @@ def component_footprint(lcsc: str, *, fetch: Fetch | None = None) -> Footprint:
                     -(float(fields[3]) - oy) * _MIL10_TO_MM,
                 )
             )
+            size = _pad_size(fields)
+            if size is not None:
+                sizes.append((fields[8], *size))
         elif fields[0] == "CIRCLE" and len(fields) > 5 and fields[5] in _DOT_LAYERS:
             try:
                 x, y, r = (float(f) for f in fields[1:4])
@@ -153,4 +166,74 @@ def component_footprint(lcsc: str, *, fetch: Fetch | None = None) -> Footprint:
                 continue
             if r * _MIL10_TO_MM <= _MAX_DOT_RADIUS_MM:
                 dots.append(((x - ox) * _MIL10_TO_MM, -(y - oy) * _MIL10_TO_MM))
-    return Footprint(tuple(pads), tuple(dots))
+    return Footprint(tuple(pads), tuple(dots), tuple(sizes), _pin_names(d))
+
+
+# More pins than any symbol has, and longer names than any pin has: a reply
+# past either is not a part's symbol, and is not read as one.
+_MAX_PINS = 4096
+_MAX_NAME = 40
+
+
+def _number(text: str) -> float | None:
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _pad_size(fields: list[str]) -> tuple[float, float] | None:
+    """A PAD line's extent on the footprint's axes in mm, or None when the
+    line does not give it. The outline's points (field 10) give it for any
+    shape and turn; failing those, width and height (fields 4 and 5) turned
+    by the pad's rotation (field 11)."""
+    points = fields[10].split() if len(fields) > 10 else []
+    values = [_number(v) for v in points]
+    if len(values) >= 6 and len(values) % 2 == 0 and None not in values:
+        xs = [v for v in values[0::2] if v is not None]
+        ys = [v for v in values[1::2] if v is not None]
+        return ((max(xs) - min(xs)) * _MIL10_TO_MM, (max(ys) - min(ys)) * _MIL10_TO_MM)
+    if len(fields) < 6:
+        return None
+    w, h = _number(fields[4]), _number(fields[5])
+    if w is None or h is None or w <= 0 or h <= 0:
+        return None
+    turn = _number(fields[11]) if len(fields) > 11 and fields[11] else 0.0
+    t = math.radians(turn or 0.0)
+    c, s = abs(math.cos(t)), abs(math.sin(t))
+    return ((c * w + s * h) * _MIL10_TO_MM, (s * w + c * h) * _MIL10_TO_MM)
+
+
+def _pin_names(d: dict) -> tuple[tuple[str, str], ...]:
+    """(pin number, pin name) for each pin of the reply's symbol
+    (result.dataStr.shape), or () when it has none to read. A pin is a "P~"
+    line of "^^"-joined parts: the first holds the pin's number at field 3,
+    the fourth the name and the fifth the number again at field 4. Names
+    are the reply's text: cut short and made printable before they are
+    kept, so a message quoting one cannot carry anything a terminal acts
+    on."""
+    result = d.get("result")
+    data = result.get("dataStr") if isinstance(result, dict) else None
+    shape = data.get("shape") if isinstance(data, dict) else None
+    if not isinstance(shape, list):
+        return ()
+    names = []
+    for line in shape:
+        if not isinstance(line, str) or not line.startswith("P~"):
+            continue
+        parts = line.split("^^")
+        head = parts[0].split("~")
+        name = parts[3].split("~") if len(parts) > 3 else []
+        number = parts[4].split("~") if len(parts) > 4 else []
+        pin = (number[4] if len(number) > 4 else "") or (
+            head[3] if len(head) > 3 else ""
+        )
+        label = name[4] if len(name) > 4 else ""
+        pin, label = pin.strip(), label.strip()
+        if not pin or not label or len(pin) > _MAX_NAME or len(label) > _MAX_NAME:
+            continue
+        names.append((printable(pin), printable(label)))
+        if len(names) > _MAX_PINS:
+            return ()
+    return tuple(names)
