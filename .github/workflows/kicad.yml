@@ -238,7 +238,7 @@ jobs:
         run: |
           set -eu
           git config --global --add safe.directory '*'
-          uv run pytest -m reference -q -rs | tee reference.txt
+          uv run pytest tests/test_reference_board.py -m reference -q -rs | tee reference.txt
           grep -q "3 passed" reference.txt
 
   # KiCad 11 removed the SWIG pcbnew module, so the tests marked `pcbnew`
