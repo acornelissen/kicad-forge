@@ -45,8 +45,9 @@ def _run(tmp_path, *items):
 
 
 def test_a_socket_with_nothing_keeping_its_path_clear_fails(tmp_path):
-    """dyad.ink main shipped with C35 in front of its microSD socket's
-    opening, and every check passed: nothing said where the card goes."""
+    """dyad.ink main had C35 in front of its microSD socket's opening, and
+    every check passed (review caught it before the order): nothing said
+    where the card goes."""
     r = _run(tmp_path, _socket(10, 10))
     assert r.status == "fail"
     (f,) = r.findings

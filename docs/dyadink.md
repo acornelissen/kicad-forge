@@ -23,6 +23,31 @@ give the pin map. Compare it with the [trial flex](https://github.com/acorneliss
 Several positions carry battery power on each board. The cable keeps
 each conductor separate so a router cannot join them into a tree.
 
+## How the Rev A order went
+
+![dyad.ink, open](https://raw.githubusercontent.com/acornelissen/dyad.ink/main/docs/images/hero.png)
+
+Rev A's main board and Half B were assembled by NextPCB from the
+[`rev-a.2`](https://github.com/acornelissen/dyad.ink/tree/rev-a.2/hardware)
+sources. The order went through with no DFM queries and no rotation
+corrections, and both boards worked at bring-up without rework.
+
+That clean order came after review, not from kforge alone. Five problems
+were found before ordering. Four of them got past every gate kforge had
+then, and each now has a check of its own:
+
+| Found | What was wrong | Caught by | Check now |
+| --- | --- | --- | --- |
+| 2026-10-03 | Q1 had moved to another footprint, and its rotation fact no longer applied | `kforge board fab`, which refused it | FAB-ROT refuses it too: a fact holds only on the footprint it was measured on |
+| 2026-10-04 | Stitching vias kept their holes 0.05 mm clear of C8 and C26, but their rings lapped onto the pads | Review | PCB-VIAPAD: a ring that reaches an SMD pad needs plugging and capping, like a via inside one |
+| 2026-10-09 | Neither board had fiducials, though main carries a 0.4 mm-pitch DSBGA | NextPCB's DFM, at the quote | FAB-FIDUCIAL: a side with assembled SMD parts needs three |
+| 2026-10-17 | C35 sat in front of the microSD socket's opening | Review | PCB-MATING: a socket, connector or receptacle keeps parts out of its path |
+| 2026-10-17 | Two side switches' knobs stood 0.10 mm past an edge the panel V-cuts | Review | FAB-PANEL: a courtyard past the board edge is a finding |
+
+Rev B has not been ordered;
+[its order review](https://github.com/acornelissen/dyad.ink/blob/main/docs/rev-b-order.md)
+lists what still needs the supplier.
+
 ## Run the regression tests
 
 From a kicad-forge checkout with [mise installed](install.md), run these

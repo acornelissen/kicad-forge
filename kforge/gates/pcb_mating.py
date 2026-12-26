@@ -3,7 +3,7 @@
 A card goes into a microSD socket, a cable into an FPC connector, a plug
 into a USB receptacle. Nothing on a board said where, so a capacitor sat in
 front of dyad.ink main's microSD socket and DRC, courtyards and every gate
-passed (2026-10-17). The fix was a rule area in the socket's footprint,
+passed; review caught it before the order (2026-10-17). The fix was a rule area in the socket's footprint,
 named "card path", that keeps footprints out: KiCad's DRC then holds every
 part to it.
 
@@ -100,8 +100,9 @@ class PcbMating:
     )
     stages = frozenset({"layout", "fab"})
     origin = (
-        "dyad.ink main shipped with C35 in front of its microSD socket's "
-        "opening, with DRC, courtyards and every gate passing (2026-10-17)"
+        "dyad.ink main had C35 in front of its microSD socket's opening, "
+        "with DRC, courtyards and every gate passing; review caught it "
+        "before the order (2026-10-17)"
     )
 
     def run(self, ctx: Context):

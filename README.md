@@ -141,7 +141,8 @@ show how a pair of boards share signals across a moving hinge.
 | MRBP v3 | JLCPCB | Assembled four-layer board with per-part rotation facts |
 
 [Walk through the two revisions](https://github.com/acornelissen/kicad-forge/blob/main/docs/dyadink.md)
-to see the contact map, check a layout and reproduce the public regression tests.
+to see how the Rev A order went and what kforge missed before it, the contact
+map, a layout check and the public regression tests.
 The [order review](https://github.com/acornelissen/dyad.ink/blob/main/docs/rev-b-order.md)
 explains what still needs supplier confirmation.
 
