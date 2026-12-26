@@ -89,9 +89,10 @@ def in_pad_frame(land: Land, dx: float, dy: float) -> tuple[float, float]:
 
 
 def vias_in_pads(design: Design) -> tuple[tuple[str, str], ...]:
-    """(part_ref, pad_number) pairs where a via's centre sits inside an
-    SMD pad's rectangle as it lies on the board, at whatever angle
-    (in_pad_frame).
+    """(part_ref, pad_number) pairs where a via's centre sits on an SMD
+    pad's copper as it lies on the board, at whatever angle (in_pad_frame):
+    a round, oval or roundrect pad by its own outline, not its bounding
+    box.
     A pad with its own drill is through-hole, not SMD, and is skipped -
     via-in-pad is specifically an SMD phenomenon."""
     hits = []
@@ -103,7 +104,7 @@ def vias_in_pads(design: Design) -> tuple[tuple[str, str], ...]:
             hw, hh = land.size_x_mm / 2, land.size_y_mm / 2
             for via in design.vias:
                 dx, dy = in_pad_frame(land, via.x_mm - cx, via.y_mm - cy)
-                if abs(dx) <= hw and abs(dy) <= hh:
+                if _on_land(dx, dy, hw, hh, land):
                     hits.append((part.ref, land.number))
                     break
     return tuple(hits)
@@ -127,6 +128,13 @@ def _distance_to_land(
     return max(math.hypot(ax, ay) - r, 0.0)
 
 
+def _on_land(dx: float, dy: float, hw: float, hh: float, land: Land) -> bool:
+    """Whether a point, in the pad's own frame, lies on its copper."""
+    if abs(dx) > hw or abs(dy) > hh:
+        return False
+    return _distance_to_land(dx, dy, hw, hh, land.shape, land.roundrect_rratio) == 0
+
+
 def vias_touching_pads(design: Design) -> tuple[tuple[str, str], ...]:
     """(part_ref, pad_number) pairs where a via's ring reaches an SMD pad's
     copper while its centre stays outside the pad (vias_in_pads has those).
@@ -144,7 +152,7 @@ def vias_touching_pads(design: Design) -> tuple[tuple[str, str], ...]:
                 if not via.size_mm:
                     continue
                 dx, dy = in_pad_frame(land, via.x_mm - cx, via.y_mm - cy)
-                if abs(dx) <= hw and abs(dy) <= hh:
+                if _on_land(dx, dy, hw, hh, land):
                     continue
                 gap = _distance_to_land(
                     dx, dy, hw, hh, land.shape, land.roundrect_rratio

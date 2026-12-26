@@ -12,6 +12,13 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **PCB-VIAPAD judges a round pad by its circle, not its bounding
+  square.** A via whose centre sat in the corner of a round or oval pad's
+  box, clear of its copper, was reported as a via inside the pad; a ring
+  that reached such a pad from that corner went unreported. Both now
+  measure to the pad's own outline. Found on a grid-routed ICARUS board,
+  where a via 0.265 mm clear of a 1.5 mm test point failed the gate.
+
 - **`facts verify-rotation` pairs a polarised part's pads by anode and
   cathode, and checks their sizes; three shipped LED facts corrected.**
   A two-pad part fits at 0 and at 180 alike once its pads are centred, so

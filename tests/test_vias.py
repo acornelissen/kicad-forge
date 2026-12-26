@@ -165,6 +165,33 @@ def test_round_pad_measures_from_its_centre():
     assert vias_touching_pads(_design(parts, (via,))) == ()
 
 
+def _test_point(d=1.5):
+    land = Land(
+        number="1", x_mm=0.0, y_mm=0.0, size_x_mm=d, size_y_mm=d, shape="circle"
+    )
+    return {"J8": Part(ref="J8", x_mm=0.0, y_mm=0.0, lands=(land,))}
+
+
+def test_via_in_a_round_pads_corner_box_is_not_in_the_pad():
+    """ICARUS main, routed by the grid router 2026-12-26: a 0.45 mm via
+    1.015 mm from the centre of a 1.5 mm round test point sat inside the
+    pad's bounding square but 0.265 mm clear of its copper, and PCB-VIAPAD
+    reported a via inside the pad."""
+    via = Via(x_mm=-0.7, y_mm=-0.735, drill_mm=0.2, size_mm=0.45)
+    design = _design(_test_point(), (via,))
+    assert vias_in_pads(design) == ()
+    assert vias_touching_pads(design) == ()
+
+
+def test_via_ring_reaching_a_round_pad_from_its_corner_box_is_touching():
+    # 0.636 mm from the centre of a 1.0 mm circle: outside the copper by
+    # 0.136 mm, inside the box, and a 0.2 mm ring reaches the pad.
+    via = Via(x_mm=0.45, y_mm=0.45, drill_mm=0.2, size_mm=0.4)
+    design = _design(_test_point(1.0), (via,))
+    assert vias_in_pads(design) == ()
+    assert vias_touching_pads(design) == (("J8", "1"),)
+
+
 def _roundrect(sx, sy):
     land = Land(
         number="2", x_mm=0.0, y_mm=0.0, size_x_mm=sx, size_y_mm=sy,
