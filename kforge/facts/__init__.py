@@ -784,8 +784,10 @@ def write_rotation_fact(
     repo: Path | None = None,
     origin: tuple[float, float] | None = None,
     pads: tuple[tuple[str, float, float], ...] = (),
+    incompatible: str = "",
 ) -> RotationFact:
-    """Write a rotation fact, dated today unless given.
+    """Write a rotation fact, dated today unless given. With `incompatible`
+    it says why the part fits the footprint at no angle, and has no rotation.
 
     Destination follows _write_root: a board repo's own kforge.facts/ overlay
     when it has one, the shipped store otherwise. A fact measured against one
@@ -804,7 +806,8 @@ def write_rotation_fact(
         )
     fact = RotationFact(
         lcsc=lcsc,
-        rotation=rotation,
+        rotation=0 if incompatible else rotation,
+        incompatible=incompatible,
         measured_by=measured_by,
         residual_mm=residual_mm,
         verified_on=verified_on

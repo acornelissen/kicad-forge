@@ -253,6 +253,15 @@ place of `rotation`:
   needs `measured_by`, `residual_mm` (the residual of the pairing that was
   refused), `verified_on` and `footprint`.
 
+`kforge facts verify-rotation REF --record` writes this fact itself when
+it refuses because the paired lands disagree, or because both symbols
+name anode and cathode but no pairing of the pads fits. The reason holds
+each drawing's pad sizes and pin names and why they disagree, and the
+fact keeps the pads' positions like any recorded fact. A refusal for any
+other cause (a poor fit, a symmetric part, no pads, a failed lookup)
+records nothing. A fact already on file for that part and footprint is
+replaced, and `contradicts` names the angle it held.
+
 ```toml
 lcsc = "C49435764"
 incompatible = "its large pad is the anode (EasyEDA's footprint and symbol ...), and LED_PLCC_2835's large pad is the cathode (pad 1, K) ..."

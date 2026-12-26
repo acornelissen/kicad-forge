@@ -54,6 +54,11 @@ class RotationVerification:
     # took which when paired by role.
     paired_by: str = "pad number"
     pairing: str = ""
+    # Set when the refusal says the part does not fit this footprint at any
+    # angle (the paired lands disagree, or the polarity roles cannot be
+    # fitted) rather than that the measurement was poor: the reason a
+    # recorded fact keeps, with the sizes and pin names it rests on.
+    incompatible: str = ""
 
 
 def pad_half_sizes(part: Part) -> dict[str, tuple[float, float]]:
@@ -91,6 +96,13 @@ def pin_names(part: Part) -> dict[str, str]:
         if name and name != "~":
             names.setdefault(land.number, name)
     return names
+
+
+def _describe_pads(sizes: list[tuple[str, float, float]], names: dict[str, str]) -> str:
+    return "; ".join(
+        f"pad {n}, {w:.2f} x {h:.2f} mm" + (f", pin '{names[n]}'" if n in names else "")
+        for n, w, h in sorted(sizes)
+    )
 
 
 def _local(part: Part) -> tuple[tuple[str, float, float], ...]:
@@ -147,8 +159,19 @@ def run_verify_rotation(
         for e, k in sorted(pairing.renames.items())
     )
     easyeda_pads = renamed(easyeda.pads, pairing.renames)
+    incompatible = ""
+    kicad_sizes = [
+        (n, 2 * hx, 2 * hy) for n, (hx, hy) in sorted(pad_half_sizes(part).items())
+    ]
+    seen = (
+        f"EasyEDA's footprint and symbol ({part.lcsc}): "
+        f"{_describe_pads(list(easyeda.sizes), easyeda_names)}; "
+        f"KiCad's {part.footprint or 'footprint'}: "
+        f"{_describe_pads(kicad_sizes, kicad_names)}."
+    )
     if pairing.refusal is not None:
         match = RotationMatch(None, None, None, 0, pairing.refusal)
+        incompatible = f"{pairing.refusal.removeprefix('POLARITY: ')}. {seen}"
     else:
         match = best_fit_rotation(kicad_pads, easyeda_pads, pad_half_sizes(part))
 
@@ -164,6 +187,10 @@ def run_verify_rotation(
             match.correction_deg,
         )
         if conflict is not None:
+            incompatible = (
+                f"{seen} Paired by {paired_by}, the pads' centres fit at "
+                f"{match.correction_deg}, but the lands disagree: {conflict}."
+            )
             match = replace(
                 match,
                 correction_deg=None,
@@ -233,4 +260,5 @@ def run_verify_rotation(
         marks_deg=marks_deg,
         paired_by=paired_by,
         pairing=described,
+        incompatible=incompatible if match.correction_deg is None else "",
     )

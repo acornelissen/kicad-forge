@@ -682,6 +682,33 @@ def _cmd_facts_verify_rotation(args: argparse.Namespace) -> int:
                 f"  the recorded fact ({existing}) is the angle that puts the "
                 "dots together"
             )
+        if args.record and result.incompatible:
+            from kforge.facts import rotation_fact_filename, write_rotation_fact
+
+            written = write_rotation_fact(
+                repo=repo,
+                lcsc=result.lcsc,
+                rotation=0,
+                incompatible=result.incompatible,
+                measured_by="kforge facts verify-rotation, "
+                f"pairing by {result.paired_by}",
+                residual_mm=round(m.residual_mm or 0.0, 3),
+                footprint=result.footprint or "",
+                note=args.note or "",
+                contradicts=(
+                    f"previous fact: {existing}" if existing is not None else ""
+                ),
+                pads=result.pads,
+            )
+            print(f"  recorded as incompatible with {written.footprint}")
+            _report_fact_written(
+                args.repo,
+                "rotations",
+                rotation_fact_filename(written.lcsc, written.footprint),
+            )
+            return 0
+        elif args.record:
+            print("  not recorded: only a part that fits no angle is recorded here")
         return 2
 
     print(

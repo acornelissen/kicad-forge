@@ -222,3 +222,104 @@ def test_an_incompatible_fact_is_written_without_an_angle_and_read_back(tmp_path
     (d / "C1__LED_PLCC_2835.toml").write_text(text)
     back = load_rotations(tmp_path).on("C1", "LED_SMD:LED_PLCC_2835")
     assert back is not None and back.incompatible == fact.incompatible
+
+
+def _record(tmp_path, monkeypatch, lcsc, reply, names=NAMED):
+    """Run `kforge facts verify-rotation D1 --record` on LED_PCB with EasyEDA's
+    reply given; returns (exit code, facts dir of the repo)."""
+    from kforge.cli import main
+    from kforge.source import easyeda
+
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(LED_PCB.format(lcsc=lcsc, **names))
+    (tmp_path / "kforge.toml").write_text("")
+    monkeypatch.setattr(easyeda, "_curl_fetch", reply)
+    rc = main(
+        ["facts", "verify-rotation", "D1", "--pcb", str(pcb), "--record"]
+        + ["--repo", str(tmp_path)]
+    )
+    return rc, tmp_path / "kforge.facts" / "rotations"
+
+
+def test_record_writes_an_incompatible_fact_when_the_lands_disagree(
+    tmp_path, monkeypatch, capsys
+):
+    rc, facts_dir = _record(
+        tmp_path, monkeypatch, "C49435764", _reply("C49435764"), NAMED
+    )
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "recorded as incompatible" in out
+    assert [f.name for f in facts_dir.iterdir()] == ["C49435764__LED_PLCC_2835.toml"]
+    text = (facts_dir / "C49435764__LED_PLCC_2835.toml").read_text()
+    assert "rotation =" not in text
+
+    fact = must(load_rotations(tmp_path).on("C49435764", "LED_SMD:LED_PLCC_2835"))
+    shipped = must(load_rotations().on("C49435764", "LED_SMD:LED_PLCC_2835"))
+    assert fact.incompatible and fact.footprint == shipped.footprint
+    assert fact.pads == shipped.pads
+    assert abs(fact.residual_mm - shipped.residual_mm) < 0.02
+    # The measured sizes and pin names are in the reason.
+    for seen in ("2.30 x 2.35 mm, pin 'A'", "1.20 x 2.35 mm, pin 'K'", "pin 'K'"):
+        assert seen in fact.incompatible
+    assert "lands disagree" in fact.incompatible
+
+
+def test_a_recorded_incompatible_fact_fails_fab_rot_with_its_reason(
+    tmp_path, monkeypatch
+):
+    _record(tmp_path, monkeypatch, "C49435764", _reply("C49435764"))
+    r = FabRot().run(Context(repo=tmp_path, pcb=tmp_path / "b.kicad_pcb"))
+    assert r.status == "fail"
+    d1 = next(f for f in r.findings if f.key == "D1")
+    assert "does not fit" in d1.detail and "lands disagree" in d1.detail
+
+
+def test_record_notes_the_fact_it_replaces(tmp_path, monkeypatch):
+    from kforge.facts import write_rotation_fact
+
+    (tmp_path / "kforge.toml").write_text("")
+    write_rotation_fact(
+        lcsc="C49435764",
+        rotation=180,
+        measured_by="by hand",
+        residual_mm=0.01,
+        footprint="LED_SMD:LED_PLCC_2835",
+        repo=tmp_path,
+    )
+    _record(tmp_path, monkeypatch, "C49435764", _reply("C49435764"))
+    fact = must(load_rotations(tmp_path).on("C49435764", "LED_SMD:LED_PLCC_2835"))
+    assert fact.incompatible and fact.contradicts == "previous fact: 180"
+
+
+def test_record_writes_an_incompatible_fact_when_roles_cannot_be_fitted(
+    tmp_path, monkeypatch, capsys
+):
+    # Pad 1 is the anode on EasyEDA's symbol and the cathode on KiCad's, and
+    # EasyEDA's pad 3 is also an anode: no pad pairs with one pad by role.
+    text = (FIXTURES / "C49435764.json").read_text()
+    names = {"k": ' (pinfunction "A") (pintype "passive")',
+             "a": ' (pinfunction "A") (pintype "passive")'}  # fmt: skip
+    rc, _ = _record(tmp_path, monkeypatch, "C49435764", lambda u: text, names)
+    assert rc == 0, capsys.readouterr().out
+    fact = must(load_rotations(tmp_path).on("C49435764", "LED_SMD:LED_PLCC_2835"))
+    assert fact.incompatible and "cannot pair the pads" in fact.incompatible
+
+
+def test_record_writes_nothing_for_a_poor_fit(tmp_path, monkeypatch, capsys):
+    import json
+
+    pads = [f"PAD~RECT~{x / 0.254}~{y / 0.254}~1~1~1~i~{n}~i" for n, x, y in
+            (("1", 0, 0), ("2", 1.1, 6.0))]  # fmt: skip
+    reply = json.dumps(
+        {
+            "success": True,
+            "result": {"packageDetail": {"dataStr": {"shape": pads}}},
+        }
+    )
+    rc, facts_dir = _record(tmp_path, monkeypatch, "C440448", lambda u: reply, UNNAMED)
+    out = capsys.readouterr().out
+    assert rc == 2
+    assert "INCONCLUSIVE" in out and "does not fit" not in out
+    assert "recorded as incompatible" not in out
+    assert not facts_dir.exists() or not list(facts_dir.iterdir())

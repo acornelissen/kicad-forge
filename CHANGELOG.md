@@ -12,6 +12,13 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge facts verify-rotation --record` records a part that fits its
+  footprint at no angle.** When the paired lands disagree, or both
+  symbols name anode and cathode but no pairing of the pads fits, it
+  writes an `incompatible` fact with the measured sizes and pin names as
+  the reason, so FAB-ROT fails the part with it. Before, it printed the
+  refusal and left the fact to hand-editing. Other refusals still record
+  nothing.
 - **`kforge board stitch --net GND` fills the exposed pads PCB-PLACE
   flags.** After a grid route PCB-PLACE failed two exposed ground pads
   with no via in them, and stitch, which looked only for stranded copper
