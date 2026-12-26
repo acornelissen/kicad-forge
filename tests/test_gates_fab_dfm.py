@@ -678,3 +678,96 @@ def test_an_unreadable_kicad_dru_is_refused_not_passed(tmp_path):
     result = FabDfm().run(_with_dru(tmp_path, '(rule "broken"'))
     assert result.status == "fail"
     assert "kicad_dru" in {f.key for f in result.findings}
+
+
+# Houses added from their published pages, 2026-12-26 --------------------
+
+
+def _stackup_n(layers, oz=1.0, thickness=1.6):
+    names = ("F.Cu", *(f"In{i}.Cu" for i in range(1, layers - 1)), "B.Cu")
+    return Stackup(
+        copper_layers=names,
+        copper_finish="ENIG",
+        copper_thickness_mm={n: oz * 0.035 for n in names},
+        board_thickness_mm=thickness,
+    )
+
+
+@pytest.mark.parametrize(
+    "house,layers,thickness",
+    [
+        ("aisler", 4, 1.6),
+        ("aisler-hasl", 2, 1.6),
+        ("eurocircuits", 4, 1.55),
+        ("oshpark", 4, 1.6),
+        ("seeed", 4, 1.6),
+    ],
+)
+def test_a_new_house_passes_a_board_inside_its_published_limits(
+    tmp_path, house, layers, thickness
+):
+    p = load_fab_profile(house)
+    assert p.source.startswith("https://") and p.verified_on == "2026-12-26"
+    assert p.parts_by == "mpn"
+    r = FabDfm().run(
+        _ctx(tmp_path, fab=house, stackup=_stackup_n(layers, thickness=thickness))
+    )
+    assert r.status == "pass", [f.detail for f in r.findings]
+
+
+def _keys(r):
+    return {f.key.split("@")[0] for f in r.findings}
+
+
+def test_osh_park_rules_follow_the_service_its_layer_count_buys(tmp_path):
+    """OSH Park's 2-layer service holds 6 mil tracks, its 4-layer 5 mil, and
+    only its 6-layer drills 8 mil: one board's limits depend on which
+    service its layer count lands in."""
+    rules = dict(GOOD_RULES, min_track_width=0.127, min_clearance=0.127)
+    (tmp_path / "a").mkdir()
+    two = FabDfm().run(
+        _ctx(tmp_path / "a", fab="oshpark", rules=rules, stackup=_stackup_n(2))
+    )
+    assert {"min_track_width", "min_clearance"} <= _keys(two)
+    (tmp_path / "b").mkdir()
+    four = FabDfm().run(
+        _ctx(tmp_path / "b", fab="oshpark", rules=rules, stackup=_stackup_n(4))
+    )
+    assert not {"min_track_width", "min_clearance"} & _keys(four)
+
+    via = [Via(0, 0, 0.2032)]
+    (tmp_path / "c").mkdir()
+    r4 = FabDfm().run(
+        _ctx(tmp_path / "c", fab="oshpark", stackup=_stackup_n(4), vias=via)
+    )
+    assert "via_drill" in _keys(r4)
+    (tmp_path / "d").mkdir()
+    r6 = FabDfm().run(
+        _ctx(tmp_path / "d", fab="oshpark", stackup=_stackup_n(6), vias=via)
+    )
+    assert "via_drill" not in _keys(r6)
+
+
+def test_aisler_hasl_is_stricter_than_its_enig(tmp_path):
+    """AISLER's rules change with the finish, so the HASL build is its own
+    profile: 6 mil spacing holds there, 5 mil only on ENIG."""
+    rules = dict(GOOD_RULES, min_clearance=0.125)
+    (tmp_path / "e").mkdir()
+    enig = FabDfm().run(
+        _ctx(tmp_path / "e", fab="aisler", rules=rules, stackup=_stackup_n(2))
+    )
+    assert "min_clearance" not in _keys(enig)
+    (tmp_path / "h").mkdir()
+    hasl = FabDfm().run(
+        _ctx(tmp_path / "h", fab="aisler-hasl", rules=rules, stackup=_stackup_n(2))
+    )
+    assert "min_clearance" in _keys(hasl)
+
+
+def test_eurocircuits_tool_figures_are_held_on_finished_holes():
+    """Eurocircuits measures holes by drill tool, 0.10 mm over a plated
+    hole's finished size; KiCad measures finished holes. Its 0.25 mm tool
+    web and 0.100 mm OAR are 0.35 and 0.15 mm on finished holes."""
+    limits = load_fab_profile("eurocircuits").limits
+    assert limits["min_hole_to_hole_mm"] == 0.35
+    assert limits["min_annular_ring_mm"] == 0.15

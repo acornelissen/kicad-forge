@@ -1,0 +1,70 @@
+# OSH Park, its prototype services: 2 layer, 2 layer 2 oz 0.8 mm, 4 layer
+# and 6 layer, each with its own page and its own rules.
+#
+# Every number is quoted from those pages. OSH Park quotes mils with mm in
+# brackets; the figures here are the mm it prints. The services differ by
+# layer count, so each copper class carries the limits its page tightens or
+# loosens; the [limits] below hold where all of them agree.
+name = "OSH Park"
+process = "prototype"
+source = "https://docs.oshpark.com/services/"
+verified_on = "2026-12-26"
+# OSH Park makes bare boards only; no page offers assembly. Parts come from
+# wherever the builder buys them, by MPN, so SRC-LIVE checks distributors.
+parts_by = "mpn"
+
+[limits]
+min_drill_mm = 0.254          # "10mil (0.254mm)" on the 2 and 4 layer pages
+min_copper_to_edge_mm = 0.381 # "15mil (0.381) from nominal board edge", every service
+# Silkscreen: "5 mil (0.127mm) (recommended minimum)" and "3 mil (0.0762mm)
+# (short lines, text, graphics)". Text is allowed the 3 mil. No text height
+# is published, so none is checked.
+min_text_thickness_mm = 0.0762
+max_copper_layers = 6
+board_thickness_mm = [0.8, 1.6]  # "32mil (0.8mm)" for 2 oz 2 layer, "63mil (1.6mm)" for the rest
+
+# https://docs.oshpark.com/services/two-layer/ : "6mil (0.1524mm)" trace
+# and space, annular ring "5mil (0.127mm)", "1oz".
+[[copper_class]]
+max_oz = 1.0
+max_layers = 2
+min_track_width_mm = 0.1524
+min_clearance_mm = 0.1524
+min_annular_ring_mm = 0.127
+
+# https://docs.oshpark.com/services/two-layer-hhdc/ : the same rules on
+# "2oz (2.8mil, 70um) copper", 0.8 mm board.
+[[copper_class]]
+max_oz = 2.0
+max_layers = 2
+min_track_width_mm = 0.1524
+min_clearance_mm = 0.1524
+min_annular_ring_mm = 0.127
+
+# https://docs.oshpark.com/services/four-layer/ : "5mil (0.127mm)" trace
+# and space, annular ring "4mil (0.1016mm)", "1oz outer", "1/2oz inner".
+[[copper_class]]
+max_oz = 1.0
+max_layers = 4
+min_track_width_mm = 0.127
+min_clearance_mm = 0.127
+min_annular_ring_mm = 0.1016
+
+# https://docs.oshpark.com/services/six-layer/ : as 4 layer, with the
+# drill down to "8mil (0.2032mm)".
+[[copper_class]]
+max_oz = 1.0
+max_layers = 6
+min_track_width_mm = 0.127
+min_clearance_mm = 0.127
+min_annular_ring_mm = 0.1016
+min_drill_mm = 0.2032
+
+[process_notes]
+hole_to_hole = "5 mil (0.127mm) clearance is recommended between holes; published as a recommendation, not a minimum, so not checked"
+drill_tolerance = "drill size +/- 2.5mil (0.0635mm) max, +/- 1.0mil typical; position 2mil (0.0508mm) max"
+inner_clearance = "4 and 6 layer: plated drill to internal layer copper 10mil (0.254mm)"
+solder_mask = "soldermask web 4 mil (0.1016mm); alignment 3mil (0.0762mm) covering retraction, expansion and shift"
+milling = "outline milled with a 0.068in (1.72mm) tool, interior cutouts with 0.040in (1.01mm): inside corners are rounded to those"
+vias = "blind and buried vias are not supported"
+after_dark = "After Dark (clear mask on black substrate) has the 2 layer rules"

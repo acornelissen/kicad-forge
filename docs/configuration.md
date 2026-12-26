@@ -30,7 +30,8 @@ than one, and settings for each board:
 
 ```toml
 [board]
-fab = "nextpcb"        # jlcpcb, pcbway, nextpcb, jlcpcb-flex, nextpcb-flex
+fab = "nextpcb"        # jlcpcb, pcbway, nextpcb, jlcpcb-flex, nextpcb-flex,
+                       # checked, but no fab package: aisler, aisler-hasl, eurocircuits, oshpark, seeed
 
 [boards.hinge-flex]
 fab = "nextpcb-flex"

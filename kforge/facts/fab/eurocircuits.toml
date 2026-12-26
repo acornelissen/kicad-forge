@@ -1,0 +1,74 @@
+# Eurocircuits, STANDARD pool (pooled panels, up to 8 layers).
+#
+# Eurocircuits grades a board by pattern class (track, gap, annular ring)
+# and drill class (smallest drill tool), in a table published only as an
+# image: https://www.eurocircuits.com/content/uploads/2025/04/EC-classification-ENGLISH-5-2024-V3.png
+# ("eC-classification Table - 07/05/2024"), read from the page at
+# https://www.eurocircuits.com/technical-guidelines/pcb-design-guidelines/classification/
+# STANDARD pool offers pattern classes 3 to 9 and drill classes A to E; the
+# pool page's own floor, "100µm Track & Gap pooling", is pattern class 8.
+# Class 9 (90 µm) is non-pooling only, so it is not this profile.
+#
+# The table measures holes by their drill TOOL, which for a plated hole is
+# "Finished Hole Size + 0.10mm/4mil" and for a non-plated one the finished
+# size. KiCad measures finished holes, so the two tool-based figures below
+# are converted with that formula, as their comments show.
+name = "Eurocircuits"
+process = "STANDARD pool"
+source = "https://www.eurocircuits.com/services/standard-pool/"
+verified_on = "2026-12-26"
+# Assembly: "All Components Sourced by Eurocircuits", from distributors by MPN.
+parts_by = "mpn"
+
+[limits]
+min_drill_mm = 0.1            # "Min finished hole: PTH – 0.100mm" (drill class E)
+# Class 8 OAR is 0.100 mm, half of pad minus TOOLSIZE; the tool is 0.10 mm
+# over the finished hole, so the ring on the finished hole is 0.15 mm. The
+# pool page says the same another way: "Outer pad (min): PTH is Finished
+# Hole Size + 0.300mm".
+min_annular_ring_mm = 0.15
+# "The minimum drill hole to drill hole distance is 0.25mm (10mil), this is
+# measured edge to edge of the drill TOOLSIZE" (pcb-design-guidelines/
+# drilled-holes/). Two plated holes' tools are 0.05 mm wider each side than
+# the finished holes, so 0.35 mm between finished edges. Two non-plated
+# holes may sit at 0.25; KiCad's one rule cannot tell them apart.
+min_hole_to_hole_mm = 0.35
+# pcb-design-guidelines/legend-print/: "Minimum Text Height (for good
+# readability): 1.00mm" and "Minimum Legend Line Width: 0.10mm (4mil)".
+min_text_height_mm = 1.0
+min_text_thickness_mm = 0.1
+min_copper_to_edge_mm = 0.25  # "outer, routed 0.250mm" (pool page)
+max_copper_layers = 8         # "Pooling: 0, 1, 2, 4, 6, 8"
+# "Pooling – 1.00 mm, 1.55m & 2.40mm" for 0 to 2 layers; multilayer
+# "1.00mm (4 layers only)" and "1.55mm".
+board_thickness_mm = [1.0, 1.55, 2.4]
+
+# The table's "Base Cu / min Pattern Values" by outer copper, held to the
+# pool's 0.100 mm floor: 18µm (½oz) OTT 0.100 / OTW 0.090, 35µm (1oz) 0.125
+# / 0.125, 70µm (2oz) 0.200 / 0.200. Pool copper on 2 layers: "12µm, 18µm,
+# 35µm, 70µm".
+[[copper_class]]
+max_oz = 0.5
+min_track_width_mm = 0.1
+min_clearance_mm = 0.1
+
+[[copper_class]]
+max_oz = 1.0
+min_track_width_mm = 0.125
+min_clearance_mm = 0.125
+
+[[copper_class]]
+max_oz = 2.0
+min_track_width_mm = 0.2
+min_clearance_mm = 0.2
+
+[process_notes]
+drill_class_thickness = "aspect ratio 1:8 on the TOOLSIZE: drill class E (0.10 mm PTH) only to 1.60 mm board, class D (0.15 mm) to 2.00 mm, class C (0.25 mm) to 2.40 mm"
+via_tolerance = "finished holes <= 0.45mm are via holes by default and may be reduced by up to 0.30mm"
+hole_tolerance = "PTH +/-0.10 mm (<= 4 mm), NPTH +/-0.05 mm (<= 4 mm)"
+npth_ring = "connected NPTH holes: minimum annular ring 0.30mm (12mil)"
+inner_layers = "inner pad PTH finished + 0.350mm; inner copper to routed edge 0.400mm; IPI = IAR + 0.075mm, minimum 0.200mm"
+vcut_edge = "copper to a V-cut edge 0.450mm on outer and inner layers"
+soldermask = "LDI colours (green, black, red, blue): bridge 0.075mm; white and transparent: 0.130mm; minimum mask opening 0.40mm"
+legend_clearance = "legend to exposed copper and to holes 0.100mm; to routed edge 0.250mm"
+margin = "Do not design your board up to the limits of any given classification"

@@ -282,11 +282,16 @@ def test_every_fab_profile_says_how_it_buys_parts():
 
     by = {h: load_fab_profile(h).parts_by for h in fab_houses()}
     assert by == {
+        "aisler": "mpn",
+        "aisler-hasl": "mpn",
+        "eurocircuits": "mpn",
         "jlcpcb": "lcsc",
         "jlcpcb-flex": "lcsc",
         "nextpcb": "mpn",
         "nextpcb-flex": "mpn",
+        "oshpark": "mpn",
         "pcbway": "mpn",
+        "seeed": "mpn",
     }
 
 

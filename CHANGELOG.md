@@ -12,6 +12,15 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **Five more fab houses for the DFM checks.** `aisler` (ENIG, 2 to 8
+  layers), `aisler-hasl` (2-layer HASL, whose rules are stricter),
+  `eurocircuits` (STANDARD pool), `oshpark` (its 2, 4 and 6 layer
+  services, each with its own rules) and `seeed` (Fusion, up to 6 layers),
+  each quoted from the house's own pages. Eurocircuits measures holes by
+  drill tool, so its hole-to-hole and annular ring are converted to
+  finished holes. `kforge board fab` still writes packages only for
+  JLCPCB, PCBWay and NextPCB.
+
 - **verify-rotation will not record an origin it cannot settle.** It
   found EasyEDA's origin from the pads' average, which leans toward the
   side with more pads: on a SOT-23-3 drawn at +-1.14 mm by EasyEDA and
