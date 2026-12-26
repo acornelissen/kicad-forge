@@ -12,6 +12,19 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge board stitch --net GND` fills the exposed pads PCB-PLACE
+  flags.** After a grid route PCB-PLACE failed two exposed ground pads
+  with no via in them, and stitch, which looked only for stranded copper
+  and pour islands, left them. It now puts a via of the pad's net at the
+  centre of each exposed pad on a stitched net that has none, picking the
+  pads with the gate's own rule so the two cannot disagree, and holds the
+  via to KiCad's DRC like its others. A pad narrower than the via is
+  reported, not filled. Like `--in-pad`, it fills them only on a board
+  declared plugged and capped; on any other it lists each pad as
+  unplaced ("needs plugged and capped vias; declare them in the board
+  setup") and exits non-zero. The output names the filled ones ("in
+  exposed pads: U1:11, U4:41").
+
 - **`[board.grid_route] via_in_pad` means a part's exposed pads.** A
   part named there let the grid router put a via in any of its pads and
   lay via rings over the rest: on ICARUS's main board it dropped a via in

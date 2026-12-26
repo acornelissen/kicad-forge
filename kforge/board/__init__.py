@@ -77,6 +77,8 @@ class StitchReport:
     vias: int
     tracks: int
     unplaced: list[str]  # targets no clear spot was found for
+    # stitch only: the exposed pads ("REF:PAD") that got a via at their centre.
+    in_exposed_pads: list[str] = field(default_factory=list)
     # clean only: vias DRC called dangling that were left in, as "x, y" in
     # mm, because taking each out left more of the board unconnected.
     kept: list[str] = field(default_factory=list)
@@ -1669,6 +1671,13 @@ def stitch(
     `in_pads` puts a via at the centre of every pad with that number (an
     exposed pad's thermal vias), only on a board declared plugged and capped.
 
+    Every exposed pad PCB-PLACE flags with no via (kforge.gates.pcb_place
+    .exposed_pads_without_a_via, the gate's own rule) on one of `nets` gets
+    a via of its net at its centre, only on a board declared plugged and
+    capped (as for in_pads); on any other each such pad is reported
+    unplaced, with that reason. A pad narrower than the via is reported,
+    not filled. Those that got one are in the report's in_exposed_pads.
+
     kforge decides every via and track from its own reading of the board
     (kforge.board.stitch_plan); the backend only adds them, and kicad-cli
     fills the pours. KiCad's DRC checks the reading, and stitch refuses
@@ -1679,7 +1688,7 @@ def stitch(
     """
     from kforge.board.connectivity import check_against_drc
     from kforge.board.edits import to_json
-    from kforge.board.stitch_plan import plan_islands, plan_stitch, stranded
+    from kforge.board.stitch_plan import EXPOSED, plan_islands, plan_stitch, stranded
     from kforge.kicad import DRC_EXTENDED_ERROR_LIMIT, drc_json
 
     pcb = Path(pcb).resolve()
@@ -1697,6 +1706,18 @@ def stitch(
             if not sep or not ref or not number:
                 raise ForgeError(f"stitch: pad {spec!r} is not REF:PAD")
             targets.append({"kind": kind, "ref": ref, "pad": number})
+    from kforge.gates.pcb_place import exposed_pads_without_a_via
+    from kforge.model.from_pcb import load_pcb
+    from kforge.model.vias import absolute_pad_center
+
+    _, bare = exposed_pads_without_a_via(load_pcb(pcb))
+    for part, land in bare:
+        if land.net in nets:
+            x, y = absolute_pad_center(part, land)
+            targets.append(
+                {"kind": "exposed_pad", "ref": part.ref, "pad": land.number,
+                 "x": x, "y": y, "min_side": min(land.size_x_mm, land.size_y_mm)}
+            )  # fmt: skip
     # Each net's class via and track unless given: a fixed 0.40 mm via
     # broke a board's 0.45 mm minimum (ICARUS Rev A.2, 2026-10-06), and a
     # fixed 0.25 mm track a narrower class's connection width (dyad.ink).
@@ -1734,7 +1755,17 @@ def stitch(
         "unplaced": plan.unplaced,
         "added": added,
     }
-    return _checked(pcb, result, before)
+    report = _checked(pcb, result, before)
+    report.in_exposed_pads = [
+        label
+        for label in (
+            g["label"].removesuffix(EXPOSED)
+            for g in added
+            if g["label"].endswith(EXPOSED)
+        )
+        if f"{label}{EXPOSED} (DRC)" not in report.unplaced
+    ]
+    return report
 
 
 # DRC findings a via or track kforge added must never cause.

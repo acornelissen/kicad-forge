@@ -169,7 +169,9 @@ Then sync, pack the passives, and run `kforge gate --stage layout`
     footprint that marks none, as the one large pad at the centre of a
     part with five pads or more. One via is the floor; how many is right
     is the datasheet's to say. A pad too narrow for the board's smallest
-    via is not asked for one.
+    via is not asked for one. `kforge board stitch --net GND` puts a via
+    at the centre of each such pad, on a board declared plugged and
+    capped; on any other it reports the pad.
   - **A pour island with no via** (`island:GND:F.Cu@32,32`, the place in
     whole mm): an island of at least 1 mm2 on an outer layer with no via
     or plated hole of its net is tied to the rest by a track or by

@@ -859,3 +859,100 @@ def test_stitch_refuses_a_class_via_of_nothing(tmp_path):
     plan = plan_stitch(pcb, [_STRANDED], (600_000, 300_000), 250_000, 3 * MM, MM)
     assert plan.unplaced == []
     assert plan_islands(pcb, ["GND"]).edits == []  # no pour, no via asked
+
+
+# U1: a 3 x 3 mm GND exposed pad (marked heatsink) and a signal pin beside it.
+def _qfn(ep_size: float = 3.0, ref: str = "U1") -> str:
+    return f"""(footprint "QFN" (layer "F.Cu") (at 15 10)
+  (uuid "aaaaaaaa-0000-4000-8000-000000000001")
+  (property "Reference" "{ref}" (at 0 -3 0) (layer "F.SilkS")
+    (uuid "aaaaaaaa-0000-4000-8000-000000000002"))
+  (pad "1" smd rect (at -3 0) (size 0.4 0.8) (layers "F.Cu") (net 1 "VBUS")
+    (uuid "aaaaaaaa-0000-4000-8000-000000000003"))
+  (pad "41" smd rect (at 0 0) (size {ep_size} {ep_size}) (layers "F.Cu")
+    (property pad_prop_heatsink) (net 2 "GND")
+    (uuid "aaaaaaaa-0000-4000-8000-000000000004")))
+"""
+
+
+_GND_POUR = (
+    '(zone (net 2) (net_name "GND") (layer "B.Cu")'
+    ' (uuid "bbbbbbbb-0000-4000-8000-000000000001")'
+    " (polygon (pts (xy 1 1) (xy 29 1) (xy 29 19) (xy 1 19))))\n"
+)
+# A board declared plugged and capped, as a via-in-pad build is.
+_PLUGGED = "(setup (plugging (front yes) (back yes)) (capping yes))\n"
+_EXPOSED = {
+    "kind": "exposed_pad", "ref": "U1", "pad": "41", "x": 15.0, "y": 10.0,
+    "min_side": 3.0,
+}  # fmt: skip
+
+
+def test_stitch_puts_a_via_at_the_centre_of_an_exposed_pad(tmp_path):
+    """The planner puts a via of the pad's net at its centre, with no track,
+    on a board declared plugged and capped."""
+    from kforge.board.edits import AddVia
+    from kforge.board.stitch_plan import EXPOSED, plan_stitch
+
+    pcb = _board(tmp_path, _PLUGGED + _EDGE + _qfn() + _GND_POUR)
+    plan = plan_stitch(pcb, [_EXPOSED], (600_000, 300_000), 250_000, 3 * MM, MM)
+    assert plan.edits == [AddVia((15 * MM, 10 * MM), 600_000, 300_000, "GND")]
+    assert [g["label"] for g in plan.added] == ["U1:41" + EXPOSED]
+    assert plan.unplaced == []
+
+
+def test_stitch_leaves_an_exposed_pad_that_already_has_a_via(tmp_path):
+    from kforge.board.stitch_plan import plan_stitch
+
+    via = (
+        '(via (at 15 10) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 2)'
+        ' (uuid "99999999-9999-4999-8999-999999999999"))\n'
+    )
+    pcb = _board(tmp_path, _PLUGGED + _EDGE + _qfn() + _GND_POUR + via)
+    plan = plan_stitch(pcb, [_EXPOSED], (600_000, 300_000), 250_000, 3 * MM, MM)
+    assert plan.edits == [] and plan.unplaced == []
+
+
+def test_stitch_refuses_an_exposed_pad_on_a_board_not_declared_plugged_and_capped(
+    tmp_path,
+):
+    from kforge.board.stitch_plan import NOT_DECLARED, plan_stitch
+
+    pcb = _board(tmp_path, _EDGE + _qfn() + _GND_POUR)
+    plan = plan_stitch(pcb, [_EXPOSED], (600_000, 300_000), 250_000, 3 * MM, MM)
+    assert plan.edits == []
+    assert plan.unplaced == ["U1:41" + NOT_DECLARED]
+    assert "declare them in the board setup" in NOT_DECLARED
+
+
+def test_stitch_reports_an_exposed_pad_narrower_than_the_via(tmp_path):
+    from kforge.board.stitch_plan import plan_stitch
+
+    pcb = _board(tmp_path, _PLUGGED + _EDGE + _qfn(ep_size=0.5) + _GND_POUR)
+    target = {**_EXPOSED, "min_side": 0.5}
+    plan = plan_stitch(pcb, [target], (600_000, 300_000), 250_000, 3 * MM, MM)
+    assert plan.edits == []
+    assert plan.unplaced == ["U1:41 (pad narrower than the via)"]
+
+
+@pytest.mark.kicad
+@pytest.mark.pcbnew
+def test_stitch_gives_every_exposed_pad_pcb_place_flags_a_via(tmp_path):
+    """After a route, PCB-PLACE failed an exposed ground pad with no via and
+    stitch found nothing to do. Now stitch names the pad, fills it, and the
+    gate's own rule finds none left."""
+    from kforge.board import stitch
+    from kforge.gates.pcb_place import exposed_pads_without_a_via
+    from kforge.model.from_pcb import load_pcb
+
+    pcb = _board(tmp_path, _PLUGGED + _EDGE + _qfn() + _GND_POUR)
+    _, bare = exposed_pads_without_a_via(load_pcb(pcb))
+    assert [(p.ref, l.number) for p, l in bare] == [("U1", "41")]
+    report = stitch(pcb, ["GND"])
+    assert report.in_exposed_pads == ["U1:41"]
+    assert report.unplaced == []
+    _, bare = exposed_pads_without_a_via(load_pcb(pcb))
+    assert bare == []
+    # A second run adds nothing.
+    again = stitch(pcb, ["GND"])
+    assert again.in_exposed_pads == []

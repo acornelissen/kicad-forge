@@ -52,6 +52,11 @@ Point = tuple[int, int]
 
 HIT_NM = 50_000  # how near a point must come to a track or pad to touch it
 ISLAND_MAX = 64  # pads and track ends an island search collects at most
+# The label's tail on a via put in an exposed pad (kforge.board.stitch).
+EXPOSED = " (exposed pad)"
+NOT_DECLARED = (
+    " (exposed pad: needs plugged and capped vias; declare them in the board setup)"
+)
 GRID_NM = 250_000  # the spots tried in a pour island, a grid this far apart
 
 
@@ -280,7 +285,9 @@ def plan_stitch(
     rules."""
     s = _Stitcher(Copper(pcb), via, width, floor_nm)
     for target in targets:
-        if target["kind"] in ("near_pad", "in_pad"):
+        if target["kind"] == "exposed_pad":
+            _exposed(s, target)
+        elif target["kind"] in ("near_pad", "in_pad"):
             _named(s, target, search_nm, have_nm)
         else:
             _cluster(s, target, search_nm)
@@ -395,6 +402,40 @@ def _stranded(
                 s.add(net, label + " (in pad)", via=q)
                 return True, members
     return False, members
+
+
+def _exposed(s: _Stitcher, target: dict) -> None:
+    """A via at the centre of an exposed pad that has none (target: ref,
+    pad, the pad's centre x and y in mm, and its shorter side in mm, as
+    kforge.board.stitch reads them from PCB-PLACE's own rule). A pad
+    narrower than the via's ring is reported, not filled. Like a via in a
+    named pad (in_pad), it goes in only on a board declared plugged and
+    capped; otherwise the pad is reported with that reason."""
+    label = target["ref"] + ":" + target["pad"]
+    centre = (round(target["x"] * 1e6), round(target["y"] * 1e6))
+    pads = [
+        p
+        for p in s.footprint_pads(target["ref"], target["pad"])
+        if abs(_centre(p)[0] - centre[0]) <= HIT_NM
+        and abs(_centre(p)[1] - centre[1]) <= HIT_NM
+    ]
+    if not pads:
+        s.plan.unplaced.append(label + " (no such pad)")
+        return
+    net = pads[0].net
+    if round(target["min_side"] * 1e6) < s.via_of(net)[0]:
+        s.plan.unplaced.append(label + " (pad narrower than the via)")
+        return
+    at = _centre(pads[0])
+    if any(_touches(pads[0], v, 0) for v in s.vias(net)):
+        return
+    if not s.in_pad_ok:
+        s.plan.unplaced.append(label + NOT_DECLARED)
+        return
+    if s.via_blocker(at, net, in_pad=True) is None:
+        s.add(net, label + EXPOSED, via=at)
+    else:
+        s.plan.unplaced.append(label + EXPOSED)
 
 
 def _named(s: _Stitcher, target: dict, reach: int, have: int) -> None:

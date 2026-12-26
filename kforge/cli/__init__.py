@@ -2146,6 +2146,8 @@ def _cmd_board_stitch(args: argparse.Namespace) -> int:
         pads=args.pad, in_pads=args.in_pad, have_mm=args.have,
     )  # fmt: skip
     print(f"stitched: {report.vias} vias, {report.tracks} tracks {_to(args)}")
+    if report.in_exposed_pads:
+        print(f"  in exposed pads: {', '.join(report.in_exposed_pads)}")
     for label in report.unplaced:
         print(f"  no clear spot: {label}")
     return 1 if report.unplaced else 0
