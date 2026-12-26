@@ -1571,7 +1571,7 @@ def route_grid(
     plan = plan_grid_route(copper, config, nets or None, passes, progress)
     edits: list = [Remove(tuple(i.uuid for i in gone))] if gone else []
     edits += [AddTrack(t.start, t.end, t.width, t.layer, t.net) for t in plan.tracks]
-    edits += [AddVia(v.at, v.width, v.drill, v.net) for v in plan.vias]
+    edits += [AddVia(v.at, v.width, v.drill, v.net, layers=v.layers) for v in plan.vias]
     if edits:
         _run({"pcb": str(pcb), "edits": to_json(edits), "seed_step": "grid"}, "apply")
     after = routed_items(pcb)

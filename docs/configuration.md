@@ -163,6 +163,35 @@ keep_clear = [{ ref = "Y1", layers = ["F.Cu"], allow = ["GND"] }]
                                  # parts other nets may not route under
 ```
 
+Three more are off unless set:
+
+```toml
+[board.grid_route]
+microvias = { layers = [["B.Cu", "In2.Cu"]], width_mm = 0.3, drill_mm = 0.1, cost = 12 }
+rf = { nets = ["RF_50", "ANT"], guard_mm = 0.4, guard_net = "GND" }
+only_nets_with_pads_on = ["F.Cu"]
+```
+
+- `microvias`: laser microvias, each between two copper layers next to
+  each other in the stack that the router routes on. Where a net changes
+  layer between such a pair, it uses a microvia when one fits and costs
+  no more than a through via (`cost` is in cells, like `via_cost`;
+  default 12). `width_mm` and `drill_mm` default to the net class's
+  microvia size, else KiCad's 0.3/0.1 mm. A microvia keeps off the SMD
+  pads on its own two layers, as a through via keeps off every SMD pad,
+  and its hole keeps the hole-to-hole rule from every other hole. A board
+  with microvias is an HDI board to FAB-DFM.
+- `rf`: these nets route first, on a board with no other routed copper,
+  and are then fixed: no other net may come near them and they are never
+  ripped up. `guard_mm` (default 0, no guard) keeps a band that far past
+  each edge of their tracks clear on the copper layers next to the
+  track's layer, its return path; only `guard_net`, the plane's net, may
+  route in it. The guard is laid under their tracks already on the board
+  too.
+- `only_nets_with_pads_on`: a net may route on these layers only if it
+  has a pad there (a through-hole pad counts), such as a watch face's
+  F.Cu kept for the parts on it.
+
 A net it cannot route, or cannot clear of every other net by its last
 pass, is left unrouted and named.
 

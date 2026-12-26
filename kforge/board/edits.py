@@ -218,15 +218,17 @@ class SetVia:
 
 @dataclass(frozen=True)
 class AddVia:
-    """A through via of `net` at `at`, `width` across its ring and `drill`
-    across its hole, with the same ring on every copper layer; locked as
-    AddTrack is."""
+    """A via of `net` at `at`, `width` across its ring and `drill` across
+    its hole, with the same ring on every copper layer it spans; locked as
+    AddTrack is. A through via, or with two `layers` next to each other in
+    the stack, a laser microvia between them."""
 
     at: tuple[int, int]
     width: int
     drill: int
     net: str
     locked: bool = False
+    layers: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

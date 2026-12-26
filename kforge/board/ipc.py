@@ -650,12 +650,22 @@ def _track(e: dict):
 
 
 def _via(e: dict):
-    """A through via, one ring on every copper layer (a normal padstack)."""
+    """A via, one ring on every copper layer it spans (a normal padstack):
+    through, or a microvia between the two layers e["layers"] names, its
+    drill's start and end as KiCad keeps a via's layer pair."""
     from kipy.board_types import Net, Via
     from kipy.proto.board import board_types_pb2 as bt
 
     v = Via()
     v.position = _v(e["at"])
+    span = e.get("layers") or []
+    if span:
+        try:
+            v.proto.type = bt.ViaType.Value("VT_MICRO")
+        except ValueError:
+            raise ForgeError("this KiCad's API has no microvia type") from None
+        v.proto.pad_stack.drill.start_layer = _layer(span[0])
+        v.proto.pad_stack.drill.end_layer = _layer(span[1])
     # A normal padstack's one ring is its F.Cu entry, which a new Via may
     # already hold: a second entry would be read after it, and win.
     layers = v.proto.pad_stack.copper_layers

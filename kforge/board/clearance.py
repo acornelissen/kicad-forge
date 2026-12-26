@@ -804,6 +804,8 @@ class Rules:
         self.classes: dict[str, tuple[int | None, int]] = {}
         # Each class's via (diameter, drill), None where it sets none.
         self.class_vias: dict[str, tuple[int | None, int | None]] = {}
+        # Each class's microvia (diameter, drill), None where it sets none.
+        self.class_microvias: dict[str, tuple[int | None, int | None]] = {}
         # Each class's track width, None where it sets none.
         self.class_tracks: dict[str, int | None] = {}
         self._assigned: dict[str, list[str]] = {}
@@ -833,6 +835,10 @@ class Rules:
                 nm(c, "via_diameter"),
                 nm(c, "via_drill"),
             )
+            self.class_microvias[c.get("name", "")] = (
+                nm(c, "microvia_diameter"),
+                nm(c, "microvia_drill"),
+            )
             self.class_tracks[c.get("name", "")] = nm(c, "track_width")
         for net, cls in (settings.get("netclass_assignments") or {}).items():
             self._assigned[net] = cls if isinstance(cls, list) else [cls]
@@ -860,6 +866,16 @@ class Rules:
         sizes = [self.class_vias.get(c, (None, None)) for c in order]
         width = next((w for w, _ in sizes if w is not None), 600_000)
         drill = next((d for _, d in sizes if d is not None), 300_000)
+        return width, drill
+
+    def microvia_size(self, net: str) -> tuple[int, int]:
+        """The microvia (diameter, drill) of the net's effective class, as
+        via_size finds its via, else NETCLASS's own 0.3/0.1 mm
+        (netclass.cpp, DEFAULT_UVIA_DIAMETER and DEFAULT_UVIA_DRILL)."""
+        order = [*self._classes_of(net), "Default"]
+        sizes = [self.class_microvias.get(c, (None, None)) for c in order]
+        width = next((w for w, _ in sizes if w is not None), 300_000)
+        drill = next((d for _, d in sizes if d is not None), 100_000)
         return width, drill
 
     def track_width(self, net: str) -> int:

@@ -398,13 +398,19 @@ def _add_track(board, e):
 
 
 def _add_via(board, e):
-    """A through via, its one ring on every copper layer. board.Add puts
-    it first among the tracks, as _add_track does."""
+    """A via, its one ring on every copper layer it spans: through, or a
+    microvia between the two layers e["layers"] names. board.Add puts it
+    first among the tracks, as _add_track does."""
     net = board.FindNet(e["net"])
     if net is None:
         raise SystemExit("no net " + e["net"] + " on the board")
     v = pcbnew.PCB_VIA(board)
-    v.SetViaType(pcbnew.VIATYPE_THROUGH)
+    span = e.get("layers") or []
+    if span:
+        v.SetViaType(pcbnew.VIATYPE_MICROVIA)
+        v.SetLayerPair(_layer(board, span[0]), _layer(board, span[1]))
+    else:
+        v.SetViaType(pcbnew.VIATYPE_THROUGH)
     v.SetPosition(_xy(e["at"]))
     v.SetDrill(int(e["drill"]))
     v.SetWidth(int(e["width"]))

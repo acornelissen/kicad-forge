@@ -27,7 +27,15 @@ sync` and then the gates.
   keeps hole-to-hole spacing from every hole, its own net's vias included.
   It refuses a board over about 50 x 50 mm at its 0.025 mm pitch, naming
   the size and cell count. Freerouting stays the default; KiCad's DRC, in
-  the layout gates, still has the last word.
+  the layout gates, still has the last word. Three options, off unless
+  set: `microvias`, laser microvias between neighbouring layers (written
+  as KiCad microvias by both backends: `AddVia` takes a layer pair);
+  `rf`, nets routed first on an empty board and then fixed, with a guard
+  band kept clear on the layers next to them; and
+  `only_nets_with_pads_on`, layers kept for the nets with a pad there.
+  One net's search keeps its state in arrays over a window round the
+  connection, not in dictionaries: on a 34 mm watch board a pass takes
+  less than half the time and the router about a third of the memory.
 
 - **Five more fab houses for the DFM checks.** `aisler` (ENIG, 2 to 8
   layers), `aisler-hasl` (2-layer HASL, whose rules are stricter),

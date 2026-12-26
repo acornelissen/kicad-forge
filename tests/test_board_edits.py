@@ -203,9 +203,13 @@ def test_apply_moves_and_resizes_a_via(tmp_path):
 def test_an_added_via_travels_as_json():
     from kforge.board.edits import AddVia
 
-    assert to_json([AddVia((1, 2), 600, 300, "GND")]) == [
+    assert to_json(
+        [AddVia((1, 2), 600, 300, "GND"), AddVia((3, 4), 300, 100, "A", layers=("B.Cu", "In2.Cu"))]
+    ) == [
         {"op": "add_via", "at": [1, 2], "width": 600, "drill": 300, "net": "GND",
-         "locked": False},
+         "locked": False, "layers": []},
+        {"op": "add_via", "at": [3, 4], "width": 300, "drill": 100, "net": "A",
+         "locked": False, "layers": ["B.Cu", "In2.Cu"]},
     ]  # fmt: skip
 
 

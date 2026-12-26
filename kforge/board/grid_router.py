@@ -15,7 +15,9 @@ here. It does no more than a small board needs:
   * Each net is routed as a tree by A*, its pieces (clusters of copper
     already joined, as kforge.board.connectivity reads them) joined
     nearest first. Pads, existing vias and existing tracks of the net are
-    its terminals. A layer change is a new through via.
+    its terminals. A layer change is a new through via, or a laser
+    microvia between two layers next to each other where the settings
+    allow one and it is no dearer.
   * Nets negotiate (PathFinder): routed copper does not block, it costs,
     by how many other nets are within reach of a cell, at a present-cost
     weight that grows every pass, on top of a history cost that grows
@@ -26,6 +28,9 @@ here. It does no more than a small board needs:
     blocking outright, in several orders, until one fits.
   * Wide nets neck to a narrower width near their own pads, so they can
     enter fine-pitch lands.
+  * RF nets, named in the settings, route first, on a board with no other
+    routed copper, and are then fixed, with a guard band kept clear on the
+    layers next to them. Layers can be kept for the nets with a pad there.
 
 The grid answers clearances conservatively: every clearance radius is
 rounded up by a whole cell, so a straight track drawn between cell centres
@@ -35,7 +40,9 @@ classes and the board minimums of the project file; custom .kicad_dru
 rules it does not read. KiCad's DRC (the layout gates) has the last word.
 
 It is for small boards only: its planes are whole-board rasters, so it
-refuses a grid of more than MAX_CELLS cells. Pure Python, no numpy.
+refuses a grid of more than MAX_CELLS cells. One net's search keeps its
+state in flat arrays over a window round the connection it makes, grown
+when no path fits, not over the board. Pure Python, no numpy.
 """
 
 from __future__ import annotations
@@ -78,10 +85,10 @@ NEAR_MM, WIDE_MM = 3.0, 12.0  # search windows around a connection, tried in tur
 NO_NET = 0xFFFF  # a hard plane cell blocked for every net
 _INC = bytes(range(1, 256)) + b"\xff"
 _DEC = b"\x00" + bytes(range(255))
+_SQRT2 = math.sqrt(2)
 _STEPS = (
     (-1, 0, 1.0, 0), (1, 0, 1.0, 1), (0, -1, 1.0, 2), (0, 1, 1.0, 3),
-    (-1, -1, math.sqrt(2), 4), (-1, 1, math.sqrt(2), 5),
-    (1, -1, math.sqrt(2), 6), (1, 1, math.sqrt(2), 7),
+    (-1, -1, _SQRT2, 4), (-1, 1, _SQRT2, 5), (1, -1, _SQRT2, 6), (1, 1, _SQRT2, 7),
 )  # fmt: skip
 
 # --- configuration -------------------------------------------------------------
@@ -98,6 +105,29 @@ class KeepClear:
     ref: str
     layers: tuple[str, ...]
     allow: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Microvias:
+    """Laser microvias, each between two copper layers next to each other
+    in the stack. Sizes in mm; None takes the net class's microvia."""
+
+    layers: tuple[tuple[str, str], ...]
+    width_mm: float | None = None
+    drill_mm: float | None = None
+    cost: float = 12.0  # a layer change by microvia, in cells
+
+
+@dataclass(frozen=True)
+class RfNets:
+    """Nets routed first, on a board with no other routed copper yet, then
+    frozen as obstacles. Each gets a guard band on the copper layers next
+    to its tracks' layer: `guard_mm` past each edge of the track, kept
+    clear of every net but `guard_net` (the plane's, if any)."""
+
+    nets: tuple[str, ...]
+    guard_mm: float = 0.0
+    guard_net: str = ""
 
 
 @dataclass(frozen=True)
@@ -122,12 +152,16 @@ class GridConfig:
     # Parts whose pads a via of the pad's own net may land in (a board whose
     # house fills and caps via-in-pad).
     via_in_pad: tuple[str, ...] = ()
+    microvias: Microvias | None = None
+    rf: RfNets | None = None
+    # Layers a net may use only if it has a pad there (a watch face's F.Cu).
+    only_nets_with_pads_on: tuple[str, ...] = ()
 
 
 _KEYS = {
     "pitch_mm", "layers", "layer_cost", "via_cost", "passes", "history_step",
     "neck_mm", "neck_width_mm", "net_layers", "no_vias", "keep_clear",
-    "via_in_pad",
+    "via_in_pad", "microvias", "rf", "only_nets_with_pads_on",
 }  # fmt: skip
 
 
@@ -151,6 +185,64 @@ def _names(value: object, what: str) -> tuple[str, ...]:
     if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
         raise ForgeError(f'{WHERE}: {what} must be a list of names, like ["F.Cu"]')
     return tuple(value)
+
+
+def _microvias(value: object) -> Microvias | None:
+    if value is None:
+        return None
+    usage = (
+        f'{WHERE}: write microvias as {{ layers = [["B.Cu", "In2.Cu"]], '
+        "width_mm = 0.3, drill_mm = 0.1, cost = 12 }} (all but layers optional)"
+    )
+    if not isinstance(value, dict) or set(value) - {
+        "layers", "width_mm", "drill_mm", "cost"
+    }:  # fmt: skip
+        raise ForgeError(usage)
+    pairs = value.get("layers")
+    if (
+        not isinstance(pairs, list)
+        or not pairs
+        or not all(
+            isinstance(p, list) and len(p) == 2 and p[0] != p[1]
+            and all(isinstance(n, str) and n for n in p)
+            for p in pairs
+        )
+    ):  # fmt: skip
+        raise ForgeError(usage)
+    width = None if "width_mm" not in value else _num(value, "width_mm", 0.0)
+    drill = None if "drill_mm" not in value else _num(value, "drill_mm", 0.0)
+    if width is not None and drill is not None and drill >= width:
+        raise ForgeError(f"{WHERE}: microvias drill_mm must be less than width_mm")
+    return Microvias(
+        layers=tuple((p[0], p[1]) for p in pairs),
+        width_mm=width,
+        drill_mm=drill,
+        cost=_num(value, "cost", 12.0),
+    )
+
+
+def _rf(value: object) -> RfNets | None:
+    if value is None:
+        return None
+    if (
+        not isinstance(value, dict)
+        or set(value) - {"nets", "guard_mm", "guard_net"}
+        or "nets" not in value
+    ):
+        raise ForgeError(
+            f'{WHERE}: write rf as {{ nets = ["RF_50"], guard_mm = 0.4, '
+            'guard_net = "GND" }} (guard_mm and guard_net optional)'
+        )
+    nets = _names(value["nets"], "rf nets")
+    if not nets:
+        raise ForgeError(f"{WHERE}: rf nets names no net")
+    guard = value.get("guard_mm", 0.0)
+    if isinstance(guard, bool) or not isinstance(guard, (int, float)) or guard < 0:
+        raise ForgeError(f"{WHERE}: rf guard_mm must be a number, 0 (none) or more")
+    guard_net = value.get("guard_net", "")
+    if not isinstance(guard_net, str):
+        raise ForgeError(f"{WHERE}: rf guard_net must be a net's name")
+    return RfNets(nets, float(guard), guard_net)
 
 
 def grid_config(table: object) -> GridConfig:
@@ -208,6 +300,11 @@ def grid_config(table: object) -> GridConfig:
         no_vias=_names(table.get("no_vias", []), "no_vias"),
         keep_clear=tuple(keep),
         via_in_pad=_names(table.get("via_in_pad", []), "via_in_pad"),
+        microvias=_microvias(table.get("microvias")),
+        rf=_rf(table.get("rf")),
+        only_nets_with_pads_on=_names(
+            table.get("only_nets_with_pads_on", []), "only_nets_with_pads_on"
+        ),
     )
 
 
@@ -227,12 +324,14 @@ class GridTrack:
 
 @dataclass(frozen=True)
 class GridVia:
-    """One new through via, in nanometres."""
+    """One new via, in nanometres: through, or a microvia between the two
+    `layers` it names."""
 
     at: tuple[int, int]
     width: int
     drill: int
     net: str
+    layers: tuple[str, ...] = ()
 
 
 @dataclass
@@ -487,6 +586,11 @@ class _Net:
     r_neck: float = 0.0
     r_via: float = 0.0
     neck_cells: set[int] = field(default_factory=set)
+    # The microvias it may use: (layer index, layer index) into `layers`,
+    # each pair's names, and their size in nm and swept radius.
+    micro: list[tuple[int, int, tuple[str, str]]] = field(default_factory=list)
+    micro_nm: tuple[int, int] = (0, 0)
+    r_micro: float = 0.0
 
     @property
     def width(self) -> float:
@@ -500,14 +604,23 @@ class _Net:
     def via_d(self) -> float:
         return self.via_nm[1] / 1e6
 
+    def via_size(self, span: tuple[str, ...]) -> tuple[float, float]:
+        """A via's ring and drill in mm: a through via's, or a microvia's."""
+        nm = self.micro_nm if span else self.via_nm
+        return nm[0] / 1e6, nm[1] / 1e6
+
+
+# A routed via: x, y in mm and the layers a microvia spans, () for through.
+_Via = tuple[float, float, tuple[str, ...]]
+
 
 @dataclass
 class _Route:
     """A net's routed copper: tracks as (layer, width nm, points mm) and
-    vias as (x, y) in mm."""
+    vias."""
 
     tracks: list[tuple[str, int, list[tuple[float, float]]]]
-    vias: list[tuple[float, float]]
+    vias: list[_Via]
 
 
 def _key(r: float) -> float:
@@ -539,6 +652,13 @@ class _Router:
                 )
         self.layers = [lay for lay in order if lay in wanted]
         self.base = [config.layer_cost.get(lay, 1.0) for lay in self.layers]
+        for lay in config.only_nets_with_pads_on:
+            if lay not in order:
+                raise ForgeError(
+                    f"{WHERE}: only_nets_with_pads_on names {lay}, which the "
+                    "board does not have"
+                )
+        self.pairs = self._pairs()
         self.p = config.pitch_mm
         self.grid = self._grid()
         g = self.grid
@@ -570,6 +690,11 @@ class _Router:
             net.r_via = _key(
                 max(net.via_w / 2 + extra, net.via_d / 2 + self.min_hole - self.floor)
             )
+            if net.micro:
+                mw, md = net.via_size(net.micro[0][2])
+                net.r_micro = _key(
+                    max(mw / 2 + extra, md / 2 + self.min_hole - self.floor)
+                )
         narrowest = min(
             [n.neck_nm or n.width_nm for n in self.nets.values()] or [default_w]
         )
@@ -586,7 +711,15 @@ class _Router:
             (lay, r): _Plane(g.n) for lay in self.layers for r in self.track_r
         }
         self.via_planes = {(lay, r): _Plane(g.n) for lay in order for r in self.via_r}
+        # A microvia's planes are on its own two layers only.
+        for net in self.nets.values():
+            for _, _, span in net.micro:
+                for lay in span:
+                    if (lay, net.r_micro) not in self.via_planes:
+                        self.via_planes[(lay, net.r_micro)] = _Plane(g.n)
         self.no_via = bytearray(g.n)
+        # Where a microvia may not go for an SMD pad, one raster per pair.
+        self.no_micro = {span: bytearray(g.n) for span in self.pairs}
         self.holes = bytearray(g.n)
         self.hist = {lay: array("f", bytes(4 * g.n)) for lay in self.layers}
         sizes = [n.via_nm for n in self.nets.values()] or [rules.via_size("")]
@@ -598,14 +731,51 @@ class _Router:
                 f"{WHERE}: via_in_pad names {', '.join(missing)}, not on the board"
             )
         self.keeps = self._keeps()
+        self.rf = self._rf_nets()
         self._stamp_board()
         for net in self.nets.values():
             self._neck(net)
         # New vias by bucket, for hole-to-hole between nets: (x, y, drill, net).
         self.bucket = max(1.0, 2 * self.max_via[1] / 1e6 + self.h2h + self.p)
         self.new_vias: dict[tuple[int, int], list[tuple[float, float, float, str]]] = {}
+        self.frozen: set[str] = set()
 
     # --- set-up
+
+    def _pairs(self) -> list[tuple[str, str]]:
+        """The microvia layer pairs, checked: two copper layers next to
+        each other in the stack, both routed on; in stack order."""
+        mv = self.config.microvias
+        if mv is None:
+            return []
+        order = self.copper_layers
+        out = []
+        for a, b in mv.layers:
+            for lay in (a, b):
+                if lay not in self.layers:
+                    raise ForgeError(
+                        f"{WHERE}: microvias layers name {lay}, which the router "
+                        f"does not route on ({', '.join(self.layers)})"
+                    )
+            if abs(order.index(a) - order.index(b)) != 1:
+                raise ForgeError(
+                    f"{WHERE}: a microvia joins two layers next to each other "
+                    f"in the stack; {a} and {b} are not"
+                )
+            pair = (a, b) if order.index(a) < order.index(b) else (b, a)
+            if pair not in out:
+                out.append(pair)
+        return out
+
+    def _rf_nets(self) -> list[str]:
+        """The rf nets to route first, checked against the board."""
+        rf = self.config.rf
+        if rf is None:
+            return []
+        for name in [*rf.nets, *([rf.guard_net] if rf.guard_net else [])]:
+            if name not in self.ids:
+                raise ForgeError(f"{WHERE}: rf names {name}, a net not on the board")
+        return [n for n in rf.nets if n in self.nets]
 
     def _grid(self) -> _Grid:
         outline = self.copper.outline
@@ -670,13 +840,27 @@ class _Router:
                             f"{WHERE}: net_layers.{name} names {lay}, which the "
                             "board does not have"
                         )
+            pads_on = {
+                lay
+                for cluster in pieces
+                for i in cluster.items
+                if i.kind == "pad"
+                for lay in (i.flashes if i.flashes is not None else i.layers)
+            }
             layers = [
-                k for k, lay in enumerate(self.layers) if not allowed or lay in allowed
+                k
+                for k, lay in enumerate(self.layers)
+                if (not allowed or lay in allowed)
+                and (lay not in self.config.only_nets_with_pads_on or lay in pads_on)
             ]
             if not layers:
+                held = allowed or [
+                    lay for lay in self.layers
+                    if lay not in self.config.only_nets_with_pads_on
+                ]  # fmt: skip
                 raise ForgeError(
-                    f"{WHERE}: {name} is held to {', '.join(allowed or ())}, none "
-                    "of which the router routes on"
+                    f"{WHERE}: {name} is held to {', '.join(held) or 'no layer'}, "
+                    "none of which the router routes on"
                 )
             width = rules.track_width(name)
             gap = max(rules.netclass(name)[1], rules.min_clearance)
@@ -688,15 +872,38 @@ class _Router:
                 vias=name not in self.config.no_vias and len(layers) > 1,
                 pieces=[], snap={}, names=[], points=[],
             )  # fmt: skip
+            if net.vias:
+                names_ = [self.layers[k] for k in layers]
+                net.micro = [
+                    (names_.index(a), names_.index(b), (a, b))
+                    for a, b in self.pairs
+                    if a in names_ and b in names_
+                ]
+            if net.micro:
+                mv = self.config.microvias
+                assert mv is not None
+                mw, md = rules.microvia_size(name)
+                net.micro_nm = (
+                    mw if mv.width_mm is None else round(mv.width_mm * 1e6),
+                    md if mv.drill_mm is None else round(mv.drill_mm * 1e6),
+                )
+                if net.micro_nm[1] >= net.micro_nm[0]:
+                    raise ForgeError(
+                        f"{WHERE}: {name}'s microvia drill "
+                        f"{net.micro_nm[1] / 1e6:g} mm is no less than its ring "
+                        f"{net.micro_nm[0] / 1e6:g} mm"
+                    )
             for cluster in pieces:
                 self._terminals(net, cluster.items)
             out[name] = net
         return out
 
     def _terminals(self, net: _Net, items: list[Item]) -> None:
-        """One cluster's terminal states (layer index, cell) and their exact
+        """One cluster's terminal states (layer, cell) and their exact
         points: a pad's centre on each layer it has copper on, an existing
-        via's on every layer, every cell along an existing track."""
+        via's on every layer, every cell along an existing track. A state's
+        layer is its index into the net's own layers, as its search reads
+        it."""
         g = self.grid
         states: list[tuple[int, int, str]] = []
         points: list[tuple[float, float]] = []
@@ -707,8 +914,8 @@ class _Router:
                 c = g.cell(*_mm(at))
                 points.append(_mm(at))
                 on = item.flashes if item.flashes is not None else item.layers
-                for k in net.layers:
-                    if self.layers[k] in on:
+                for k, lay in enumerate(self.layers[i] for i in net.layers):
+                    if lay in on:
                         states.append((k, c, item.kind))
                         net.snap[k * g.n + c] = at
                 if item.kind == "pad" and not name:
@@ -717,7 +924,7 @@ class _Router:
                 lay = next(iter(item.layers))
                 if lay not in self.layers or self.layers.index(lay) not in net.layers:
                     continue
-                k = self.layers.index(lay)
+                k = net.layers.index(self.layers.index(lay))
                 for shape in item.shapes:
                     _, caps = _pieces(shape, self.p / 4)
                     for ax, ay, bx, by, _r in caps:
@@ -766,7 +973,7 @@ class _Router:
             tuple[frozenset[str] | None, list[Ring], list[Capsule], float, int]
         ] = []
         drilled: list[tuple[list[Ring], list[Capsule], float]] = []
-        smd: list[tuple[list[Ring], list[Capsule]]] = []
+        smd: list[tuple[frozenset[str], list[Ring], list[Capsule]]] = []
         for item in self.copper.items:
             owner = self._owner(item)
             clear = self._clearance(item)
@@ -786,7 +993,7 @@ class _Router:
                     item.kind == "pad" and item.footprint not in self.config.via_in_pad
                 ):
                     for shape in item.shapes:
-                        smd.append(_pieces(shape, tol))
+                        smd.append((frozenset(flashed), *_pieces(shape, tol)))
             else:
                 for shape in item.shapes:
                     rings, caps = _pieces(shape, tol)
@@ -821,12 +1028,23 @@ class _Router:
         # own net's too, as kforge places vias (Copper.smd_pad_at_via).
         wv, dv = (v / 1e6 for v in self.max_via)
         reach = max(wv / 2, dv / 2 + MASK_NM / 1e6) + p + SLACK_MM
-        for rings, caps in smd:
+        for _, rings, caps in smd:
             _fill_runs(self.no_via, g.runs(g.grown(rings, caps, reach)))
+        # A microvia only meets the pads on its own two layers.
+        micro = [n.micro_nm for n in self.nets.values() if n.micro]
+        if micro:
+            wm, dm = (max(v) / 1e6 for v in zip(*micro, strict=True))
+            reach = max(wm / 2, dm / 2 + MASK_NM / 1e6) + p + SLACK_MM
+            for span, no_micro in self.no_micro.items():
+                for layers, rings, caps in smd:
+                    if layers & set(span):
+                        _fill_runs(no_micro, g.runs(g.grown(rings, caps, reach)))
         # Hole to hole, whatever the nets: a terminal via of the net being
         # routed is a drilled hole too.
+        # A microvia's laser hole is held to it too, conservatively.
+        drill = max([dv] + [n.micro_nm[1] / 1e6 for n in self.nets.values() if n.micro])
         for rings, caps, _half in drilled:
-            keep = self.h2h + dv / 2 + p + SLACK_MM
+            keep = self.h2h + drill / 2 + p + SLACK_MM
             _fill_runs(self.holes, g.runs(g.grown(rings, caps, keep)))
 
     def _outside(self) -> list[tuple[int, int]]:
@@ -890,7 +1108,8 @@ class _Router:
         self, net: _Net, route: _Route, lay: str, r: float
     ) -> Iterator[tuple[int, int, int]]:
         """The cells of a plane on lay at radius r the net's routed copper
-        reaches: its tracks on that layer, its vias (through) on every one."""
+        reaches: its tracks on that layer, its through vias on every one and
+        its microvias on their own two."""
         g, p = self.grid, self.p
         for layer, width_nm, pts in route.tracks:
             if layer != lay:
@@ -898,9 +1117,12 @@ class _Router:
             keep = width_nm / 2e6 + net.clear + r + p + SLACK_MM
             for a, b in pairwise(pts):
                 yield from g.capsule((a[0], a[1], b[0], b[1], keep))
-        for x, y in route.vias:
-            ring = net.via_w / 2 + net.clear + r + p + SLACK_MM
-            hole = net.via_d / 2 + max(net.clear, self.min_hole) + r + p + SLACK_MM
+        for x, y, span in route.vias:
+            if span and lay not in span:
+                continue
+            width, drill = net.via_size(span)
+            ring = width / 2 + net.clear + r + p + SLACK_MM
+            hole = drill / 2 + max(net.clear, self.min_hole) + r + p + SLACK_MM
             yield from g.capsule((x, y, x, y, max(ring, hole)))
 
     def block(self, net: _Net, route: _Route) -> None:
@@ -910,11 +1132,46 @@ class _Router:
             plane.add(net.name, g.runs(self._spans_of(net, route, lay, r)))
         for (lay, r), plane in self.via_planes.items():
             plane.add(net.name, g.runs(self._spans_of(net, route, lay, r)))
-        for x, y in route.vias:
+        self._bucket(net, route)
+
+    def _bucket(self, net: _Net, route: _Route) -> None:
+        for x, y, span in route.vias:
             b = (int(x // self.bucket), int(y // self.bucket))
-            self.new_vias.setdefault(b, []).append((x, y, net.via_d, net.name))
+            drill = net.via_size(span)[1]
+            self.new_vias.setdefault(b, []).append((x, y, drill, net.name))
+
+    def freeze(self, net: _Net, route: _Route) -> None:
+        """Stamp a net's routed copper hard, as fixed copper is: no other
+        net may come near it from now on, and it is never ripped up."""
+        g = self.grid
+        planes = [*self.track_planes.items(), *self.via_planes.items()]
+        for (lay, r), plane in planes:
+            plane.stamp(g.runs(self._spans_of(net, route, lay, r)), net.nid)
+        self._bucket(net, route)
+        self.frozen.add(net.name)
+
+    def guard(self, feeds: list[tuple[str, Capsule]]) -> None:
+        """The rf guard band: on the copper layers next to each feed track's
+        layer, a band `guard_mm` past each edge of the track that no net
+        but guard_net may route in."""
+        rf = self.config.rf
+        if rf is None or rf.guard_mm <= 0 or not feeds:
+            return
+        g, p = self.grid, self.p
+        owner = self.ids[rf.guard_net] if rf.guard_net else NO_NET
+        order = self.copper_layers
+        planes = [*self.track_planes.items(), *self.via_planes.items()]
+        for layer, (ax, ay, bx, by, half) in feeds:
+            k = order.index(layer)
+            near = {order[i] for i in (k - 1, k + 1) if 0 <= i < len(order)}
+            for (lay, r), plane in planes:
+                if lay in near:
+                    cap = (ax, ay, bx, by, half + rf.guard_mm + r + p + SLACK_MM)
+                    plane.stamp(g.runs(g.capsule(cap)), owner)
 
     def unblock(self, net: _Net) -> None:
+        if net.name in self.frozen:
+            return
         for plane in self.track_planes.values():
             plane.remove(net.name)
         for plane in self.via_planes.values():
@@ -952,17 +1209,22 @@ class _Router:
                 c = i * g.w + j
                 if soft[c] > 1:
                     out.append((layer, c))
-        for x, y in route.vias:
+        for x, y, span in route.vias:
             c = g.cell(x, y)
-            hit = (
-                any(
-                    self.via_planes[(lay, net.r_via)].soft[c] > 1
-                    for lay in self.copper_layers
-                )
-                or self._via_neighbours(net, x, y, net.via_d) > 0
+            planes = (
+                [self.via_planes[(lay, net.r_micro)] for lay in span]
+                if span
+                else [self.via_planes[(lay, net.r_via)] for lay in self.copper_layers]
+            )
+            hit = any(plane.soft[c] > 1 for plane in planes) or (
+                self._via_neighbours(net, x, y, net.via_size(span)[1]) > 0
             )
             if hit:
-                out += [(self.layers[k], c) for k in net.layers]
+                out += [
+                    (self.layers[k], c)
+                    for k in net.layers
+                    if not span or self.layers[k] in span
+                ]
         return out
 
     # --- routing one net
@@ -991,7 +1253,53 @@ class _Router:
     # --- the negotiation
 
     def run(self, passes: int) -> tuple[dict[str, _Route], dict[str, str]]:
-        names = self.order()
+        frozen, frozen_failed = self.route_rf()
+        names = [n for n in self.order() if n not in self.rf]
+        routes, failed = self.negotiate(names, passes)
+        return {**frozen, **routes}, {**frozen_failed, **failed}
+
+    def route_rf(self) -> tuple[dict[str, _Route], dict[str, str]]:
+        """The rf nets, first, on a board with no other routed copper yet;
+        then frozen, with their guard band. The guard is laid under the rf
+        nets' tracks already on the board too."""
+        routes: dict[str, _Route] = {}
+        failed: dict[str, str] = {}
+        if self.config.rf is None:
+            return routes, failed
+        feeds: list[tuple[str, Capsule]] = []
+        rf_nets = set(self.config.rf.nets)
+        for item in self.copper.items:
+            if item.kind in ("track", "arc") and item.net in rf_nets:
+                lay = next(iter(item.layers))
+                for shape in item.shapes:
+                    feeds += [(lay, cap) for cap in _pieces(shape, self.p / 4)[1]]
+        self.guard(feeds)
+        for name in self.rf:
+            net = self.nets[name]
+            try:
+                try:
+                    route = self.route_net(net, NEAR_MM)
+                except _Failure:
+                    route = self.route_net(net, WIDE_MM)
+            except _Failure as e:
+                failed[name] = str(e)
+                self._say(f"rf: {e}")
+                continue
+            self.freeze(net, route)
+            routes[name] = route
+            self.guard(
+                [
+                    (layer, (a[0], a[1], b[0], b[1], width_nm / 2e6))
+                    for layer, width_nm, pts in route.tracks
+                    for a, b in pairwise(pts)
+                ]
+            )
+            self._say(f"rf: routed {name} first, now fixed")
+        return routes, failed
+
+    def negotiate(
+        self, names: list[str], passes: int
+    ) -> tuple[dict[str, _Route], dict[str, str]]:
         routes: dict[str, _Route] = {}
         failed: dict[str, str] = {}
         if not names:
@@ -1069,7 +1377,7 @@ class _Router:
         """The best pass, less every net still in conflict: what is left
         keeps every clearance the grid knows."""
         for net in self.nets.values():
-            self.unblock(net)
+            self.unblock(net)  # a frozen net stays
         for name, route in routes.items():
             self.block(self.nets[name], route)
         routes = dict(routes)
@@ -1096,7 +1404,8 @@ class _Router:
             spots = [divmod(c, g.w) for _, c in cells]
             found = set()
             for name, route in routes.items():
-                pts = [q for _, _, ps in route.tracks for q in ps] + route.vias
+                pts = [q for _, _, ps in route.tracks for q in ps]
+                pts += [(x, y) for x, y, _ in route.vias]
                 for x, y in pts:
                     i, j = g.ij(x, y)
                     if any(
@@ -1174,6 +1483,8 @@ def _centre(item: Item) -> tuple[int, int]:
 
 # --- one net's search -----------------------------------------------------------
 
+UNSEEN = -2.0  # a state's step cost not asked yet; -1.0 where the net may not go
+
 
 class _NetRun:
     """Routing one net once: which cells it may use and what each costs,
@@ -1195,16 +1506,18 @@ class _NetRun:
         self.via_planes = [
             router.via_planes[(lay, net.r_via)] for lay in router.copper_layers
         ]
+        # Each microvia pair: its layers (indexes into lays), names, planes.
+        self.micro = [
+            (ka, kb, span, [router.via_planes[(lay, net.r_micro)] for lay in span])
+            for ka, kb, span in net.micro
+        ]
+        mv = router.config.microvias
+        self.micro_cost_base = mv.cost if mv is not None else 0.0
         self.keeps = [
             (lays_, box, allowed)
             for lays_, box, allowed in router.keeps
             if net.name not in allowed
         ]
-        self.free_memo: dict[int, bool] = {}
-        self.costs: dict[int, float] = {}
-        self.via_memo: dict[int, bool] = {}
-        # Other nets' copper stays put while one net routes.
-        self.via_costs: dict[int, float] = {}
         # Hole-to-hole between this net's own vias, in cells, rounded up.
         self.spacing = (net.via_d + router.h2h) / router.p + 1
         self.own_vias: list[tuple[int, int]] = []
@@ -1217,16 +1530,11 @@ class _NetRun:
         return self.narrow[k] if c in self.net.neck_cells else self.wide[k]
 
     def free(self, k: int, c: int) -> bool:
-        s = k * self.n + c
-        got = self.free_memo.get(s)
-        if got is not None:
-            return got
         plane = self._plane(k, c)
         v = plane.hard[c]
         ok = (v == 0 or v == self.net.nid) and not (self.strict and plane.soft[c])
         if ok and self.keeps:
             ok = not self._kept(c, self.lays[k], self.net.r_wide)
-        self.free_memo[s] = ok
         return ok
 
     def _kept(self, c: int, lay: str | None, r: float) -> bool:
@@ -1242,17 +1550,29 @@ class _NetRun:
         base = self.base[k]
         return base * (1.0 + self.hist[k][c]) + self.pres * self._plane(k, c).soft[c]
 
-    def via_ok(self, c: int) -> bool:
-        if not self.net.vias or c in self.no_via_here:
-            return False
-        got = self.via_memo.get(c)
-        if got is None:
-            got = self._via_ok(c)
-            self.via_memo[c] = got
-        if not got:
+    def _step(self, k: int, c: int) -> float:
+        """A step onto (k, c): its cost, or -1.0 where the net may not go
+        (free and cost in one, for the search's sake)."""
+        net = self.net
+        plane = self.narrow[k] if c in net.neck_cells else self.wide[k]
+        v = plane.hard[c]
+        if (v != 0 and v != net.nid) or (self.strict and plane.soft[c]):
+            return -1.0
+        if self.keeps and self._kept(c, self.lays[k], net.r_wide):
+            return -1.0
+        return self.base[k] * (1.0 + self.hist[k][c]) + self.pres * plane.soft[c]
+
+    def _spaced(self, c: int) -> bool:
+        """Whether a via here keeps hole to hole from the net's own new
+        vias, and is not on a spot a looped path was kept off."""
+        if c in self.no_via_here:
             return False
         i, j = divmod(c, self.w)
         return all(math.hypot(i - a, j - b) >= self.spacing for a, b in self.own_vias)
+
+    def via_ok(self, c: int) -> bool:
+        """Whether the net may put a through via here."""
+        return self.net.vias and self._spaced(c) and self._via_ok(c)
 
     def _via_ok(self, c: int) -> bool:
         r = self.r
@@ -1272,17 +1592,53 @@ class _NetRun:
         return True
 
     def via_cost(self, c: int) -> float:
-        got = self.via_costs.get(c)
-        if got is not None:
-            return got
         r = self.r
         soft = sum(plane.soft[c] for plane in self.via_planes)
         if self.pres:
             x, y = r.grid.xy(c)
             soft += r._via_neighbours(self.net, x, y, self.net.via_d)
-        got = r.config.via_cost + self.pres * soft * 10
-        self.via_costs[c] = got
-        return got
+        return r.config.via_cost + self.pres * soft * 10
+
+    def micro_ok(self, m: int, c: int) -> bool:
+        """Whether the net may put microvia pair m's microvia here."""
+        return self._spaced(c) and self._micro_ok(m, c)
+
+    def _micro_ok(self, m: int, c: int) -> bool:
+        r = self.r
+        _, _, span, planes = self.micro[m]
+        if r.no_micro[span][c] or r.holes[c]:
+            return False
+        nid = self.net.nid
+        for plane in planes:
+            v = plane.hard[c]
+            if (v != 0 and v != nid) or (self.strict and plane.soft[c]):
+                return False
+        if self.keeps and any(self._kept(c, lay, self.net.r_micro) for lay in span):
+            return False
+        if self.strict:
+            x, y = r.grid.xy(c)
+            if r._via_neighbours(self.net, x, y, self.net.micro_nm[1] / 1e6):
+                return False
+        return True
+
+    def micro_cost(self, m: int, c: int) -> float:
+        r = self.r
+        soft = sum(plane.soft[c] for plane in self.micro[m][3])
+        if self.pres:
+            x, y = r.grid.xy(c)
+            soft += r._via_neighbours(self.net, x, y, self.net.micro_nm[1] / 1e6)
+        return self.micro_cost_base + self.pres * soft * 10
+
+    def via_span(self, c: int, ka: int, kb: int) -> tuple[str, ...]:
+        """What a layer change from ka to kb at c is drawn as: a microvia's
+        two layers where one may go and costs no more, else () for a
+        through via."""
+        for m, (a, b, span, _) in enumerate(self.micro):
+            if {a, b} != {ka, kb} or not self.micro_ok(m, c):
+                continue
+            if not self.via_ok(c) or self.micro_cost(m, c) <= self.via_cost(c):
+                return span
+        return ()
 
     # --- the tree
 
@@ -1316,11 +1672,12 @@ class _NetRun:
             tracks, vias, drawn = self._draw(path)
             route.tracks += tracks
             route.vias += vias
-            for x, y in vias:
+            for x, y, span in vias:
                 i, j = g.ij(x, y)
                 self.own_vias.append((i, j))
-                for k in range(len(net.layers)):
-                    tree.add(k * n + i * g.w + j)
+                for k, lay in enumerate(self.lays):
+                    if not span or lay in span:
+                        tree.add(k * n + i * g.w + j)
             tree |= drawn
             tree |= targets
         return route
@@ -1364,100 +1721,172 @@ class _NetRun:
         raise _Failure(f"{self.net.name}: no path to {name} with its vias spaced")
 
     def _search(self, sources: set[int], targets: set[int], tbox, win):
+        """A* from the sources to any target, inside the window win (rows
+        i0..i1, columns j0..j1). Every array the search keeps covers the
+        window alone, with a border of cells it may not enter: a state is
+        (layer, row, column) inside it, numbered k * pl + row * ww + col.
+        Returns the path as the router's states, or None."""
         n, w = self.n, self.w
         nl = len(self.net.layers)
         i0, i1, j0, j1 = win
-        ti0, ti1, tj0, tj1 = tbox
+        ww, wh = j1 - j0 + 3, i1 - i0 + 3
+        pl = ww * wh
+        size = pl * nl
+        oi, oj = i0 - 1, j0 - 1  # the router's row and column of window (0, 0)
+        ti0, ti1 = tbox[0] - oi, tbox[1] - oi
+        tj0, tj1 = tbox[2] - oj, tbox[3] - oj
         hs = self.hscale
         sq2 = math.sqrt(2) - 2
 
-        def h(c: int) -> float:
-            i, j = divmod(c, w)
+        def h(i: int, j: int) -> float:
             di = ti0 - i if i < ti0 else i - ti1 if i > ti1 else 0
             dj = tj0 - j if j < tj0 else j - tj1 if j > tj1 else 0
             return hs * (di + dj + sq2 * min(di, dj))
 
-        forced = sources | targets
-        free, cost = self.free, self.cost
-        # Each state's step cost, -1 where the net may not go: other nets'
-        # copper stays put while one net routes, so a state's is asked once.
-        costs = self.costs
+        def local(s: int) -> int:
+            k, c = divmod(s, n)
+            i, j = divmod(c, w)
+            if i0 <= i <= i1 and j0 <= j <= j1:
+                return k * pl + (i - oi) * ww + (j - oj)
+            return -1
 
-        def step_cost(k: int, c: int, s: int) -> float:
-            got = cost(k, c) if free(k, c) else -1.0
-            costs[s] = got
-            return got
+        # Each state's step cost, asked once: other nets' copper stays put
+        # while one net routes. The border costs -1.0, so no step leaves.
+        cost = array("d", [UNSEEN]) * size
+        edge = array("d", [-1.0]) * ww
+        for k in range(nl):
+            base = k * pl
+            cost[base : base + ww] = edge
+            cost[base + pl - ww : base + pl] = edge
+            for row in range(base + ww, base + pl - ww, ww):
+                cost[row] = cost[row + ww - 1] = -1.0
+        # Sources and targets may be entered where the rules would not let
+        # the net go (a pad's own centre).
+        is_target = bytearray(size)
+        for s in targets:
+            li = local(s)
+            if li >= 0:
+                is_target[li] = 1
+                cost[li] = self.cost(*divmod(s, n))
+        starts = []
+        for s in sources:
+            li = local(s)
+            if li >= 0:
+                cost[li] = self.cost(*divmod(s, n))
+                starts.append(li)
+        g_ = array("d", [math.inf]) * size
+        came = array("i", [-2]) * size  # -2 until the state is closed
+        # How far the path into a closed state has run on its layer since
+        # its last layer change; inf if it has none. Within hole-to-hole
+        # reach of one, a via would be too close to it: the straight
+        # distance is never more than the path's. Single precision does:
+        # _connect checks the path's vias again.
+        since = array("f", [math.inf]) * size
+        spacing = self.spacing
+        # The layer changes a cell allows, asked once: 0 not yet, 1 yes, 2 no.
+        through = bytearray(pl)
+        through_cost = array("d", [-1.0]) * pl  # -1.0 until asked
+        micro_at: list[list[tuple[int, int]]] = [[] for _ in range(nl)]
+        for m, (ka, kb, _, _) in enumerate(self.micro):
+            micro_at[ka].append((m, kb))
+            micro_at[kb].append((m, ka))
+        micro = [bytearray(pl) for _ in self.micro]
+        micro_cost = [array("d", [-1.0]) * pl for _ in self.micro]
+        vias = self.net.vias and nl > 1
+        steps = [(di * ww + dj, di, dj, st, code) for di, dj, st, code in _STEPS]
+        step_cost, spaced = self._step, self._spaced
+        heappush, heappop = heapq.heappush, heapq.heappop
 
         openq: list[tuple[float, float, int, int, int]] = []
-        g_: dict[int, float] = {}
-        came: dict[int, int] = {}
-        for s in sources:
-            i, j = divmod(s % n, w)
-            if i0 <= i <= i1 and j0 <= j <= j1:
-                g_[s] = 0.0
-                heapq.heappush(openq, (h(s % n), 0.0, s, -1, -1))
+        for li in starts:
+            g_[li] = 0.0
+            i, j = divmod(li % pl, ww)
+            heappush(openq, (h(i, j), 0.0, li, -1, -1))
         while openq:
-            _, gc, s, parent, d = heapq.heappop(openq)
-            if s in came:
+            _, gc, s, parent, d = heappop(openq)
+            if came[s] != -2:
                 continue
             came[s] = parent
-            if s in targets:
+            if parent >= 0:
+                if parent // pl != s // pl:
+                    since[s] = 0.0
+                else:
+                    gone = parent - s
+                    since[s] = since[parent] + (
+                        1.0 if gone in (1, -1, ww, -ww) else _SQRT2
+                    )
+            if is_target[s]:
                 out = [s]
                 while came[out[-1]] >= 0:
                     out.append(came[out[-1]])
-                return out[::-1]
-            k, c = divmod(s, n)
-            i, j = divmod(c, w)
-            for di, dj, st, code in _STEPS:
-                ni, nj = i + di, j + dj
-                if ni < i0 or ni > i1 or nj < j0 or nj > j1:
+                path = []
+                for li in reversed(out):
+                    k, r = divmod(li, pl)
+                    i, j = divmod(r, ww)
+                    path.append(k * n + (i + oi) * w + (j + oj))
+                return path
+            k, r = divmod(s, pl)
+            i, j = divmod(r, ww)
+            c = (i + oi) * w + (j + oj)
+            for off, di, dj, st, code in steps:
+                ns = s + off
+                if came[ns] != -2:
                     continue
-                nc = c + di * w + dj
-                ns = k * n + nc
-                if ns in came:
-                    continue
-                cc = costs.get(ns)
-                if cc is None:
-                    cc = step_cost(k, nc, ns)
+                cc = cost[ns]
+                if cc == UNSEEN:
+                    cc = cost[ns] = step_cost(k, c + di * w + dj)
                 if cc < 0:
-                    if ns not in forced:
-                        continue
-                    cc = cost(k, nc)
-                turn = TURN if 0 <= d != code else 0.0
-                ng = gc + st * cc + turn
-                if ng < g_.get(ns, math.inf):
+                    continue
+                ng = gc + st * cc + (TURN if 0 <= d != code else 0.0)
+                if ng < g_[ns]:
                     g_[ns] = ng
-                    heapq.heappush(openq, (ng + h(nc), ng, ns, s, code))
-            if nl > 1 and self.via_ok(c) and not self._recent_via(came, s):
-                step = self.via_cost(c)
-                for k2 in range(nl):
-                    ns = k2 * n + c
-                    if k2 == k or ns in came or (ns not in forced and not free(k2, c)):
-                        continue
-                    ng = gc + step
-                    if ng < g_.get(ns, math.inf):
-                        g_[ns] = ng
-                        heapq.heappush(openq, (ng + h(c), ng, ns, s, -1))
+                    ni, nj = i + di, j + dj  # h(ni, nj), inline for speed
+                    hi = ti0 - ni if ni < ti0 else ni - ti1 if ni > ti1 else 0
+                    hj = tj0 - nj if nj < tj0 else nj - tj1 if nj > tj1 else 0
+                    f = ng + hs * (hi + hj + sq2 * min(hi, hj))
+                    heappush(openq, (f, ng, ns, s, code))
+            if not vias or since[s] < spacing:
+                continue
+            # A layer change here: a through via to any layer, a microvia
+            # to its pair's other layer; the cheaper where both may go.
+            if through[r] == 0:
+                through[r] = 1 if self._via_ok(c) else 2
+            can_through = through[r] == 1
+            pairs = []
+            for m, k2 in micro_at[k]:
+                if micro[m][r] == 0:
+                    micro[m][r] = 1 if self._micro_ok(m, c) else 2
+                if micro[m][r] == 1:
+                    pairs.append((m, k2))
+            if not (can_through or pairs) or not spaced(c):
+                continue
+            if can_through and through_cost[r] < 0:
+                through_cost[r] = self.via_cost(c)
+            for m, _ in pairs:
+                if micro_cost[m][r] < 0:
+                    micro_cost[m][r] = self.micro_cost(m, c)
+            for k2 in range(nl):
+                if k2 == k:
+                    continue
+                step = through_cost[r] if can_through else math.inf
+                for m, kk in pairs:
+                    if kk == k2 and micro_cost[m][r] < step:
+                        step = micro_cost[m][r]
+                if step == math.inf:
+                    continue
+                ns = k2 * pl + r
+                if came[ns] != -2:
+                    continue
+                cc = cost[ns]
+                if cc == UNSEEN:
+                    cc = cost[ns] = step_cost(k2, c)
+                if cc < 0:
+                    continue
+                ng = gc + step
+                if ng < g_[ns]:
+                    g_[ns] = ng
+                    heappush(openq, (ng + h(i, j), ng, ns, s, -1))
         return None
-
-    def _recent_via(self, came: dict[int, int], s: int) -> bool:
-        """Whether the path into s changed layer within hole-to-hole reach
-        of s, looking back as far as that reach along the path."""
-        n, w = self.n, self.w
-        ci, cj = divmod(s % n, w)
-        cur, walked = s, 0.0
-        while walked < self.spacing:
-            prev = came.get(cur, -1)
-            if prev < 0:
-                return False
-            if prev // n != cur // n:
-                pi, pj = divmod(prev % n, w)
-                if math.hypot(pi - ci, pj - cj) < self.spacing:
-                    return True
-            else:
-                walked += 1.0 if (prev - cur) in (1, -1, w, -w) else math.sqrt(2)
-            cur = prev
-        return False
 
     # --- drawing
 
@@ -1468,13 +1897,14 @@ class _NetRun:
         r, net, n, w = self.r, self.net, self.n, self.w
         g = r.grid
         tracks: list[tuple[str, int, list[tuple[float, float]]]] = []
-        vias: list[tuple[float, float]] = []
+        vias: list[_Via] = []
         drawn: set[int] = set()
         runs, cur = [], [path[0]]
         for s in path[1:]:
             if s // n != cur[-1] // n:
                 runs.append(cur)
-                vias.append(g.xy(s % n))
+                x, y = g.xy(s % n)
+                vias.append((x, y, self.via_span(s % n, cur[-1] // n, s // n)))
                 cur = [s]
             else:
                 cur.append(s)
@@ -1619,8 +2049,9 @@ def plan_grid_route(
                 start, end = _nm_point(a), _nm_point(b)
                 if start != end:
                     plan.tracks.append(GridTrack(start, end, width, layer, name))
-        for x, y in route.vias:
-            plan.vias.append(GridVia(_nm_point((x, y)), *net.via_nm, name))
+        for x, y, span in route.vias:
+            size = net.micro_nm if span else net.via_nm
+            plan.vias.append(GridVia(_nm_point((x, y)), *size, name, span))
     return plan
 
 
