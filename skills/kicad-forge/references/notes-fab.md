@@ -7,6 +7,13 @@ case.
 
 ## Fab output and verification
 
+- **Count factory through-hole joints after BOM and placement exclusions.**
+  A power board had nine plated holes in four wire groups, all for hand
+  wiring after delivery. An order summary based on drills alone asked for
+  factory through-hole assembly even though every placed part was SMT.
+  Apply DNP and placement filters before counting joints. Check each
+  board's via treatment separately when a project has several PCBs.
+
 - **`kicad-cli sch export bom --group-by` writes ranges.** A grouped line's
   Reference field reads `LED1-LED149` or `SW1-SW3`, not a comma list, so
   counting commas costs one LED where there are 149. Expand `X1-Xn` before
