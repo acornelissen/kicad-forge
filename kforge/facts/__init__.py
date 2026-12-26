@@ -7,8 +7,7 @@ proven empirically by C205990 (a T45 board's TPS22810, SOT-23-6, measures
 180 degrees). A table keyed on package name cannot be right about both.
 
 Beyond that, each kind of fact is keyed by whatever its provenance actually
-identifies, decided 2026-08-19 rather than defaulting
-to one key for everything:
+identifies, rather than one key for everything:
 
   * ROTATIONS key on LCSC part number, because that is what they are about.
     A rotation fact measures how the part is drawn in EasyEDA's library
@@ -16,14 +15,23 @@ to one key for everything:
     own note ("EasyEDA draws the SOT-23-6 rows horizontal, so this is NOT
     KiBot's 180"). That is a fact about a distributor's part model, not about
     the manufacturer's component, and MPN would be the wrong identity for it.
-  * LANDS key on manufacturer part number, because a land pattern is measured
-    from the manufacturer's datasheet. The same component bought through any
-    distributor has the same pads.
+  * PART, BODY, PLUG, BIAS and MATING facts key on manufacturer and MPN
+    (decided 2026-12-26), because each is read from the manufacturer's own
+    data: the same component bought from any distributor has the same
+    requirements, body and DC-bias curve. Each carries its distributor numbers (lcsc, digikey,
+    mouser) as mappings. A board part finds its fact by its Manufacturer and
+    MPN fields, or failing those by the LCSC number a fact carries
+    (kforge.facts.identity).
+  * LANDS key on manufacturer part number and footprint, because a land
+    pattern is measured from the manufacturer's datasheet. The MPN is
+    matched on its letters and digits, without case (land_key).
 
 The practical consequence, worth knowing before assuming otherwise: a board
 that carries no MPN on its parts cannot be land-checked at all. That is not
 hypothetical - T45 carries LCSC numbers on 89 of 100 parts and MPN on zero of
-them, while L45 and the ICARUS coupon carry both on nearly everything.
+them, while L45 and the ICARUS coupon carry both on nearly everything. The
+facts keyed on manufacturer and MPN reach such a board through their lcsc
+mapping.
 
 Every fact records HOW it was measured and WHEN it was verified. An
 unprovenanced fact is exactly the kind of silently-trusted, quietly-wrong
@@ -48,6 +56,7 @@ from typing import Any
 
 from kforge import ForgeError
 from kforge.config import CONFIG, FACTS_DIR, read_toml, repo_path
+from kforge.facts.identity import mpn_key
 from kforge.model import Design, lcsc_number, library_basename, same_land
 from kforge.toml_write import toml_escape
 
@@ -408,12 +417,24 @@ def load_lands(repo: Path | None = None) -> dict[tuple[str, str], LandFact]:
     merged = _lands_from(_root() / "lands")
     overlay = overlay_root(repo)
     if overlay is not None:
-        merged.update(_lands_from(overlay / "lands"))
+        local = _lands_from(overlay / "lands")
+        # The repo's fact stands in for the shipped one for the same MPN,
+        # in whatever case either writes it.
+        mine = {land_key(*key) for key in local}
+        merged = {k: v for k, v in merged.items() if land_key(*k) not in mine}
+        merged.update(local)
     return merged
+
+
+def land_key(mpn: str, footprint: str) -> tuple[str, str]:
+    """A land fact's identity: its MPN as identity.mpn_key() compares it,
+    as a board's MPN is matched, and its footprint's name."""
+    return mpn_key(mpn), footprint
 
 
 def _lands_from(lands_dir) -> dict[tuple[str, str], LandFact]:
     facts: dict[tuple[str, str], LandFact] = {}
+    files: dict[tuple[str, str], tuple[str, str]] = {}
     if not lands_dir.is_dir():
         return facts
     for entry in sorted(lands_dir.iterdir(), key=lambda p: p.name):
@@ -423,6 +444,16 @@ def _lands_from(lands_dir) -> dict[tuple[str, str], LandFact]:
         pads = tuple(sorted(tuple(p) for p in data["pads"]))
         mpn = data.get("mpn", entry.name.removesuffix(".toml"))
         footprint = library_basename(data.get("footprint", ""))
+        key = land_key(mpn, footprint)
+        if key in files:
+            first, first_mpn = files[key]
+            raise ForgeError(
+                f"two land facts for {first_mpn} on {footprint}: {first} and "
+                f"{entry.name} ({mpn}) in {lands_dir}. MPNs are matched "
+                "without case or punctuation, so nothing says which is right: "
+                "delete one"
+            )
+        files[key] = (entry.name, mpn)
         facts[(mpn, footprint)] = LandFact(
             mpn=mpn,
             footprint=footprint,
@@ -492,9 +523,11 @@ def fact_conflicts(repo: Path | None) -> tuple[FactConflict, ...]:
             )
         )
 
-    shipped_lands = _lands_from(_root() / "lands")
+    shipped_lands = {
+        land_key(*key): fact for key, fact in _lands_from(_root() / "lands").items()
+    }
     for key, local in sorted(_lands_from(overlay / "lands").items()):
-        shipped = shipped_lands.get(key)
+        shipped = shipped_lands.get(land_key(*key))
         if shipped is None:
             continue
         same = shipped.pads == local.pads and shipped.pad_count == local.pad_count
@@ -518,14 +551,43 @@ def fact_conflicts(repo: Path | None) -> tuple[FactConflict, ...]:
                 ),
             )
         )
-    conflicts += _part_conflicts(overlay)
-    conflicts += _bias_conflicts(overlay)
-    conflicts += _mating_conflicts(overlay)
+    conflicts += _part_conflicts(overlay, repo)
+    conflicts += _bias_conflicts(overlay, repo)
+    conflicts += _mating_conflicts(overlay, repo)
     return tuple(conflicts)
 
 
-def _part_conflicts(overlay: Path) -> list[FactConflict]:
-    """A repo's part fact that kforge also ships a fact for.
+def _twins(overlay: Path, repo: Path | None, folder: str, read) -> list[tuple]:
+    """(path, repo's fact, shipped fact) for each fact in the repo's
+    `folder` that kforge also ships one for the same manufacturer and MPN
+    of, or for a legacy file, the same LCSC number. `read(path, makers)`
+    reads one file."""
+    from kforge.facts.identity import load_makers
+
+    makers = load_makers(repo)
+    shipped, by_lcsc = {}, {}
+    shipped_dir = Path(str(_root())) / folder
+    if shipped_dir.is_dir():
+        for path in sorted(shipped_dir.glob("*.toml")):
+            fact = read(path, makers)
+            shipped[fact.ident.key] = fact
+            by_lcsc.setdefault(fact.ident.lcsc, fact)
+    out = []
+    for path in sorted((overlay / folder).glob("*.toml")):
+        local = read(path, makers)
+        # A legacy file, named for its LCSC number, stands in for the
+        # shipped fact carrying that number (identity.load_index).
+        theirs = shipped.get(local.ident.key) or (
+            by_lcsc.get(local.ident.lcsc) if local.ident.legacy else None
+        )
+        if theirs is not None:
+            out.append((path, local, theirs))
+    return out
+
+
+def _part_conflicts(overlay: Path, repo: Path | None) -> list[FactConflict]:
+    """A repo's part fact that kforge also ships a fact for: one for the
+    same manufacturer and MPN.
 
     What a fact asks for is its rules without their wording: two people
     reading one datasheet write `why` differently and ask for the same
@@ -555,29 +617,24 @@ def _part_conflicts(overlay: Path) -> list[FactConflict]:
         return rules, bool(fact.nothing_required)
 
     found: list[FactConflict] = []
-    shipped_dir = _root() / "parts"
-    for path in sorted((overlay / "parts").glob("*.toml")):
-        shipped_path = shipped_dir / path.name
-        if not shipped_path.is_file():
-            continue
-        local = read_part_fact(Path(str(path)))
-        shipped = read_part_fact(Path(str(shipped_path)))
-        same = asks(local) == asks(shipped)
+    for path, local, theirs in _twins(overlay, repo, "parts", read_part_fact):
+        same = asks(local) == asks(theirs)
         here = f"{overlay.name}/parts/{path.name}"
+        label = local.ident.label
         found.append(
             FactConflict(
                 kind="part",
-                key=local.lcsc,
+                key=local.ident.stem,
                 redundant=same,
                 detail=(
-                    f"{local.lcsc}: this repo's requirements fact asks for the "
+                    f"{label}: this repo's requirements fact asks for the "
                     f"same as the one kforge ships. Delete {here}, so a "
                     "correction to the shipped fact reaches this board"
                     if same
                     else (
-                        f"{local.lcsc}: this repo's requirements fact "
+                        f"{label}: this repo's requirements fact "
                         f"({local.source}) asks for something other than the "
-                        f"one kforge ships ({shipped.source}). The repo's is "
+                        f"one kforge ships ({theirs.source}). The repo's is "
                         "being used"
                     )
                 ),
@@ -586,32 +643,27 @@ def _part_conflicts(overlay: Path) -> list[FactConflict]:
     return found
 
 
-def _bias_conflicts(overlay: Path) -> list[FactConflict]:
+def _bias_conflicts(overlay: Path, repo: Path | None) -> list[FactConflict]:
     """A repo's DC-bias curve that kforge also ships one for."""
     from kforge.facts.bias import read_bias_fact
 
     found: list[FactConflict] = []
-    shipped_dir = _root() / "bias"
-    for path in sorted((overlay / "bias").glob("*.toml")):
-        shipped_path = shipped_dir / path.name
-        if not shipped_path.is_file():
-            continue
-        local = read_bias_fact(Path(str(path)))
-        shipped = read_bias_fact(Path(str(shipped_path)))
+    for path, local, shipped in _twins(overlay, repo, "bias", read_bias_fact):
         same = local.points == shipped.points
         here = f"{overlay.name}/bias/{path.name}"
+        label = local.ident.label
         found.append(
             FactConflict(
                 kind="bias",
-                key=local.lcsc,
+                key=local.ident.stem,
                 redundant=same,
                 detail=(
-                    f"{local.lcsc}: this repo's DC-bias curve is the one kforge "
+                    f"{label}: this repo's DC-bias curve is the one kforge "
                     f"ships. Delete {here}, so a correction to the shipped curve "
                     "reaches this board"
                     if same
                     else (
-                        f"{local.lcsc}: this repo's DC-bias curve ({local.source}) "
+                        f"{label}: this repo's DC-bias curve ({local.source}) "
                         f"differs from the one kforge ships ({shipped.source}). "
                         "The repo's is being used"
                     )
@@ -1107,31 +1159,26 @@ def fab_houses() -> list[str]:
     )
 
 
-def _mating_conflicts(overlay: Path) -> list[FactConflict]:
+def _mating_conflicts(overlay: Path, repo: Path | None) -> list[FactConflict]:
     """A repo's mating fact that kforge also ships one for."""
     from kforge.facts.mating import read_mating_fact
 
     found: list[FactConflict] = []
-    shipped_dir = _root() / "mating"
-    for path in sorted((overlay / "mating").glob("*.toml")):
-        shipped_path = shipped_dir / path.name
-        if not shipped_path.is_file():
-            continue
-        local = read_mating_fact(Path(str(path)))
-        shipped = read_mating_fact(Path(str(shipped_path)))
+    for path, local, shipped in _twins(overlay, repo, "mating", read_mating_fact):
         here = f"{overlay.name}/mating/{path.name}"
         same = local.what == shipped.what
+        label = local.ident.label
         found.append(
             FactConflict(
                 kind="mating",
-                key=local.lcsc,
+                key=local.ident.stem,
                 redundant=same,
                 detail=(
-                    f"{local.lcsc}: this repo's mating fact is the one kforge "
+                    f"{label}: this repo's mating fact is the one kforge "
                     f"ships. Delete {here}"
                     if same
                     else (
-                        f"{local.lcsc}: this repo says it takes {local.what}, "
+                        f"{label}: this repo says it takes {local.what}, "
                         f"kforge ships {shipped.what}. The repo's is being used"
                     )
                 ),

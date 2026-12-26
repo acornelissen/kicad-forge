@@ -46,7 +46,8 @@ and compare the verdicts with a reviewed snapshot ([how](docs/dyadink.md#run-eve
 - **Say it in the changelog.** Anything someone using kforge would
   notice gets a line under **Unreleased** in `CHANGELOG.md`, in the same
   commit.
-- **Keep it general.** Key on LCSC part numbers and datasheet facts.
+- **Keep it general.** Key a fact on what it is about: manufacturer and
+  MPN for what a datasheet says, LCSC number for how EasyEDA draws a part.
   Take dimensions as parameters. Never hardcode a local path or one
   board's numbers.
 - **Board files are changed through pcbnew or KiCad's own tools,** never
@@ -80,6 +81,16 @@ check.
 
 Each kind of fact and the fields it must give, with how to word its
 source: [docs/facts.md](docs/facts.md#writing-a-fact).
+
+A part, body, plug, DC-bias or mating fact names the part it is about by
+manufacturer and MPN, and both have a source too. The manufacturer is the
+one on the cited datasheet. The MPN is the orderable number from the
+datasheet's ordering information, or from a distributor's listing of the
+`lcsc` (or `digikey`, `mouser`) number the fact carries; where the two
+differ, say which in a comment. A distributor number goes in only after looking the part up
+under it. A new maker gets a token in `kforge/facts/manufacturers.toml`,
+and each alias there is a name the maker uses or a distributor's
+catalogue gives it.
 
 A reviewer checks a new fact against its source before merge: the
 rotation measured again, the land compared with the cited figure, or each

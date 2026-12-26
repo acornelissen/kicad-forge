@@ -132,7 +132,7 @@ before sourcing a part, trusting a footprint or deriving a rotation.
   model, compare its height above and below the board with the drawing
   (dyad.ink, 2026-10-20). Since 2026-12-11 a body fact does this:
   `kforge board step` refuses a part whose body disagrees with
-  `kforge/facts/bodies/<LCSC>.toml`. Its first run found three more on the
+  its body fact (`kforge/facts/bodies/`). Its first run found three more on the
   same board: the TPS63802, BQ25180 and TPS610997 models sat 0.5 to 0.95 mm
   inside the board, tops level with its face. Their .wrl models were right,
   and the 3D viewer shows the .wrl, so raising the footprint's model offset

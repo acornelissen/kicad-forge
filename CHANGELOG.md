@@ -28,15 +28,73 @@ sync` and then the gates.
   It refuses a board over about 50 x 50 mm at its 0.025 mm pitch, naming
   the size and cell count. Freerouting stays the default; KiCad's DRC, in
   the layout gates, still has the last word. Three options, off unless
-  set: `microvias`, laser microvias between neighbouring layers parted by
-  prepreg only, as the board's stackup says (written as KiCad microvias
-  by both backends: `AddVia` takes a layer pair);
+  set: `microvias`, laser microvias between neighbouring layers (written
+  as KiCad microvias by both backends: `AddVia` takes a layer pair);
   `rf`, nets routed first on an empty board and then fixed, with a guard
   band kept clear on the layers next to them; and
   `only_nets_with_pads_on`, layers kept for the nets with a pad there.
   One net's search keeps its state in arrays over a window round the
   connection, not in dictionaries: on a 34 mm watch board a pass takes
   less than half the time and the router about a third of the memory.
+
+- **Part, body, plug, DC-bias and mating facts are keyed on manufacturer
+  and MPN.** They come from the manufacturer's own data, and the same
+  component bought anywhere is the same component, so each is now filed
+  as `<MAKER>__<MPN>.toml` (`TI__TPS7A0233PDQNR.toml`) and carries the
+  numbers distributors sell it under as mappings: `lcsc`, and room for
+  `digikey` and `mouser`. A board part finds its fact by its Manufacturer
+  and MPN fields, or failing those by the LCSC number a fact carries, so
+  boards that carry LCSC numbers only keep working. Fields that point at
+  two different facts, or an LCSC number two facts carry, are refused:
+  SCH-DATASHEET and PCB-MATING report `unchecked:<ref>`
+  (`unchecked:bias:<ref>` for a capacitor's curve), which no override
+  accepts. An MPN or Manufacturer that disagrees with the fact the LCSC
+  number found is the new finding `identity:<ref>`
+  (`identity:bias:<ref>`); the part is still checked against that fact,
+  and the finding can be accepted with a reason. `kforge board step` stops
+  on either. `kforge/facts/manufacturers.toml` lists the makers, the token
+  each is filed under and the names a board may give it ("TI", "Texas
+  Instruments", "TEXAS INSTRUMENTS"); a board repo adds names or makers in
+  its own `kforge.facts/manufacturers.toml`. Rotation facts stay keyed on
+  LCSC, since they measure EasyEDA's drawing of an LCSC part. Five shipped
+  facts now name the orderable part number LCSC lists, where they named a
+  family, another reel or another spelling: `SI1308EDL-T1-GE3` (was
+  `Si1308EDL`), `nRF52833-QDAA-R` (was `NRF52833-QDAA-R7`), the
+  RV-3032-C7's two grades, which were both `RV-3032-C7`, and the Molex
+  microSD socket `1040310811` (was `104031-0811`). `kforge facts show`
+  lists parts, bias curves and mating facts by maker and MPN.
+  SCH-DATASHEET's `no-fact:` and `bias:` keys are unchanged for a part
+  with an LCSC number; a repo fact that overrides a shipped one is now
+  reported as `fact:<MAKER>__<MPN>` (`fact:bias:<MAKER>__<MPN>`) instead
+  of by LCSC number.
+
+  Migrating a board repo's own `kforge.facts/parts/`, `bodies/`, `plugs/`,
+  `bias/` and `mating/`: a file still named `C<digits>.toml` is still
+  read, found through its `lcsc` (and its `manufacturer` and `mpn`, where
+  it gives them), and stands in for a shipped fact carrying that number as
+  before; it is not checked against the board's MPN. `kforge gate` prints
+  a `WARN` line for each one, with the name it should have. To move one, add
+  `manufacturer = "..."` as the datasheet names the maker, make `mpn` the
+  orderable part number, keep `lcsc`, and rename the file
+  `<MAKER>__<MPN>.toml`, where `<MAKER>` is the maker's token in
+  `kforge/facts/manufacturers.toml` (or its name with only letters and
+  digits kept) and anything in the MPN other than letters, digits, `.`,
+  `-` and `_` becomes `_`. A wrong name is refused with the name it should
+  have. Once moved, an accept for `fact:<LCSC>` or `fact:bias:<LCSC>` in
+  `kforge.overrides.toml` takes the new key. Repo rotation and land facts
+  need no change.
+
+- **An MPN is matched on its letters and digits, without case.** A board
+  whose MPN is written in another case or punctuation than its fact's
+  (LCSC writes Micro Crystal's `32.768kHz` and `32.768KHZ`, and lists
+  Molex's `104031-0811` as `1040310811`) was counted by FAB-LAND as having
+  no fact, and would have been an `identity:` doubt in SCH-DATASHEET and
+  PCB-MATING. Part, body, plug, bias, mating and land lookups, the doubt
+  check and FAB-LAND now all compare MPNs this way. Two facts of one maker
+  (for lands, on one footprint) whose MPNs differ only in case or
+  punctuation are refused at load, naming both files, and a repo's fact
+  replaces the shipped one whatever the spelling. Stored MPNs and file
+  names are unchanged.
 
 - **Five more fab houses for the DFM checks.** `aisler` (ENIG, 2 to 8
   layers), `aisler-hasl` (2-layer HASL, whose rules are stricter),

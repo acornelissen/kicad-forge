@@ -6,19 +6,74 @@ The gates check boards against facts, so every fact records where it came
 from and when it was checked. For an overview, see the
 [README](../README.md).
 
-Most facts are keyed by LCSC part number, which is the same on every board.
-Land patterns are keyed by manufacturer part number (MPN), and fab house
-limits by the house's name.
+Each kind of fact is keyed by what it is about. Part, body, plug, DC-bias
+and mating facts come from the manufacturer's own data, so they are keyed
+by manufacturer and manufacturer part number (MPN), and carry the numbers
+distributors sell the part under (`lcsc`, `digikey`, `mouser`). Rotations
+measure how EasyEDA draws an LCSC part, so they stay keyed by LCSC part
+number. Land patterns are keyed by MPN and footprint, the MPN matched
+on its letters and digits without case, and fab house limits by the house's name.
+
+## How a board part finds its fact
+
+A part, body, plug, DC-bias or mating fact is found from the part's
+symbol fields:
+
+1. By its `Manufacturer` and `MPN` fields. The manufacturer may be spelled
+   any way `kforge/facts/manufacturers.toml` lists for it ("TI", "Texas
+   Instruments", "TEXAS INSTRUMENTS"); case, punctuation and a trailing
+   "Inc" or "Ltd" do not count, and neither do the MPN's case and
+   punctuation (`104031-0811` is `1040310811`).
+2. Failing that, by its `LCSC` field, through the `lcsc` a fact carries.
+   A board that names its parts by LCSC number alone keeps working.
+
+Where the fields disagree, kforge never passes over it:
+
+- Fields that find two different facts (the Manufacturer and MPN one, the
+  LCSC number another), or an LCSC number two facts carry, are refused.
+  SCH-DATASHEET and PCB-MATING report the part as `unchecked:<ref>`
+  (`unchecked:bias:<ref>` for a capacitor's curve), which no override can
+  accept.
+- An MPN or Manufacturer that disagrees with the fact the LCSC number
+  found is reported as `identity:<ref>` (`identity:bias:<ref>`). The part is checked against that
+  fact, since the LCSC number is what it is bought by, and the finding can
+  be accepted with a reason (a reel code the fact does not name, say).
+- An MPN kforge has a fact for only from another maker finds no fact; the
+  `no-fact:` finding says so.
+
+`kforge board step` refuses to export a part in either of the first two
+cases. Fix the field that is wrong, or, when the board's manufacturer name
+is the same maker under another name, add it to the maker's aliases in the
+repo's `kforge.facts/manufacturers.toml`:
+
+```toml
+[TI]
+aliases = ["Texas Instr."]
+
+[Acme]                       # a maker not on the shipped list
+name = "Acme Widgets"
+```
+
+A part with an MPN and no `Manufacturer` field finds a fact only through
+its LCSC number.
 
 ## Where facts live
 
 kforge ships a facts store in `kforge/facts/`. A board repo can add its own
 in a `kforge.facts/` folder, with the same subfolders (`parts/`,
-`rotations/`, `lands/`, `bodies/`, `plugs/`, `bias/`, `mating/`). A repo's
-fact wins over the shipped one for the same part. For rotations, lands,
+`rotations/`, `lands/`, `bodies/`, `plugs/`, `bias/`, `mating/`), and a
+`manufacturers.toml` that adds to kforge's list of makers. A repo's fact
+wins over the shipped one for the same part. For rotations, lands,
 parts, bias curves and mating facts, the gate that reads the fact says so:
 it reports a repo fact that contradicts the shipped one, and one that
 repeats it, so you can delete the copy. Fab house limits are shipped only.
+
+A repo fact from before facts were keyed on manufacturer and MPN, still
+named for its LCSC number (`kforge.facts/parts/C2860046.toml`), is still
+read: it is found through its `lcsc`, and through its `manufacturer` and
+`mpn` where it gives them, and it stands in for the shipped fact carrying
+that number. `kforge gate` prints a `WARN` line for each such file with
+the name it should have; CHANGELOG.md says how to move it.
 
 Volatile numbers (stock, price, lead time) are never stored: SRC-LIVE
 checks stock live at the fab stage (see [gates](gates.md#gates-by-stage)).
@@ -42,9 +97,10 @@ kforge checks every board after that.
 This is the shipped fact for the TPS7A02 regulator, cut to one rule:
 
 ```toml
-# kforge/facts/parts/C2860046.toml (shipped; simplified)
-lcsc = "C2860046"
+# kforge/facts/parts/TI__TPS7A0233PDQNR.toml (shipped; simplified)
+manufacturer = "Texas Instruments"
 mpn = "TPS7A0233PDQNR"
+lcsc = "C2860046"
 source = "TI TPS7A02 datasheet SBVS277C"
 verified_on = "2026-12-06"
 
@@ -118,9 +174,10 @@ kforge recognises by library, and parts whose courtyard crosses the board
 edge, since their plug goes in from outside.
 
 ```toml
-# kforge/facts/mating/C585350.toml
+# kforge/facts/mating/Molex__1040310811.toml
+manufacturer = "Molex"
+mpn = "1040310811"
 lcsc = "C585350"
-mpn = "104031-0811"
 what = "a microSD card"
 source = "Molex sales drawing SD-104031-001, rev B2, sheet 1 of 2"
 verified_on = "2026-12-17"
@@ -130,9 +187,27 @@ verified_on = "2026-12-17"
 
 Each kind of fact goes in its own subfolder, in `kforge/facts/` to ship
 with kforge or in a board repo's `kforge.facts/`. kforge refuses to load a
-fact that lacks its provenance fields. Part, bias, mating, body and plug
-facts are named `<LCSC>.toml`; their `lcsc` must match the file name, and
-a key kforge does not know is refused.
+fact that lacks its provenance fields, and a key it does not know.
+
+Part, body, plug, DC-bias and mating facts are named
+`<MAKER>__<MPN>.toml`, such as
+`TI__TPS7A0233PDQNR.toml`, and start with who makes the part:
+
+- `manufacturer`: the maker, as its datasheet names it
+- `mpn`: the orderable part number, as the maker's ordering information
+  and distributors give it (`SI1308EDL-T1-GE3`, not the family name
+  `Si1308EDL`)
+- `lcsc`, `digikey`, `mouser`: the part's number at each distributor, each
+  optional. Give `lcsc` wherever the part has one, so boards that carry
+  only LCSC numbers find the fact
+
+`<MAKER>` is the token `kforge/facts/manufacturers.toml` gives the maker
+(`TI`, `ADI`, `ST`), or for a maker not listed there, its name with only
+letters and digits kept (`SHOU HAN` is `SHOUHAN`). In `<MPN>`, anything
+other than letters, digits, `.`, `-` and `_` becomes `_`
+(`74LVC1G17GM,115` is filed as `74LVC1G17GM_115`). kforge refuses a file
+whose name does not match its `manufacturer` and `mpn`, and says the name
+it should have.
 
 Every kind needs `verified_on`, the date the fact was checked. The rules
 for what counts as a source, and what a reviewer checks, are in
@@ -177,11 +252,15 @@ project library does.
   example `XINGLIGHT XL-0201UWC datasheet p.9, recommended soldering
   pattern`
 
+FAB-LAND matches a part's MPN to a land fact on its letters and digits,
+without case, so two land facts for one footprint whose MPNs differ only
+in case or punctuation are refused at load.
+
 ### Bodies
 
-`bodies/<LCSC>.toml`, read by `kforge board step`:
+`bodies/<MAKER>__<MPN>.toml`, read by `kforge board step`:
 
-- `lcsc` and `mpn`
+- `manufacturer`, `mpn` and the distributor numbers
 - `height_above_mm`: the body's top above the face it is mounted on.
   Add `height_below_mm` when it reaches into or through the board (a
   mid-mount or through-hole part). Where the drawing gives a range, take
@@ -192,10 +271,10 @@ project library does.
 
 ### Plugs
 
-`plugs/<LCSC>.toml`, the room a mated plug takes up, added by
+`plugs/<MAKER>__<MPN>.toml`, the room a mated plug takes up, added by
 `kforge board step`:
 
-- `lcsc` and `mpn`
+- `manufacturer`, `mpn` and the distributor numbers
 - `footprint`: the footprint its positions are measured in. A plug fact is
   refused on a part drawn with any other
 - `kind`: `turns` for a plug that turns on its post (a U.FL), with
@@ -213,9 +292,9 @@ project library does.
 
 ### Part requirements
 
-`parts/<LCSC>.toml`:
+`parts/<MAKER>__<MPN>.toml`:
 
-- `lcsc`, and `mpn` where known
+- `manufacturer`, `mpn` and the distributor numbers
 - `source`: the datasheet and its revision, for example `TI TPS7A02
   datasheet SBVS277C (July 2019, revised September 2022)`
 - one `[[require]]` table per rule, each with a `why` that says what the
@@ -229,7 +308,7 @@ circuit. The TPS7A02's datasheet recommends an input capacitor and says
 in as many words that one is not required, so its fact has no rule for it.
 
 Where the part comes in several packages, name pins by the package's own
-numbers: the fact is for one LCSC number, so one package.
+numbers: the fact is for one MPN, so one package.
 
 Where the datasheet gives a minimum after DC-bias derating ("effective
 capacitance"), the cap rule carries it as `effective_uf`, beside the
@@ -238,9 +317,10 @@ only the effective one. Say "effective" in the `why`.
 
 ### DC-bias curves
 
-`bias/<LCSC>.toml`:
+`bias/<MAKER>__<MPN>.toml`:
 
-- `mpn` and `source`: the manufacturer's own data for that exact part
+- `manufacturer`, `mpn` and the distributor numbers
+- `source`: the manufacturer's own data for that exact part
   number, with where to find it again (a product page's URL, a
   characteristic file), its test conditions and the date it was fetched
 - `points`: `[volts, uF]` pairs from 0 V up, read from numeric data where
@@ -252,9 +332,10 @@ last point it guesses nothing: the gate says the curve stops short.
 
 ### Mating parts
 
-`mating/<LCSC>.toml`:
+`mating/<MAKER>__<MPN>.toml`:
 
-- `mpn` and `source`: the datasheet or drawing that shows what goes into
+- `manufacturer`, `mpn` and the distributor numbers
+- `source`: the datasheet or drawing that shows what goes into
   the part, and the page or sheet
 - `what`: what goes in, as a finding names it ("a microSD card")
 

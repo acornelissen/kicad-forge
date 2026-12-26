@@ -33,9 +33,11 @@ with Claude Code, and break it to watch the gates refuse it.
 - **Gates.** Checks for the schematic, the layout and the fab package.
   Each returns pass, fail or n/a with evidence. For example, FAB-ROT
   refuses a board with a part whose placement rotation nobody measured.
-- **Facts.** Measured properties of real parts, keyed by LCSC number,
-  such as the rotation a fab house's pick-and-place needs. Each records
-  how it was measured. See [Facts](https://github.com/acornelissen/kicad-forge/blob/main/docs/facts.md).
+- **Facts.** Measured properties of real parts, such as the rotation a
+  fab house's pick-and-place needs or what a datasheet requires around a
+  part. Each is keyed by what it is about (manufacturer and MPN for a
+  datasheet fact, LCSC number for a rotation) and records how it was
+  measured. See [Facts](https://github.com/acornelissen/kicad-forge/blob/main/docs/facts.md).
 - **An agent skill.** The workflow, every command, and field notes from
   real boards, packaged as a Claude Code plugin. Any agent that can run
   a shell and read Markdown can use it.

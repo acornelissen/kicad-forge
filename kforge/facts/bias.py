@@ -6,11 +6,14 @@ rises, and the smaller the case for its value, the more it loses: a 10 uF
 states a minimum after derating (kforge.facts.parts, `effective_uf`) can
 only be checked with the capacitor's own curve.
 
-One file for each capacitor, named for its LCSC number, in the shipped store
-(kforge/facts/bias/) or a board repo's own kforge.facts/bias/:
+One file for each capacitor, named for its manufacturer and MPN
+(kforge.facts.identity), in the shipped store (kforge/facts/bias/) or a
+board repo's own kforge.facts/bias/:
 
-    lcsc = "C15850"
+    # kforge/facts/bias/SEMCO__CL05A106MQ5NUNC.toml
+    manufacturer = "Samsung Electro-Mechanics"
     mpn = "CL05A106MQ5NUNC"
+    lcsc = "C15850"
     source = "Samsung Electro-Mechanics characteristic data for CL05A106MQ5NUNC, DC-bias curve at 25 C"
     verified_on = "2026-12-17"
     points = [[0, 10.0], [1.8, 6.1], [3.3, 3.9], [5.0, 2.6]]
@@ -30,13 +33,20 @@ from itertools import pairwise
 from pathlib import Path
 
 from kforge import ForgeError
-from kforge.model import lcsc_number
+from kforge.facts.identity import (
+    IDENTITY_KEYS,
+    FactIndex,
+    Makers,
+    PartId,
+    load_index,
+    load_makers,
+    read_part_id,
+)
 
 
 @dataclass(frozen=True)
 class BiasFact:
-    lcsc: str
-    mpn: str
+    ident: PartId
     source: str
     verified_on: str
     points: tuple[tuple[float, float], ...]  # (volts, uF), volts rising from 0
@@ -82,29 +92,27 @@ def _points(raw, where: str) -> tuple[tuple[float, float], ...]:
     return tuple(points)
 
 
-def read_bias_fact(path: Path) -> BiasFact:
+def read_bias_fact(path: Path, makers: Makers | None = None) -> BiasFact:
     """One curve file, checked: a curve that cannot be traced to the
-    manufacturer's data is refused by name."""
+    manufacturer's data is refused by name. `makers` names the
+    manufacturers; kforge's own list when not given."""
     where = path.name
     try:
         data = tomllib.loads(path.read_text())
     except tomllib.TOMLDecodeError as e:
         raise ForgeError(f"{where}: {e}") from e
-    lcsc = lcsc_number(data.get("lcsc"), where)
-    if lcsc is None or f"{lcsc}.toml" != path.name:
-        raise ForgeError(f"{where}: lcsc must be the LCSC number the file is named for")
-    for key in ("mpn", "source", "verified_on"):
+    ident = read_part_id(data, path, makers or load_makers(), "bias")
+    for key in ("source", "verified_on"):
         if not str(data.get(key, "")).strip():
             raise ForgeError(
                 f"{where}: needs {key}; a curve nobody can check against the "
                 "manufacturer's data is not a fact"
             )
-    unknown = set(data) - {"lcsc", "mpn", "source", "verified_on", "points"}
+    unknown = set(data) - IDENTITY_KEYS - {"source", "verified_on", "points"}
     if unknown:
         raise ForgeError(f"{where}: unknown key(s) {sorted(unknown)}")
     return BiasFact(
-        lcsc=lcsc,
-        mpn=str(data["mpn"]).strip(),
+        ident=ident,
         source=str(data["source"]).strip(),
         verified_on=str(data["verified_on"]),
         points=_points(data.get("points"), where),
@@ -112,17 +120,8 @@ def read_bias_fact(path: Path) -> BiasFact:
     )
 
 
-def load_bias_facts(repo: Path | None = None) -> dict[str, BiasFact]:
+def load_bias_facts(repo: Path | None = None) -> FactIndex[BiasFact]:
     """Every curve kforge ships, overlaid with the repo's own: a curve in
-    the repo's kforge.facts/bias/ replaces the shipped one for that part."""
-    from kforge.facts import _root, overlay_root
-
-    facts: dict[str, BiasFact] = {}
-    for root in (_root(), overlay_root(repo)):
-        folder = root / "bias" if root is not None else None
-        if folder is None or not folder.is_dir():
-            continue
-        for path in sorted(folder.glob("*.toml")):
-            fact = read_bias_fact(Path(str(path)))
-            facts[fact.lcsc] = fact
-    return facts
+    the repo's kforge.facts/bias/ replaces the shipped one for that part.
+    FactIndex.find() finds a board capacitor's."""
+    return load_index("bias", "bias", read_bias_fact, repo)

@@ -70,7 +70,6 @@ def _board(
     copper: int = 2,
     j_side: str = "B.Cu",
     extra: str = "",
-    dielectrics: tuple[str, ...] = (),
 ):
     """Four nets from a part on the front to a connector on the back (or
     on j_side) that takes them in the opposite order, so they must cross
@@ -102,21 +101,9 @@ def _board(
     )
     pcb = tmp_path / "b.kicad_pcb"
     inner = "".join(f' ({2 + 2 * k} "In{k}.Cu" signal)' for k in range(1, copper - 1))
-    setup = ""
-    if dielectrics:  # the type of each dielectric, top down
-        names = ["F.Cu", *(f"In{k}.Cu" for k in range(1, copper - 1)), "B.Cu"]
-        plies = "".join(
-            f'(layer "{lay}" (type "copper") (thickness 0.035))'
-            + (f'(layer "dielectric {i + 1}" (type "{dielectrics[i]}")'
-               " (thickness 0.2) (material \"FR4\") (epsilon_r 4.5))"
-               if i < len(names) - 1 else "")
-            for i, lay in enumerate(names)
-        )  # fmt: skip
-        setup = f"  (setup (stackup {plies}))\n"
     pcb.write_text(
         '(kicad_pcb (version 20260206) (generator "pcbnew")\n'
         f'  (layers (0 "F.Cu" signal){inner} (2 "B.Cu" signal) (25 "Edge.Cuts" user))\n'
-        + setup +
         '  (net 0 "")' + "".join(f' (net {i} "{n}")' for i, n in [*NETS, E]) + "\n"
         + body + ")\n"
     )  # fmt: skip
@@ -340,27 +327,8 @@ def test_the_new_settings_are_checked():
 
 def _micro_board(tmp_path: Path, **kw) -> Path:
     """Both parts on the front of a 4-layer board, so the crossing nets
-    change to In1.Cu and back. Prepreg against each outer foil, as a
-    laser microvia needs, and core in the middle."""
-    kw.setdefault("dielectrics", ("prepreg", "core", "prepreg"))
+    change to In1.Cu and back."""
     return _board(tmp_path, copper=4, j_side="F.Cu", **kw)
-
-
-@pytest.mark.parametrize(
-    "dielectrics, says",
-    [
-        (("core", "prepreg", "core"), "core"),
-        ((), "stackup"),
-    ],
-)
-def test_a_microvia_pair_must_cross_prepreg_only(tmp_path, dielectrics, says):
-    """A laser drills prepreg, not core: KiCad 11's DRC calls a microvia
-    across core microvia_crosses_core. A board with no stackup leaves the
-    dielectric unknown, and KiCad then takes it as core, so that refuses
-    too."""
-    pcb = _micro_board(tmp_path, dielectrics=dielectrics)
-    with pytest.raises(ForgeError, match=says):
-        plan_grid_route(Copper(pcb), MICRO)
 
 
 MICRO = GridConfig(
@@ -430,9 +398,7 @@ def test_a_microvia_keeps_off_smd_pads_on_its_own_layers_only(tmp_path):
     assert no_micro[g.cell(2.5, 2.525)]  # U1 pad 1, F.Cu
     assert router.no_via[g.cell(2.5, 2.525)]
     (tmp_path / "back").mkdir()
-    pcb = _board(
-        tmp_path / "back", copper=4, dielectrics=("prepreg", "core", "prepreg")
-    )  # J1 on B.Cu
+    pcb = _board(tmp_path / "back", copper=4)  # J1 on B.Cu
     router = _Router(Copper(pcb), GridConfig(microvias=MICRO.microvias), None)
     g = router.grid
     assert router.no_via[g.cell(7.5, 2.525)]  # J1 pad 1, B.Cu

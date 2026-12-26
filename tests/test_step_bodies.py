@@ -144,8 +144,10 @@ def _body(lo_z, hi_z, placed_z):
 
 def _fact(lcsc, above, below=0.0):
     from kforge.facts.bodies import BodyFact
+    from kforge.facts.identity import PartId
 
-    return BodyFact(lcsc, "MPN", above, below, "a datasheet, p.1", "2026-12-11")
+    ident = PartId("ACME", "ACME", f"MPN{lcsc}", lcsc=lcsc)
+    return BodyFact(ident, above, below, "a datasheet, p.1", "2026-12-11")
 
 
 def test_each_side_s_face_is_where_its_parts_sit_less_their_offset():
@@ -169,7 +171,9 @@ def test_each_side_s_face_is_where_its_parts_sit_less_their_offset():
 def test_a_body_is_held_to_its_fact_on_either_side():
     from kforge.board.step import height_problems
 
-    facts = {"C1": _fact("C1", 2.36, 0.8), "C2": _fact("C2", 0.9)}
+    # Each part's fact by reference, as facts_by_ref finds them.
+    facts = {"J1": _fact("C1", 2.36, 0.8), "U3": _fact("C2", 0.9)}
+    facts["U4"] = facts["U3"]
     design = _design(
         _part("J1", lcsc="C1"), _part("U3", lcsc="C2"), _part("U4", side="B", lcsc="C2")
     )
@@ -180,7 +184,7 @@ def test_a_body_is_held_to_its_fact_on_either_side():
     }
     problems = height_problems(design, found, facts)
     assert len(problems) == 1
-    assert problems[0].startswith("U3 (C2): its top is 0.00 mm above the board")
+    assert problems[0].startswith("U3 (ACME MPNC2): its top is 0.00 mm above the board")
     assert "reaches 0.95 mm below the face, the fact says 0" in problems[0]
 
 
@@ -188,7 +192,31 @@ def test_parts_without_a_fact_are_not_measured():
     from kforge.board.step import height_problems
 
     design = _design(_part("R1", lcsc="C9"))
-    assert height_problems(design, {}, {"C1": _fact("C1", 1.0)}) == []
+    assert height_problems(design, {}, {"J1": _fact("C1", 1.0)}) == []
+
+
+def test_each_part_finds_its_body_fact_by_maker_and_mpn_or_lcsc_number(tmp_path):
+    """facts_by_ref finds a part's fact as SCH-DATASHEET finds a part fact:
+    by Manufacturer and MPN, else by the LCSC number the fact carries. A
+    part whose fields contradict each other is refused, not guessed."""
+    from kforge.board.step import facts_by_ref
+    from kforge.facts.bodies import load_bodies
+
+    facts = load_bodies()
+    by_lcsc = Part(ref="U1", lcsc="C2072359")
+    by_mpn = Part(ref="U2", manufacturer="TEXAS INSTRUMENTS", mpn="TPS63802DLAR")
+    neither = Part(ref="R1", lcsc="C25804")
+    found = facts_by_ref([by_lcsc, by_mpn, neither], facts)
+    assert {ref: f.ident.stem for ref, f in found.items()} == {
+        "U1": "TI__TPS610997YFFR",
+        "U2": "TI__TPS63802DLAR",
+    }
+    wrong = Part(ref="U3", lcsc="C2072359", manufacturer="TI", mpn="TPS63802DLAR")
+    with pytest.raises(ForgeError, match="U3: its Manufacturer and MPN find"):
+        facts_by_ref([wrong], facts)
+    doubtful = Part(ref="U4", lcsc="C2072359", mpn="TPS610997YFFT")
+    with pytest.raises(ForgeError, match="U4: its MPN is TPS610997YFFT"):
+        facts_by_ref([doubtful], facts)
 
 
 # The facts.
@@ -201,32 +229,48 @@ def _write(folder, name, text):
 
 def test_a_repo_s_own_body_fact_wins_and_a_bad_one_is_refused(tmp_path):
     from kforge.facts.bodies import load_bodies
+    from kforge.facts.identity import PartKey
 
+    key = PartKey("ShouHan", "TYPE-C 16P CB0.8 073")
     shipped = load_bodies()
-    assert shipped["C2906289"].height_below_mm == 0.8
+    assert shipped[key].height_below_mm == 0.8
     own = tmp_path / "kforge.facts" / "bodies"
+    me = 'manufacturer = "SHOU HAN"\nmpn = "TYPE-C 16P CB0.8 073"\n'
+    name = "ShouHan__TYPE-C_16P_CB0.8_073.toml"
     _write(
         own,
-        "C2906289.toml",
-        'lcsc = "C2906289"\nmpn = "X"\nheight_above_mm = 2.5\n'
+        name,
+        me + 'lcsc = "C2906289"\nheight_above_mm = 2.5\n'
         'source = "a drawing, p.2"\nverified_on = "2026-12-11"\n',
     )
-    fact = load_bodies(tmp_path)["C2906289"]
+    fact = load_bodies(tmp_path)[key]
     assert (fact.height_above_mm, fact.height_below_mm) == (2.5, 0.0)
 
     for text, match in [
-        ('lcsc = "C2906289"\nmpn = "X"\nheight_above_mm = 2.5\nverified_on = "d"\n', "source"),
-        ('lcsc = "C1"\nmpn = "X"\nheight_above_mm = 2.5\nsource = "s"\nverified_on = "d"\n', "C1.toml"),
-        ('lcsc = "C2906289"\nmpn = "X"\nheight_above_mm = -1\nsource = "s"\nverified_on = "d"\n', "0 or more"),
-        ('lcsc = "C2906289"\nmpn = "X"\nheight_mm = 1\nheight_above_mm = 1\nsource = "s"\nverified_on = "d"\n', "unknown"),
+        (me + 'height_above_mm = 2.5\nverified_on = "d"\n', "source"),
+        (me.replace("073", "074") + 'height_above_mm = 2.5\nsource = "s"\nverified_on = "d"\n', "name it ShouHan__TYPE-C_16P_CB0.8_074.toml"),
+        (me + 'height_above_mm = -1\nsource = "s"\nverified_on = "d"\n', "0 or more"),
+        (me + 'height_mm = 1\nheight_above_mm = 1\nsource = "s"\nverified_on = "d"\n', "unknown"),
     ]:  # fmt: skip
-        _write(own, "C2906289.toml", text)
+        _write(own, name, text)
         with pytest.raises(ForgeError, match=match):
             load_bodies(tmp_path)
+    # A body fact filed by LCSC number, as before the re-key, is still read,
+    # in place of the shipped fact for that number.
+    (own / name).unlink()
+    _write(
+        own,
+        "C2906289.toml",
+        'lcsc = "C2906289"\nmpn = "X"\nheight_above_mm = 2.5\nsource = "s"\nverified_on = "d"\n',
+    )
+    bodies = load_bodies(tmp_path)
+    assert key not in bodies  # its MPN is not the shipped fact's
+    (fact,) = [f for f in bodies.values() if f.ident.lcsc == "C2906289"]
+    assert fact.ident.legacy and fact.height_above_mm == 2.5
 
 
 def test_every_shipped_body_fact_cites_a_page():
     from kforge.facts.bodies import load_bodies
 
     for fact in load_bodies().values():
-        assert "p." in fact.source, fact.lcsc
+        assert "p." in fact.source, fact.ident.label

@@ -19,6 +19,7 @@ from kforge.board.step_plugs import (
     plug,
     plugs_for,
 )
+from kforge.facts.identity import PartId, PartKey
 from kforge.facts.plugs import PlugFact, load_plugs
 from kforge.model import Design, Model3d, Part
 
@@ -41,16 +42,19 @@ def _body():
     return Body(Box((8.0, 19.0, 0.8), (12.0, 21.0, 1.8)), (0.8,))
 
 
+_ID = PartId("ACME", "ACME", "M", lcsc="C1")
+
+
 def _turns(axis=(1.0, -0.5), reach=2.0, base=0.0, height=3.0):
     return PlugFact(
-        "C1", "M", "PLUG-FP", "turns", base, height, "p.1", "2026-12-11",
+        _ID, "PLUG-FP", "turns", base, height, "p.1", "2026-12-11",
         axis_mm=axis, reach_mm=reach,
     )  # fmt: skip
 
 
 def _fixed(side="-y", length=3.0, width=1.5, height=2.0):
     return PlugFact(
-        "C1", "M", "PLUG-FP", "fixed", 0.0, height, "p.1", "2026-12-11",
+        _ID, "PLUG-FP", "fixed", 0.0, height, "p.1", "2026-12-11",
         side=side, length_mm=length, width_mm=width,
     )  # fmt: skip
 
@@ -146,14 +150,15 @@ def test_what_cannot_be_placed_is_refused():
         plug(_part(footprint="Lib:OTHER"), _turns(), _body(), 0.8)
     design = Design(source=Path("x"), kind="pcb", parts={"J1": _part()})
     with pytest.raises(ForgeError, match="no body in the STEP"):
-        plugs_for(design, {}, {"F": 0.8}, {"C1": _turns()})
+        plugs_for(design, {}, {"F": 0.8}, {"J1": _turns()})
 
 
 def test_only_parts_with_a_plug_fact_get_one():
     parts = {"J1": _part(), "J2": _part("J2", lcsc="C9")}
     design = Design(source=Path("x"), kind="pcb", parts=parts)
     found = {"J1": _body(), "J2": _body()}
-    out = plugs_for(design, found, {"F": 0.8}, {"C1": _turns()})
+    # Each part's fact by reference, as facts_by_ref finds them.
+    out = plugs_for(design, found, {"F": 0.8}, {"J1": _turns()})
     assert [p.name for p in out] == ["J1 mated plug"]
 
 
@@ -220,12 +225,12 @@ def _write(folder, name, text):
 
 
 _TURNS = (
-    'lcsc = "C5"\nmpn = "X"\nfootprint = "F"\nkind = "turns"\n'
+    'manufacturer = "ACME"\nmpn = "X"\nlcsc = "C5"\nfootprint = "F"\nkind = "turns"\n'
     "axis_mm = [1.0, 2]\nreach_mm = 4\nbase_mm = 0.8\nheight_mm = 3.3\n"
     'source = "a drawing, p.2"\nverified_on = "2026-12-11"\n'
 )
 _FIXED = (
-    'lcsc = "C5"\nmpn = "X"\nfootprint = "F"\nkind = "fixed"\nside = "+y"\n'
+    'manufacturer = "ACME"\nmpn = "X"\nlcsc = "C5"\nfootprint = "F"\nkind = "fixed"\nside = "+y"\n'
     "length_mm = 4\nwidth_mm = 5\nheight_mm = 3\n"
     'source = "a drawing, p.2"\nverified_on = "2026-12-11"\n'
 )
@@ -233,12 +238,12 @@ _FIXED = (
 
 def test_a_repo_s_plug_facts_are_read(tmp_path):
     own = tmp_path / "kforge.facts" / "plugs"
-    _write(own, "C5.toml", _TURNS)
-    fact = load_plugs(tmp_path)["C5"]
+    _write(own, "ACME__X.toml", _TURNS)
+    fact = load_plugs(tmp_path)[PartKey("ACME", "X")]
     assert (fact.kind, fact.axis_mm, fact.reach_mm) == ("turns", (1.0, 2.0), 4.0)
     assert (fact.base_mm, fact.height_mm) == (0.8, 3.3)
-    _write(own, "C5.toml", _FIXED)
-    fact = load_plugs(tmp_path)["C5"]
+    _write(own, "ACME__X.toml", _FIXED)
+    fact = load_plugs(tmp_path)[PartKey("ACME", "X")]
     assert (fact.side, fact.length_mm, fact.width_mm, fact.base_mm) == (
         "+y", 4.0, 5.0, 0.0
     )  # fmt: skip
@@ -255,18 +260,19 @@ def test_a_repo_s_plug_facts_are_read(tmp_path):
         (_TURNS + 'side = "+x"\n', "unknown"),
         (_TURNS.replace('footprint = "F"\n', ""), "needs footprint"),
         (_TURNS.replace('source = "a drawing, p.2"\n', ""), "needs source"),
-        (_TURNS.replace('"C5"', '"C6"'), "C6.toml"),
+        (_TURNS.replace('mpn = "X"', 'mpn = "Y"'), "name it ACME__Y.toml"),
+        (_TURNS.replace('manufacturer = "ACME"\n', ""), "needs manufacturer"),
     ],
 )
 def test_a_bad_plug_fact_is_refused(tmp_path, text, match):
-    _write(tmp_path / "kforge.facts" / "plugs", "C5.toml", text)
+    _write(tmp_path / "kforge.facts" / "plugs", "ACME__X.toml", text)
     with pytest.raises(ForgeError, match=match):
         load_plugs(tmp_path)
 
 
 def test_every_shipped_plug_fact_cites_a_page():
     for fact in load_plugs().values():
-        assert "p." in fact.source, fact.lcsc
+        assert "p." in fact.source, fact.ident.label
 
 
 # Through KiCad.
@@ -294,8 +300,9 @@ def test_board_step_adds_a_plug_on_its_part_and_leaves_it_out_when_asked(tmp_pat
          placements={"U1": (20.0, 15.0, 0.0, "F")}, copper_layers=2)  # fmt: skip
     _write(
         tmp_path / "kforge.facts" / "plugs",
-        "C46749.toml",
-        'lcsc = "C46749"\nmpn = "NE555P"\nfootprint = "Package_DIP:DIP-8_W7.62mm"\n'
+        "TI__NE555P.toml",
+        'manufacturer = "Texas Instruments"\nmpn = "NE555P"\nlcsc = "C46749"\n'
+        'footprint = "Package_DIP:DIP-8_W7.62mm"\n'
         'kind = "turns"\nreach_mm = 2\nbase_mm = 3\nheight_mm = 5\n'
         'source = "a test, p.1"\nverified_on = "2026-12-11"\n',
     )

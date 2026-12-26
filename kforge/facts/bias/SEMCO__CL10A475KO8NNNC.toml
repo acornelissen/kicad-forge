@@ -1,0 +1,28 @@
+manufacturer = "Samsung Electro-Mechanics"
+mpn = "CL10A475KO8NNNC"
+lcsc = "C19666"
+source = "Samsung Electro-Mechanics product page https://product.samsungsem.com/mlcc/CL10A475KO8NNN.do, DC-bias characteristic data (typical, for design reference), 25 C, measured at 1 kHz, 1.0 Vrms; fetched 2026-12-17"
+verified_on = "2026-12-17"
+
+# The page's numeric curve (datasheetData, graphType DCBias) gives the change
+# from 0 V in percent; each point is nominal x (1 + change), to 3 significant
+# figures, at the page's own volts nearest 0.5 V steps. Typical, not a
+# guaranteed minimum.
+points = [
+    [0, 4.7],
+    [0.5, 4.62],
+    [1, 4.51],
+    [1.5, 4.3],
+    [1.8, 4.15],
+    [2, 4.04],
+    [2.5, 3.75],
+    [3, 3.44],
+    [3.3, 3.27],
+    [3.5, 3.15],
+    [4, 2.87],
+    [4.4813, 2.61],
+    [5, 2.35],
+    [5.4792, 2.17],
+    [6.0096, 1.99],
+    [6.3, 1.9],
+]

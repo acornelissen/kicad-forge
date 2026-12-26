@@ -1,9 +1,0 @@
-lcsc = "C224194"
-mpn = "FH34SRJ-6S-0.5SH(50)"
-what = "a flat cable"
-# A back-flip FPC/FFC connector: the cable goes in through the housing
-# opening, flat to the board (p16, "2. FPC Insertion Method"), with the
-# actuator on the far side (p18, note to "5. FPC/FFC Removal").
-# FH34SRJ-6S-0.5SH is listed on p6, FH34SRJ Connector Dimensions.
-source = "Hirose FH34 Series catalogue, Mar. 2025, p6 (part number), p16 (FPC insertion method)"
-verified_on = "2026-12-17"

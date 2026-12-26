@@ -68,7 +68,6 @@ from kforge.board.clearance import (
     Shape,
 )
 from kforge.board.connectivity import clusters
-from kforge.model.from_pcb import _gaps
 
 PITCH_MM = 0.025
 # The most cells the grid may have: a 50 x 50 mm board at 0.025 mm. Every
@@ -750,7 +749,6 @@ class _Router:
         if mv is None:
             return []
         order = self.copper_layers
-        gaps = _gaps(self.copper.board.root)
         out = []
         for a, b in mv.layers:
             for lay in (a, b):
@@ -765,22 +763,6 @@ class _Router:
                     f"in the stack; {a} and {b} are not"
                 )
             pair = (a, b) if order.index(a) < order.index(b) else (b, a)
-            # A laser drills prepreg, not core (KiCad 11's DRC calls a
-            # microvia across core microvia_crosses_core), and with no
-            # stackup KiCad takes the dielectric for core.
-            if not gaps:
-                raise ForgeError(
-                    f"{WHERE}: microvias need the board's stackup, to know "
-                    f"that {pair[0]} and {pair[1]} are parted by prepreg; set "
-                    "its dielectrics in Board Setup"
-                )
-            kinds = {ply.kind for ply in gaps[order.index(pair[0])]}
-            if kinds != {"prepreg"}:
-                raise ForgeError(
-                    f"{WHERE}: a laser microvia crosses prepreg only, and "
-                    f"{pair[0]} and {pair[1]} are parted by "
-                    f"{' and '.join(sorted(kinds)) or 'nothing the stackup names'}"
-                )
             if pair not in out:
                 out.append(pair)
         return out

@@ -38,6 +38,7 @@ from kforge.board.models import check_model_files, fitted_with_models
 from kforge.board.step_bodies import Body, bodies
 from kforge.board.step_plugs import add_plugs_to_file, plugs_for
 from kforge.facts.bodies import BodyFact, load_bodies
+from kforge.facts.identity import FactIndex, Identified
 from kforge.facts.plugs import load_plugs
 from kforge.kicad import _run
 from kforge.model import Design
@@ -123,17 +124,39 @@ def faces(design: Design, found: dict[str, Body]) -> dict[str, float]:
     return out
 
 
+def facts_by_ref[F: Identified](parts, facts: FactIndex[F]) -> dict[str, F]:
+    """Each part's fact, by reference, for the parts that have one. A part
+    whose fields find two facts, or disagree with the one its LCSC number
+    found, is refused: which body it has is not for the export to guess,
+    and it has no finding to report the doubt in."""
+    out: dict[str, F] = {}
+    refused = []
+    for part in sorted(parts, key=lambda p: p.ref):
+        found = facts.find(part)
+        if found.status == "conflict" or found.doubt:
+            refused.append(f"  {part.ref}: {found.detail or found.doubt}")
+        elif found.status == "ok" and found.fact is not None:
+            out[part.ref] = found.fact
+    if refused:
+        raise ForgeError(
+            f"{len(refused)} part(s) cannot be matched to their {facts.kind} "
+            "fact:\n" + "\n".join(refused)
+        )
+    return out
+
+
 def height_problems(
     design: Design, found: dict[str, Body], facts: dict[str, BodyFact]
 ) -> list[str]:
-    """Each fitted part whose body in the STEP disagrees with its fact."""
-    checked = [p for p in fitted_with_models(design) if p.lcsc in facts]
+    """Each fitted part whose body in the STEP disagrees with its fact.
+    `facts` is each part's body fact by reference (facts_by_ref)."""
+    checked = [p for p in fitted_with_models(design) if p.ref in facts]
     if not checked:
         return []
     face = faces(design, found)
     problems = []
     for part in sorted(checked, key=lambda p: p.ref):
-        fact = facts[part.lcsc]
+        fact = facts[part.ref]
         side = "B" if part.side == "B" else "F"
         if part.ref not in found or side not in face:
             raise ForgeError(f"{part.ref} has no body in the STEP to measure")
@@ -156,7 +179,7 @@ def height_problems(
             )
         if wrong:
             problems.append(
-                f"{part.ref} ({part.lcsc}): {'; '.join(wrong)} ({fact.source})"
+                f"{part.ref} ({fact.ident.label}): {'; '.join(wrong)} ({fact.source})"
             )
     return problems
 
@@ -194,12 +217,12 @@ def export_step(
                 f"no body in the STEP for {', '.join(missing)}: check each "
                 "model path resolves to a .step or .wrl beside one"
             )
-        facts = load_bodies(repo)
-        plug_facts = load_plugs(repo) if plugs else {}
         fitted = [p for p in design.parts.values() if not p.dnp]
-        wanted = [p for p in fitted if p.lcsc in plug_facts]
-        found = bodies(text) if wanted or any(p.lcsc in facts for p in fitted) else {}
-        if any(p.lcsc in facts for p in fitted_with_models(design)):
+        facts = facts_by_ref(fitted, load_bodies(repo))
+        plug_facts = facts_by_ref(fitted, load_plugs(repo)) if plugs else {}
+        wanted = [p for p in fitted if p.ref in plug_facts]
+        found = bodies(text) if wanted or facts else {}
+        if any(p.ref in facts for p in fitted_with_models(design)):
             wrong = height_problems(design, found, facts)
             if wrong:
                 raise ForgeError(

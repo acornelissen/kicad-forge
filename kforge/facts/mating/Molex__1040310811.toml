@@ -1,0 +1,12 @@
+manufacturer = "Molex"
+mpn = "1040310811"
+lcsc = "C585350"
+what = "a microSD card"
+# Sheet 1's title block: "microSD card socket, push-pull, 1.42H, normal
+# type"; the card-detect table on the same sheet gives the switch open
+# without a card and closed with one inserted.
+source = "Molex sales drawing SD-104031-001, rev B2, sheet 1 of 2: microSD card socket, push-pull, 1.42H"
+verified_on = "2026-12-17"
+
+# Molex's part number as its catalogue and JLCPCB list it for C585350
+# (2026-12-26); the drawing writes it 104031-0811.

@@ -13,7 +13,7 @@ today - that's the correct, deliberate starting state, not a gap.
 
 from __future__ import annotations
 
-from kforge.facts import load_lands
+from kforge.facts import land_key, load_lands
 from kforge.gates.base import Context, Finding, finish, na
 from kforge.model import library_basename
 
@@ -126,6 +126,8 @@ class FabLand:
                 "no land facts recorded yet; they accumulate as datasheets are measured",
             )
 
+        # Matched without the MPN's case, as load_lands keys them.
+        by_key = {land_key(*key): fact for key, fact in lands.items()}
         design = ctx.load_pcb()
 
         findings = []
@@ -141,13 +143,13 @@ class FabLand:
                 if part.lands:
                     no_mpn += 1
                 continue
-            key = (part.mpn, library_basename(part.footprint))
-            if key not in lands:
+            key = land_key(part.mpn, library_basename(part.footprint))
+            if key not in by_key:
                 # A fact recorded for one land says nothing about a part
                 # placed on a different one - see kforge.facts.load_lands.
                 no_fact += 1
                 continue
-            fact = lands[key]
+            fact = by_key[key]
             checked += 1
 
             oblique = _oblique_pads(part)

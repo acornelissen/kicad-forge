@@ -116,6 +116,11 @@ def _cmd_gate(args: argparse.Namespace) -> int:
         for o in recorded
         if o.board in shared and o.board not in names
     ]
+    # A repo fact still filed under its LCSC number is read; say how to
+    # move it, so it does not stay that way unnoticed.
+    from kforge.facts.identity import legacy_fact_warnings
+
+    warnings += legacy_fact_warnings(repo)
     skipped = [r.gate_id for r in results if r.status == "na"]
     ok = gates.shippable(results)
 
@@ -388,33 +393,37 @@ def _cmd_facts_show(args: argparse.Namespace) -> int:
             marker = "redundant" if c.redundant else "OVERRIDES kforge"
             print(f"  [{marker}] {c.detail}")
     elif args.what == "mating":
+        from kforge.facts.identity import sorted_facts
         from kforge.facts.mating import KICAD_LIBRARIES, load_mating_facts
 
-        for lcsc, fact in sorted(load_mating_facts(Path(args.repo)).items()):
-            print(f"{lcsc:<12} {fact.mpn:<20} takes {fact.what}")
-            print(f"             {fact.source}")
+        for fact in sorted_facts(load_mating_facts(Path(args.repo)).values()):
+            print(f"{fact.ident.listed}: takes {fact.what}")
+            print(f"  {fact.source}")
         for library, what in KICAD_LIBRARIES.items():
             print(f"{library + ':*':<33} takes {what} (KiCad's own library)")
     elif args.what == "bias":
         from kforge.facts.bias import load_bias_facts
+        from kforge.facts.identity import sorted_facts
 
         curves = load_bias_facts(Path(args.repo))
         if not curves:
             print("no DC-bias curves recorded yet")
-        for lcsc, curve in sorted(curves.items()):
+        for curve in sorted_facts(curves.values()):
             at = ", ".join(
                 f"{uf:.2g} uF at {v:g} V"
                 for v in (1.8, 3.3, 5.0)
                 if (uf := curve.uf_at(v)) is not None
             )
-            print(f"{lcsc:<12} {curve.mpn:<20} {curve.points[0][1]:g} uF; {at}")
-            print(f"             {curve.source}")
+            print(f"{curve.ident.listed}: {curve.points[0][1]:g} uF; {at}")
+            print(f"  {curve.source}")
     elif args.what == "parts":
+        from kforge.facts.identity import sorted_facts
         from kforge.facts.parts import load_part_facts
         from kforge.gates.sch_datasheet import _range, _span, _uh
 
-        for lcsc, fact in sorted(load_part_facts(Path(args.repo)).items()):
-            print(f"{lcsc:<12} {fact.mpn}  ({fact.source})")
+        for fact in sorted_facts(load_part_facts(Path(args.repo)).values()):
+            print(fact.ident.listed)
+            print(f"  {fact.source}")
             if fact.nothing_required:
                 print(f"  nothing required: {fact.nothing_required}")
             for rule in fact.rules:

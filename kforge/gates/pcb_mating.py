@@ -29,8 +29,8 @@ import itertools
 import math
 
 from kforge.facts import fact_conflicts
-from kforge.facts.mating import load_mating_facts, mates_with
-from kforge.gates.base import Context, Finding, finish, na
+from kforge.facts.mating import kicad_library_mates, load_mating_facts
+from kforge.gates.base import UNCHECKED_KEY, Context, Finding, finish, na
 from kforge.model.courtyard import EdgeIndex
 from kforge.model.vias import absolute_pad_center, absolute_point
 from kforge.model.zones import _point_in_ring
@@ -118,7 +118,32 @@ class PcbMating:
         for part in sorted(design.parts.values(), key=lambda p: p.ref):
             if part.dnp or not part.lands:
                 continue
-            what = mates_with(part.lcsc, part.footprint, facts)
+            found = facts.find(part)
+            if found.status == "conflict":
+                # Which fact holds, and so what goes in, is not this gate's
+                # to guess, nor an override's to settle.
+                findings.append(
+                    Finding(
+                        key=f"{UNCHECKED_KEY}:{part.ref}",
+                        detail=(
+                            f"{part.ref}: {found.detail}. Whether something "
+                            "mates with it was not checked"
+                        ),
+                    )
+                )
+                continue
+            what = found.fact.what if found.fact is not None else None
+            if found.doubt and found.fact is not None:
+                findings.append(
+                    Finding(
+                        key=f"identity:{part.ref}",
+                        detail=(
+                            f"{part.ref}: {found.doubt}. It was checked against "
+                            f"the fact for {found.fact.ident.label}"
+                        ),
+                    )
+                )
+            what = what or kicad_library_mates(part.footprint)
             if what is not None:
                 mating.append((part, what))
         if not mating and not findings:

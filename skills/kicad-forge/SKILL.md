@@ -78,7 +78,7 @@ check:
 
 1. **The brief** in `decisions.md`. Check: `kforge decisions lint`.
 2. **Blocks and the power tree,** as decisions. Check: the person's read.
-3. **Parts,** from the datasheet, with an LCSC number and MPN each, and
+3. **Parts,** from the datasheet, with a Manufacturer, MPN and LCSC number each, and
    a requirements fact in `kforge.facts/parts/` for every IC. Check:
    `kforge source search`, and prefer parts in `kforge facts show
    rotations`.
@@ -244,5 +244,5 @@ Every hardware session should leave kforge a little better.
   proposing a gate or command. A gate beats a note.
 - **A note now enforced?** Shorten it to a pointer at the gate.
 - **Something here was wrong?** Fix it at once and date the correction.
-- Keep it general: key on LCSC numbers and datasheet facts, never on one
-  board repo's private paths or names.
+- Keep it general: key on manufacturer and MPN, LCSC numbers and
+  datasheet facts, never on one board repo's private paths or names.

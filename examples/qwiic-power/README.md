@@ -60,8 +60,8 @@ C404027    extended   56,613   $0.0960  Texas Instruments  TLV75533PDBVR  ... 3.
 Two things made the regulator an easy choice, and both are facts kforge
 already holds. `kforge facts show rotations` lists C404027, so its
 placement angle at JLCPCB is measured, not guessed. And
-`kforge/facts/parts/C404027.toml` states what its datasheet requires
-around it, each rule with the page it comes from:
+`kforge/facts/parts/TI__TLV75533PDBVR.toml` states what its datasheet
+requires around it, each rule with the page it comes from:
 
 ```toml
 source = "TI TLV755P datasheet SBVS320D (November 2017, revised September 2024)"

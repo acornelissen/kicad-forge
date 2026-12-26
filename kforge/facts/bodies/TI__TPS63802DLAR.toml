@@ -1,0 +1,7 @@
+manufacturer = "Texas Instruments"
+mpn = "TPS63802DLAR"
+lcsc = "C2845237"
+# The outline gives 0.8 to 1.0; the fact is the middle.
+height_above_mm = 0.9
+source = "TI TPS63802 datasheet SLVSEU9D, p.35, DLA0010A package outline: height 0.8 to 1.0"
+verified_on = "2026-12-11"

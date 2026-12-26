@@ -437,10 +437,10 @@ def test_a_cap_rule_s_effective_minimum_is_a_number_above_zero(tmp_path):
     from kforge.facts.parts import read_part_fact
 
     head = (
-        'lcsc = "C100001"\nmpn = "X"\nsource = "X rev 1"\nverified_on = "2026-12-17"\n'
-        '[[require]]\npins = ["OUT"]\nwhy = "p1"\n'
+        'manufacturer = "ACME"\nmpn = "X"\nlcsc = "C100001"\nsource = "X rev 1"\n'
+        'verified_on = "2026-12-17"\n[[require]]\npins = ["OUT"]\nwhy = "p1"\n'
     )
-    path = tmp_path / "C100001.toml"
+    path = tmp_path / "ACME__X.toml"
     path.write_text(head + 'cap = { min_uf = 1.0, effective_uf = 0.5, to = "GND" }\n')
     assert read_part_fact(path).rules[0].effective_uf == 0.5
     for bad in ("0", "true", '"0.5"'):

@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from kforge import ForgeError
+from kforge.facts.identity import PartKey
 from kforge.facts.parts import load_part_facts, read_part_fact
 from kforge.gates.base import Context
 from kforge.gates.overrides import Override
@@ -13,8 +14,9 @@ from kforge.model import Design, Net
 
 # A regulator, as its datasheet might ask: a capacitor on the input and on
 # the output, an enable that must not float, and a mode pin tied to ground.
-REGULATOR = """lcsc = "C100001"
+REGULATOR = """manufacturer = "ACME"
 mpn = "REG33"
+lcsc = "C100001"
 source = "ACME REG33 datasheet rev C"
 verified_on = "2026-12-06"
 
@@ -43,20 +45,25 @@ why = "MODE low selects 3.3 V, p9"
 PINS = {"IN": "1", "GND": "2", "EN": "3", "OUT": "4", "MODE": "5"}
 
 
-def _repo(tmp_path, values, facts=None):
-    """A repo holding a schematic of these parts, each `ref: (value, lcsc)`,
-    and these part facts in its own kforge.facts/parts/."""
-    symbols = "".join(
+def _symbol(ref, value, lcsc=None, manufacturer=None, mpn=None):
+    fields = {"LCSC": lcsc, "Manufacturer": manufacturer, "MPN": mpn}
+    return (
         f'(symbol (lib_id "x:y") (property "Reference" "{ref}")'
         f' (property "Value" "{value}")'
-        + (f' (property "LCSC" "{lcsc}")' if lcsc else "")
+        + "".join(f' (property "{k}" "{v}")' for k, v in fields.items() if v)
         + ")"
-        for ref, (value, lcsc) in values.items()
     )
+
+
+def _repo(tmp_path, values, facts=None):
+    """A repo holding a schematic of these parts, each `ref: (value, lcsc)`
+    or `ref: (value, lcsc, manufacturer, mpn)`, and these part facts in its
+    own kforge.facts/parts/, each by the name of its file."""
+    symbols = "".join(_symbol(ref, *fields) for ref, fields in values.items())
     (tmp_path / "b.kicad_sch").write_text(f"(kicad_sch (version 20260306) {symbols})")
     folder = tmp_path / "kforge.facts" / "parts"
     folder.mkdir(parents=True, exist_ok=True)
-    for name, text in ({"C100001": REGULATOR} if facts is None else facts).items():
+    for name, text in ({"ACME__REG33": REGULATOR} if facts is None else facts).items():
         (folder / f"{name}.toml").write_text(text)
     return tmp_path
 
@@ -156,7 +163,7 @@ PULLED = REGULATOR.replace(
 
 
 def test_a_pull_up_is_a_resistor_to_the_named_pins_net(tmp_path):
-    facts = {"C100001": PULLED}
+    facts = {"ACME__REG33": PULLED}
     nets, values = _circuit(en="EN")
     r = _run(tmp_path, nets, values, facts)
     assert [f.key for f in r.findings] == ["U1:3:pull"]
@@ -172,7 +179,9 @@ def test_a_pull_up_is_a_resistor_to_the_named_pins_net(tmp_path):
     ]
 
 
-TWO_SUPPLIES = """lcsc = "C100002"
+TWO_SUPPLIES = """manufacturer = "ACME"
+mpn = "MCU1"
+lcsc = "C100002"
 source = "ACME MCU datasheet rev B"
 verified_on = "2026-12-06"
 
@@ -203,7 +212,7 @@ def _mcu(caps):
 def test_a_name_several_pins_share_asks_for_a_capacitor_each(tmp_path):
     """Two VDD pins, one 100 nF: one of the two has none of its own. A rail
     cannot be decoupled once for everything on it."""
-    facts = {"C100002": TWO_SUPPLIES}
+    facts = {"ACME__MCU1": TWO_SUPPLIES}
     r = _run(tmp_path, *_mcu(["100nF"]), facts)
     assert [f.key for f in r.findings] == ["U2:2:cap"]
     assert "2 such request(s) here and 1 capacitor(s)" in r.findings[0].detail
@@ -214,7 +223,7 @@ def test_a_name_several_pins_share_asks_for_a_capacitor_each(tmp_path):
 
 
 def test_a_capacitor_whose_value_cannot_be_read_is_named(tmp_path):
-    facts = {"C100002": TWO_SUPPLIES}
+    facts = {"ACME__MCU1": TWO_SUPPLIES}
     r = _run(tmp_path, *_mcu(["100nF", "DNP"]), facts)
     assert [f.key for f in r.findings] == ["U2:2:cap"]
     assert "could not read a capacitance from C2" in r.findings[0].detail
@@ -227,7 +236,10 @@ def test_a_part_with_no_fact_is_a_finding_that_can_be_accepted(tmp_path):
     values["U1"] = ("REG33", "C999999")
     r = _run(tmp_path, nets, values)
     assert [f.key for f in r.findings] == ["no-fact:C999999"]
-    assert "kforge.facts/parts/C999999.toml" in r.findings[0].detail
+    assert (
+        'kforge.facts/parts/<MAKER>__<MPN>.toml, with lcsc = "C999999"'
+        in r.findings[0].detail
+    )
 
     why = Override(
         gate="SCH-DATASHEET", key="no-fact:C999999", because="reviewed by hand, rev A",
@@ -251,7 +263,150 @@ def test_a_part_with_no_number_is_named_by_its_reference(tmp_path):
     values["U1"] = ("REG33", None)
     r = _run(tmp_path, nets, values)
     assert [f.key for f in r.findings] == ["no-fact:U1"]
-    assert "no LCSC number" in r.findings[0].detail
+    assert "no Manufacturer and MPN, nor an LCSC number" in r.findings[0].detail
+
+
+# --- how a part finds its fact: manufacturer and MPN, else LCSC number
+
+
+def test_a_part_finds_its_fact_by_manufacturer_and_mpn(tmp_path):
+    """No LCSC number on the board: the maker and MPN find the fact, the
+    maker however the board's library spells it."""
+    nets, values = _circuit()
+    values["U1"] = ("REG33", None, "Acme Inc.", "reg33")
+    r = _run(tmp_path, nets, values)
+    assert r.status == "pass", [f.detail for f in r.findings]
+    assert r.evidence.startswith("1 part(s) to check, 1 against a fact")
+
+
+def test_a_part_with_only_an_lcsc_number_finds_the_fact_that_carries_it(tmp_path):
+    """A board that names its parts by LCSC number alone keeps working."""
+    nets, values = _circuit()
+    assert values["U1"] == ("REG33", "C100001")
+    assert _run(tmp_path, nets, values).status == "pass"
+
+
+def test_fields_that_name_two_parts_are_refused_and_cannot_be_accepted(tmp_path):
+    """Its MPN says one part and its LCSC number another: which fact holds
+    is not the gate's to guess, nor an override's to settle."""
+    nets, values = _mcu(["100nF"])
+    more = _u1({"IN": "VIN", "GND": "GND", "EN": "VIN", "OUT": "V3V3", "MODE": "GND"})
+    nets += [_net(name, *(n for n, _ in pins)) for name, pins in more.items()]
+    values["U1"] = ("REG33", "C100002", "ACME", "REG33")
+    facts = {"ACME__REG33": REGULATOR, "ACME__MCU1": TWO_SUPPLIES}
+    r = _run(tmp_path, nets, values, facts)
+    assert "unchecked:U1" in [f.key for f in r.findings]
+    (finding,) = [f for f in r.findings if f.key == "unchecked:U1"]
+    assert "ACME MCU1" in finding.detail and "ACME REG33" in finding.detail
+    why = Override(
+        gate="SCH-DATASHEET", key="unchecked:U1", because="x", date="2026-12-26"
+    )
+    r = _run(tmp_path, nets, values, facts, overrides=[why])
+    assert r.status == "fail" and "unchecked:U1" in [f.key for f in r.findings]
+
+
+def test_a_maker_the_fact_does_not_name_finds_no_fact_and_says_why(tmp_path):
+    """Another maker's part of the same number has no fact; the finding says
+    how to tell kforge it is the same maker, if it is."""
+    nets, values = _circuit()
+    values["U1"] = ("REG33", None, "Other Corp", "REG33")
+    r = _run(tmp_path, nets, values)
+    assert [f.key for f in r.findings] == ["no-fact:OtherCorp__REG33"]
+    assert "only from ACME" in r.findings[0].detail
+    assert "manufacturers.toml" in r.findings[0].detail
+
+
+def test_an_mpn_that_disagrees_with_the_lcsc_number_is_a_finding(tmp_path):
+    """The board is bought by its LCSC number, so it is checked against
+    that number's fact; its MPN naming another part is said, not passed
+    over, and can be accepted with the reason."""
+    nets, values = _circuit()
+    values["U1"] = ("REG33", "C100001", None, "REG33-R7")
+    r = _run(tmp_path, nets, values)
+    assert [f.key for f in r.findings] == ["identity:U1"]
+    assert "its MPN is REG33-R7" in r.findings[0].detail
+    assert "checked against the fact for ACME REG33" in r.findings[0].detail
+    assert r.evidence.startswith("1 part(s) to check, 1 against a fact, 4 rule(s)")
+    why = Override(
+        gate="SCH-DATASHEET",
+        key="identity:U1",
+        because="the reel code",
+        date="2026-12-26",
+    )
+    assert _run(tmp_path, nets, values, overrides=[why]).status == "pass"
+
+
+def test_two_facts_carrying_one_lcsc_number_cannot_say_which(tmp_path):
+    nets, values = _circuit()
+    twin = REGULATOR.replace('"REG33"', '"REG33A"')
+    r = _run(tmp_path, nets, values, {"ACME__REG33": REGULATOR, "ACME__REG33A": twin})
+    assert [f.key for f in r.findings] == ["unchecked:U1"]
+    assert "ACME__REG33, ACME__REG33A" in r.findings[0].detail
+
+
+def test_an_mpn_without_its_manufacturer_finds_nothing(tmp_path):
+    nets, values = _circuit()
+    values["U1"] = ("REG33", None, None, "REG33")
+    r = _run(tmp_path, nets, values)
+    assert [f.key for f in r.findings] == ["no-fact:U1"]
+    assert "no Manufacturer field" in r.findings[0].detail
+
+
+def test_a_part_with_no_fact_names_the_file_its_fact_belongs_in(tmp_path):
+    nets, values = _circuit()
+    values["U1"] = ("REG33", None, "Texas Instruments", "TPS1/2")
+    r = _run(tmp_path, nets, values)
+    assert [f.key for f in r.findings] == ["no-fact:TI__TPS1_2"]
+    assert "kforge.facts/parts/TI__TPS1_2.toml" in r.findings[0].detail
+
+
+def test_a_repo_fact_filed_by_lcsc_number_is_still_read(tmp_path):
+    """A board repo's facts from before the re-key load, found through
+    their lcsc: a board must not stop checking because kforge moved."""
+    old = REGULATOR.replace('manufacturer = "ACME"\n', "")
+    r = _run(tmp_path, *_circuit(), {"C100001": old})
+    assert r.status == "pass", [f.detail for f in r.findings]
+    assert r.evidence == "1 part(s) to check, 1 against a fact, 4 rule(s)"
+    # Found by its MPN too, whoever the board says makes it.
+    nets, values = _circuit()
+    values["U1"] = ("REG33", None, "Acme Inc", "REG33")
+    assert _run(tmp_path, nets, values, {"C100001": old}).status == "pass"
+    # Found by its number as it always was: an MPN it does not give is not
+    # a doubt until the file is moved to its maker and MPN.
+    values["U1"] = ("REG33", "C100001", "Acme Inc", "REG33-Q1")
+    r = _run(tmp_path, nets, values, {"C100001": old})
+    assert r.status == "pass", [f.key for f in r.findings]
+
+
+def test_a_repo_fact_filed_by_lcsc_number_says_how_to_move_it(tmp_path):
+    from kforge.facts.identity import legacy_fact_warnings
+
+    old = REGULATOR.replace('manufacturer = "ACME"\n', "")
+    _repo(tmp_path, {}, {"C100001": old})
+    (warning,) = legacy_fact_warnings(tmp_path)
+    assert "kforge.facts/parts/C100001.toml" in warning
+    assert 'add manufacturer = "..."' in warning
+    assert "<MAKER>__REG33.toml" in warning
+
+
+def test_a_repo_fact_filed_by_lcsc_number_stands_in_for_the_shipped_one(
+    tmp_path, monkeypatch
+):
+    """As before the re-key: the repo's fact for an LCSC number replaces
+    the shipped fact carrying it, and the gate says so under the number."""
+    from kforge.facts import fact_conflicts
+
+    _shipped_regulator(tmp_path, monkeypatch)
+    old = WEAKER.replace('manufacturer = "ACME"\n', "")
+    nets, values = _circuit()
+    r = _run(tmp_path, nets, values, facts={"C100001": old})
+    (conflict,) = fact_conflicts(tmp_path)
+    assert conflict.key == "C100001" and not conflict.redundant
+    assert [f.key for f in r.findings] == ["fact:C100001"]
+    # Found by the shipped fact's maker and MPN as well.
+    values["U1"] = ("REG33", None, "ACME", "REG33")
+    r = _run(tmp_path, nets, values, facts={"C100001": old})
+    assert [f.key for f in r.findings] == ["fact:C100001"]
 
 
 def test_connectors_switches_and_two_pin_parts_are_not_asked_about(tmp_path):
@@ -265,25 +420,26 @@ def test_connectors_switches_and_two_pin_parts_are_not_asked_about(tmp_path):
 
 
 def test_a_fact_naming_a_pin_the_symbol_lacks_is_said_not_skipped(tmp_path):
-    facts = {"C100001": REGULATOR.replace('pins = ["EN"]', 'pins = ["ENABLE"]')}
+    facts = {"ACME__REG33": REGULATOR.replace('pins = ["EN"]', 'pins = ["ENABLE"]')}
     r = _run(tmp_path, *_circuit(), facts)
     assert [f.key for f in r.findings] == ["U1:ENABLE:pin"]
     assert "was not checked" in r.findings[0].detail
 
 
 def test_a_rule_can_name_a_pin_by_number(tmp_path):
-    facts = {"C100001": REGULATOR.replace('pins = ["EN"]', 'pins = ["3"]')}
+    facts = {"ACME__REG33": REGULATOR.replace('pins = ["EN"]', 'pins = ["3"]')}
     r = _run(tmp_path, *_circuit(en="unconnected-(U1-Pad3)"), facts)
     assert [f.key for f in r.findings] == ["U1:3:connected"]
 
 
 def test_a_part_that_needs_nothing_says_so_and_passes(tmp_path):
     fact = (
-        'lcsc = "C100001"\nsource = "ACME REG33 datasheet rev C"\n'
+        'manufacturer = "ACME"\nmpn = "REG33"\nlcsc = "C100001"\n'
+        'source = "ACME REG33 datasheet rev C"\n'
         'verified_on = "2026-12-06"\n'
         'nothing_required = "capacitors and enable pull are internal, p3"\n'
     )
-    r = _run(tmp_path, *_circuit(c_in=None, c_out=None), {"C100001": fact})
+    r = _run(tmp_path, *_circuit(c_in=None, c_out=None), {"ACME__REG33": fact})
     assert r.status == "pass"
 
 
@@ -307,7 +463,7 @@ def test_what_is_not_a_capacitance_is_not_guessed(value):
     assert capacitance_uf(value) is None
 
 
-def _fact_file(tmp_path, text, name="C100001.toml"):
+def _fact_file(tmp_path, text, name="ACME__REG33.toml"):
     path = tmp_path / name
     path.write_text(text)
     return path
@@ -315,7 +471,11 @@ def _fact_file(tmp_path, text, name="C100001.toml"):
 
 def test_a_fact_file_is_read(tmp_path):
     fact = read_part_fact(_fact_file(tmp_path, REGULATOR))
-    assert (fact.lcsc, fact.mpn) == ("C100001", "REG33")
+    assert (fact.ident.maker, fact.ident.mpn, fact.ident.lcsc) == (
+        "ACME",
+        "REG33",
+        "C100001",
+    )
     assert [r.kind for r in fact.rules] == ["cap", "cap", "connected", "tied"]
     assert (fact.rules[0].min_uf, fact.rules[0].to) == (1.0, "GND")
 
@@ -330,7 +490,9 @@ def test_a_fact_file_is_read(tmp_path):
         (('cap = { min_uf = 1.0, to = "GND" }', 'cap = { to = "GND" }'), "min_uf"),
         (("min_uf = 1.0", "min_uf = 0"), "above 0"),
         (('tied = "GND"', 'tied = "GND"\nnote = "x"'), "unknown key"),
-        (('lcsc = "C100001"', 'lcsc = "C7"'), "named for"),
+        (('mpn = "REG33"', 'mpn = "REG34"'), "name it ACME__REG34.toml"),
+        (('lcsc = "C100001"', 'lcsc = "100001"'), "not an LCSC part number"),
+        (('manufacturer = "ACME"\n', ""), "needs manufacturer"),
     ],
 )
 def test_a_fact_that_cannot_be_trusted_or_read_one_way_is_refused(
@@ -343,7 +505,10 @@ def test_a_fact_that_cannot_be_trusted_or_read_one_way_is_refused(
 
 
 def test_a_fact_with_no_rules_must_say_nothing_is_required(tmp_path):
-    bare = 'lcsc = "C100001"\nsource = "x"\nverified_on = "2026-12-06"\n'
+    bare = (
+        'manufacturer = "ACME"\nmpn = "REG33"\nsource = "x"\n'
+        'verified_on = "2026-12-06"\n'
+    )
     with pytest.raises(ForgeError, match="nothing_required"):
         read_part_fact(_fact_file(tmp_path, bare))
 
@@ -353,16 +518,16 @@ def test_a_repos_own_fact_replaces_the_shipped_one(tmp_path, monkeypatch):
 
     shipped = tmp_path / "shipped"
     (shipped / "parts").mkdir(parents=True)
-    (shipped / "parts" / "C100001.toml").write_text(REGULATOR)
+    (shipped / "parts" / "ACME__REG33.toml").write_text(REGULATOR)
     monkeypatch.setattr(facts, "_root", lambda: shipped)
     repo = tmp_path / "board"
     (repo / "kforge.facts" / "parts").mkdir(parents=True)
-    assert len(load_part_facts(repo)["C100001"].rules) == 4
-    (repo / "kforge.facts" / "parts" / "C100001.toml").write_text(
+    assert len(load_part_facts(repo)[PartKey("ACME", "REG33")].rules) == 4
+    (repo / "kforge.facts" / "parts" / "ACME__REG33.toml").write_text(
         REGULATOR.split("[[require]]")[0]
         + '[[require]]\npins = ["EN"]\nconnected = true\nwhy = "p12"\n'
     )
-    assert len(load_part_facts(repo)["C100001"].rules) == 1
+    assert len(load_part_facts(repo)[PartKey("ACME", "REG33")].rules) == 1
 
 
 def _shipped_regulator(tmp_path, monkeypatch):
@@ -370,7 +535,7 @@ def _shipped_regulator(tmp_path, monkeypatch):
 
     shipped = tmp_path / "shipped"
     (shipped / "parts").mkdir(parents=True)
-    (shipped / "parts" / "C100001.toml").write_text(REGULATOR)
+    (shipped / "parts" / "ACME__REG33.toml").write_text(REGULATOR)
     monkeypatch.setattr(facts, "_root", lambda: shipped)
 
 
@@ -387,21 +552,21 @@ def test_a_repos_fact_that_asks_for_something_else_is_said(tmp_path, monkeypatch
 
     _shipped_regulator(tmp_path, monkeypatch)
     nets, values = _circuit()
-    r = _run(tmp_path, nets, values, facts={"C100001": WEAKER})
+    r = _run(tmp_path, nets, values, facts={"ACME__REG33": WEAKER})
     (conflict,) = fact_conflicts(tmp_path)
     assert conflict.kind == "part" and not conflict.redundant
     assert r.status == "fail"
     (finding,) = r.findings
-    assert finding.key == "fact:C100001"
+    assert finding.key == "fact:ACME__REG33"
     assert "rev A" in finding.detail and "rev C" in finding.detail
     assert "being used" in finding.detail
 
     why = Override(
-        gate="SCH-DATASHEET", key="fact:C100001", because="rev A silicon, rev A sheet",
+        gate="SCH-DATASHEET", key="fact:ACME__REG33", because="rev A silicon, rev A sheet",
         date="2026-12-08",
     )  # fmt: skip
-    r = _run(tmp_path, nets, values, facts={"C100001": WEAKER}, overrides=[why])
-    assert r.status == "pass" and [f.key for f in r.accepted] == ["fact:C100001"]
+    r = _run(tmp_path, nets, values, facts={"ACME__REG33": WEAKER}, overrides=[why])
+    assert r.status == "pass" and [f.key for f in r.accepted] == ["fact:ACME__REG33"]
 
 
 def test_a_repos_copy_of_a_shipped_fact_is_said_too(tmp_path, monkeypatch):
@@ -412,13 +577,14 @@ def test_a_repos_copy_of_a_shipped_fact_is_said_too(tmp_path, monkeypatch):
     _shipped_regulator(tmp_path, monkeypatch)
     nets, values = _circuit()
     reworded = REGULATOR.replace("input capacitor, section 8.1, p19", "C_IN, p19")
-    r = _run(tmp_path, nets, values, facts={"C100001": reworded})
+    r = _run(tmp_path, nets, values, facts={"ACME__REG33": reworded})
     (conflict,) = fact_conflicts(tmp_path)
     assert conflict.kind == "part" and conflict.redundant
     (finding,) = r.findings
-    assert finding.key == "fact:C100001"
+    assert finding.key == "fact:ACME__REG33"
     assert (
-        "same" in finding.detail and "kforge.facts/parts/C100001.toml" in finding.detail
+        "same" in finding.detail
+        and "kforge.facts/parts/ACME__REG33.toml" in finding.detail
     )
 
 
@@ -428,15 +594,15 @@ def test_a_fact_only_the_repo_has_is_no_conflict(tmp_path, monkeypatch):
     _shipped_regulator(tmp_path, monkeypatch)
     nets, values = _circuit()
     values["U1"] = ("REG33", "C100002")
-    other = REGULATOR.replace("C100001", "C100002")
-    r = _run(tmp_path, nets, values, facts={"C100002": other})
+    other = REGULATOR.replace("C100001", "C100002").replace('"REG33"', '"REG34"')
+    r = _run(tmp_path, nets, values, facts={"ACME__REG34": other})
     assert fact_conflicts(tmp_path) == ()
     assert r.status == "pass"
 
 
 def test_every_shipped_part_fact_reads(tmp_path):
-    for lcsc, fact in load_part_facts().items():
-        assert fact.lcsc == lcsc and fact.source and fact.verified_on
+    for key, fact in load_part_facts().items():
+        assert fact.ident.key == key and fact.source and fact.verified_on
 
 
 # --- a resistor's value, a series resistor, and a pin that must stay free
@@ -445,7 +611,7 @@ def test_every_shipped_part_fact_reads(tmp_path):
 def _with(rule: str) -> dict:
     """A fact for U1 holding only this rule."""
     head = REGULATOR.split("[[require]]")[0]
-    return {"C100001": head + "[[require]]\n" + rule}
+    return {"ACME__REG33": head + "[[require]]\n" + rule}
 
 
 RANGED = _with(
@@ -619,18 +785,18 @@ def test_what_is_not_a_resistance_is_not_guessed(value):
 def test_a_resistance_rule_that_cannot_be_read_one_way_is_refused(
     tmp_path, rule, message
 ):
-    text = _with(f'pins = ["EN"]\n{rule}\nwhy = "p1"\n')["C100001"]
+    text = _with(f'pins = ["EN"]\n{rule}\nwhy = "p1"\n')["ACME__REG33"]
     with pytest.raises(ForgeError, match=message):
         read_part_fact(_fact_file(tmp_path, text))
 
 
 def test_a_fact_with_the_new_rules_is_read(tmp_path):
     text = (
-        RANGED["C100001"]
+        RANGED["ACME__REG33"]
         + "\n[[require]]\n"
-        + SERIES["C100001"].split("[[require]]\n")[1]
+        + SERIES["ACME__REG33"].split("[[require]]\n")[1]
         + "\n[[require]]\n"
-        + FREE["C100001"].split("[[require]]\n")[1]
+        + FREE["ACME__REG33"].split("[[require]]\n")[1]
     )
     fact = read_part_fact(_fact_file(tmp_path, text))
     assert [r.kind for r in fact.rules] == ["pull", "series", "unconnected"]
@@ -705,7 +871,7 @@ def test_a_minimum_can_be_met_by_capacitors_together(tmp_path):
 
 
 def test_without_together_one_capacitor_must_meet_the_minimum(tmp_path):
-    alone = {"C100001": TOGETHER["C100001"].replace(", together = true", "")}
+    alone = {"ACME__REG33": TOGETHER["ACME__REG33"].replace(", together = true", "")}
     nets, values = _circuit(c_in="1uF", extra=[("C9", "2.2uF", "VIN", "GND")])
     assert [f.key for f in _run(tmp_path, nets, values, alone).findings] == ["U1:1:cap"]
 
@@ -863,7 +1029,7 @@ def test_a_condition_on_a_pin_the_symbol_lacks_is_said_not_skipped(tmp_path):
     ],
 )  # fmt: skip
 def test_a_new_rule_that_cannot_be_read_one_way_is_refused(tmp_path, rule, message):
-    text = _with(f'pins = ["OUT"]\n{rule}\nwhy = "p1"\n')["C100001"]
+    text = _with(f'pins = ["OUT"]\n{rule}\nwhy = "p1"\n')["ACME__REG33"]
     with pytest.raises(ForgeError, match=message):
         read_part_fact(_fact_file(tmp_path, text))
 
@@ -891,8 +1057,9 @@ DERATED = _with(
     'pins = ["OUT"]\ncap = { min_uf = 4.7, effective_uf = 4.0, to = "GND" }\n'
     'why = "C_OUT 4 uF effective after derating, p19"\n'
 )
-CURVE = """lcsc = "C1525"
+CURVE = """manufacturer = "ACME"
 mpn = "CAP106"
+lcsc = "C1525"
 source = "ACME CAP106 DC-bias curve, 25 C"
 verified_on = "2026-12-17"
 points = [[0, 10.0], [3.3, 4.0], [5.0, 2.5]]
@@ -906,7 +1073,7 @@ def _derated(
     if curve is not None:
         folder = tmp_path / "kforge.facts" / "bias"
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / "C1525.toml").write_text(curve)
+        (folder / "ACME__CAP106.toml").write_text(curve)
     if volts is not None:
         (tmp_path / "kforge.toml").write_text(volts.replace("VOUT", vout))
     nets, values = _circuit(c_out=c_out)
@@ -954,11 +1121,39 @@ def test_a_net_without_a_declared_voltage_is_named_and_can_be_accepted(tmp_path)
     assert r.status == "pass" and [f.key for f in r.accepted] == ["volts:V3V3"]
 
 
+def test_a_capacitor_finds_its_curve_by_maker_and_mpn(tmp_path):
+    """C2 with no LCSC number, named by its maker and MPN, is derated."""
+    folder = tmp_path / "kforge.facts" / "bias"
+    folder.mkdir(parents=True)
+    (folder / "ACME__CAP106.toml").write_text(CURVE)
+    (tmp_path / "kforge.toml").write_text(VOLTS.replace("VOUT", "3.3"))
+    nets, values = _circuit(c_out="10uF")
+    values["C2"] = ("10uF", None, "ACME", "CAP106")
+    r = _run(tmp_path, nets, values, DERATED)
+    assert r.status == "pass", [f.detail for f in r.findings]
+    assert r.evidence.endswith("; 1 capacitor(s) derated for DC bias")
+
+
+def test_a_capacitor_whose_mpn_disagrees_with_its_curve_is_said(tmp_path):
+    folder = tmp_path / "kforge.facts" / "bias"
+    folder.mkdir(parents=True)
+    (folder / "ACME__CAP106.toml").write_text(CURVE)
+    (tmp_path / "kforge.toml").write_text(VOLTS.replace("VOUT", "3.3"))
+    nets, values = _circuit(c_out="10uF")
+    values["C2"] = ("10uF", "C1525", None, "CAP999")
+    r = _run(tmp_path, nets, values, DERATED)
+    assert [f.key for f in r.findings] == ["identity:bias:C2"]
+    assert "its MPN is CAP999" in r.findings[0].detail
+
+
 def test_a_capacitor_without_a_curve_is_named(tmp_path):
     r = _derated(tmp_path, curve=None)
     assert [f.key for f in r.findings] == ["bias:C1525"]
     assert "C2 (C1525) has no DC-bias curve fact" in r.findings[0].detail
-    assert "kforge.facts/bias/C1525.toml" in r.findings[0].detail
+    assert (
+        'kforge.facts/bias/<MAKER>__<MPN>.toml, with lcsc = "C1525"'
+        in r.findings[0].detail
+    )
 
 
 def test_a_curve_that_stops_short_of_the_voltage_is_not_extended(tmp_path):
@@ -982,9 +1177,11 @@ def test_capacitors_together_are_derated_one_by_one(tmp_path):
     )
     folder = tmp_path / "kforge.facts" / "bias"
     folder.mkdir(parents=True)
-    (folder / "C1525.toml").write_text(CURVE)
-    (folder / "C25804.toml").write_text(
-        CURVE.replace("C1525", "C25804").replace("4.0]", "3.0]")
+    (folder / "ACME__CAP106.toml").write_text(CURVE)
+    (folder / "ACME__CAP107.toml").write_text(
+        CURVE.replace("C1525", "C25804")
+        .replace('"CAP106"', '"CAP107"')
+        .replace("4.0]", "3.0]")
     )
     (tmp_path / "kforge.toml").write_text(VOLTS.replace("VOUT", "3.3"))
     # 4 uF and 3 uF left: 7 together, enough. One alone is not.
@@ -1001,12 +1198,12 @@ def test_a_repo_s_curve_that_shadows_a_shipped_one_says_so(tmp_path, monkeypatch
 
     shipped = tmp_path / "shipped"
     (shipped / "bias").mkdir(parents=True)
-    (shipped / "bias" / "C1525.toml").write_text(CURVE)
+    (shipped / "bias" / "ACME__CAP106.toml").write_text(CURVE)
     monkeypatch.setattr(facts, "_root", lambda: shipped)
     repo = tmp_path / "repo"
     repo.mkdir()
     r = _derated(repo, curve=CURVE.replace("4.0]", "5.0]"))
-    assert [f.key for f in r.findings] == ["fact:bias:C1525"]
+    assert [f.key for f in r.findings] == ["fact:bias:ACME__CAP106"]
     assert "The repo's is being used" in r.findings[0].detail
 
 
@@ -1015,7 +1212,7 @@ def test_a_capacitor_without_a_curve_that_cannot_decide_the_rule_is_let_be(tmp_p
     # rule on its own, and C9 could not meet it.
     folder = tmp_path / "kforge.facts" / "bias"
     folder.mkdir(parents=True)
-    (folder / "C1525.toml").write_text(CURVE)
+    (folder / "ACME__CAP106.toml").write_text(CURVE)
     (tmp_path / "kforge.toml").write_text(VOLTS.replace("VOUT", "3.3"))
     nets, values = _circuit(c_out="10uF", extra=[("C9", "100nF", "V3V3", "GND")])
     r = _run(tmp_path, nets, values, DERATED)
@@ -1039,11 +1236,12 @@ def test_a_nominal_rule_and_a_derated_rule_share_capacitors_so_both_are_met(tmp_
     )
     folder = tmp_path / "kforge.facts" / "bias"
     folder.mkdir(parents=True)
-    (folder / "C1525.toml").write_text(
+    (folder / "ACME__CAP106.toml").write_text(
         CURVE.replace("10.0", "1.0").replace("4.0]", "0.73]").replace("2.5]", "0.55]")
     )
-    (folder / "C25804.toml").write_text(
+    (folder / "ACME__CAP107.toml").write_text(
         CURVE.replace("C1525", "C25804")
+        .replace('"CAP106"', '"CAP107"')
         .replace("10.0", "4.7")
         .replace("4.0]", "1.7]")
         .replace("2.5]", "1.0]")
@@ -1085,7 +1283,7 @@ def _held(tmp_path, en_net, extra_nets=(), values=()):
     nets = [net(name, *nodes) for name, nodes in typed.items()]
     parts = {"U1": ("REG33", "C100001"), "C1": ("1uF", "C1525"),
              "C2": ("1uF", "C1525"), **dict(values)}  # fmt: skip
-    return _run(tmp_path, nets, parts, facts={"C100001": HELD})
+    return _run(tmp_path, nets, parts, facts={"ACME__REG33": HELD})
 
 
 def test_an_enable_only_a_switch_reaches_is_not_held(tmp_path):

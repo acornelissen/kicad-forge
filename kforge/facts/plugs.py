@@ -6,11 +6,13 @@ parts, then had no room for the antenna's U.FL plug on the module or the
 cell's plug in its socket. `kforge board step` adds each fitted part's
 plug from its fact, as a solid of its own beside the parts.
 
-One file per part, kforge/facts/plugs/<LCSC>.toml. A plug that turns on its
-post, like a U.FL, sweeps a cylinder about it:
+One file per part, kforge/facts/plugs/<MAKER>__<MPN>.toml, named as
+kforge.facts.identity says. A plug that turns on its post, like a U.FL,
+sweeps a cylinder about it:
 
-    lcsc = "C..."
+    manufacturer = "..."      # as the datasheet names the maker
     mpn = "..."
+    lcsc = "C..."             # optional, as are digikey and mouser
     footprint = "..."         # the footprint axis_mm is measured in
     kind = "turns"
     axis_mm = [6.0, -7.14]    # the post, from the body's centre
@@ -44,11 +46,18 @@ from typing import Any
 
 from kforge import ForgeError
 from kforge.config import read_toml
-from kforge.facts import _root, overlay_root
+from kforge.facts.identity import (
+    IDENTITY_KEYS,
+    FactIndex,
+    Makers,
+    PartId,
+    load_index,
+    load_makers,
+    read_part_id,
+)
 
-_COMMON = {
-    "lcsc", "mpn", "footprint", "kind", "base_mm", "height_mm", "source",
-    "verified_on",
+_COMMON = IDENTITY_KEYS | {
+    "footprint", "kind", "base_mm", "height_mm", "source", "verified_on",
 }  # fmt: skip
 _KINDS = {
     "turns": _COMMON | {"axis_mm", "reach_mm"},
@@ -59,8 +68,7 @@ SIDES = ("+x", "-x", "+y", "-y")
 
 @dataclass(frozen=True)
 class PlugFact:
-    lcsc: str
-    mpn: str
+    ident: PartId
     footprint: str
     kind: str  # "turns" | "fixed"
     base_mm: float
@@ -93,7 +101,7 @@ def _size(data: dict, key: str, where: str) -> float:
     return value
 
 
-def _read(path: Path) -> PlugFact:
+def read_plug_fact(path: Path, makers: Makers | None = None) -> PlugFact:
     where = str(path)
     data = read_toml(path)
     kind = data.get("kind")
@@ -102,7 +110,8 @@ def _read(path: Path) -> PlugFact:
     unknown = set(data) - _KINDS[kind]
     if unknown:
         raise ForgeError(f"{where}: unknown key(s) {sorted(unknown)}")
-    for key in ("lcsc", "mpn", "footprint", "source", "verified_on"):
+    ident = read_part_id(data, path, makers or load_makers(), "plug")
+    for key in ("footprint", "source", "verified_on"):
         if not str(data.get(key, "")).strip():
             raise ForgeError(
                 f"{where}: needs {key}"
@@ -112,16 +121,12 @@ def _read(path: Path) -> PlugFact:
                     else ""
                 )
             )
-    lcsc = str(data["lcsc"]).strip()
-    if path.stem != lcsc:
-        raise ForgeError(f"{where}: is for {lcsc}, so name the file {lcsc}.toml")
     base = _length(data, "base_mm", where, 0.0)
     height = _size(data, "height_mm", where)
     if height <= base:
         raise ForgeError(f"{where}: height_mm must be above base_mm")
     common: dict[str, Any] = {
-        "lcsc": lcsc,
-        "mpn": str(data["mpn"]).strip(),
+        "ident": ident,
         "footprint": str(data["footprint"]).strip(),
         "kind": kind,
         "base_mm": base,
@@ -156,22 +161,7 @@ def _read(path: Path) -> PlugFact:
     )
 
 
-def _from(folder) -> dict[str, PlugFact]:
-    if not folder.is_dir():
-        return {}
-    facts = {}
-    for entry in sorted(folder.iterdir(), key=lambda p: p.name):
-        if entry.name.endswith(".toml"):
-            fact = _read(Path(str(entry)))
-            facts[fact.lcsc] = fact
-    return facts
-
-
-def load_plugs(repo: Path | None = None) -> dict[str, PlugFact]:
-    """Every plug fact kforge ships, overlaid with the repo's own, by LCSC
-    number."""
-    merged = _from(_root() / "plugs")
-    overlay = overlay_root(repo)
-    if overlay is not None:
-        merged.update(_from(overlay / "plugs"))
-    return merged
+def load_plugs(repo: Path | None = None) -> FactIndex[PlugFact]:
+    """Every plug fact kforge ships, overlaid with the repo's own, by
+    manufacturer and MPN. FactIndex.find() finds a board part's."""
+    return load_index("plug", "plugs", read_plug_fact, repo)

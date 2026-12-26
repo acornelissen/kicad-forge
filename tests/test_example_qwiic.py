@@ -76,8 +76,13 @@ def test_every_ic_on_the_board_has_a_shipped_part_fact():
     """The tutorial says kforge already holds the regulator's datasheet
     requirements. It must."""
     from kforge.facts.parts import load_part_facts
+    from kforge.sch.read import load_hierarchy, to_design
 
-    assert "C404027" in load_part_facts()
+    parts = to_design(load_hierarchy(EXAMPLE / "qwiic-power.kicad_sch")).parts
+    (regulator,) = [p for p in parts.values() if p.lcsc == "C404027"]
+    found = load_part_facts().find(regulator)
+    assert found.status == "ok" and found.fact is not None
+    assert found.fact.ident.label == "Texas Instruments TLV75533PDBVR"
 
 
 def test_the_readme_names_only_tasks_the_board_has():

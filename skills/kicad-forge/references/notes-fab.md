@@ -251,13 +251,3 @@ case.
   goes yourself, with its length budget: a cable's datasheet length runs
   from connector to the far part's edge, and its exit point along that
   edge may not be dimensioned at all (Kyocera AVX W3).
-
-### Check same-net spacing on the finished copper
-
-A clean clearance report can hide a thin slot between tracks on the same
-net. [JLCPCB](https://jlcpcb.com/capabilities/pcb-capabilities) lists
-0.25 mm for same-net track spacing. Two parallel power tracks 0.7925 mm
-apart on centre, 0.40 and 0.80 mm wide, left only 0.1925 mm between
-edges. Widening the short branch to 1.05 mm made them overlap by
-0.1325 mm. Check the plotted union including pads and pours before
-changing a route. Refill and run clearance checks again.

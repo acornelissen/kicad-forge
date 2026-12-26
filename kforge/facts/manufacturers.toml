@@ -1,0 +1,95 @@
+# The manufacturers part, body, plug, bias and mating facts are filed
+# under, by token.
+#
+# A fact is named <TOKEN>__<MPN>.toml (kforge/facts/identity.py). The token
+# is letters and digits only: a short name the maker is known by. `name` is
+# the maker's name; `aliases` are the other names a board's Manufacturer
+# field may give it. Case, punctuation and a trailing "Inc", "Ltd" and the
+# like are ignored, and a name in brackets or after a slash counts on its
+# own, so "Hirose(HRS)" matches "Hirose" and "HRS".
+#
+# Each alias here is either a name the maker uses on its own datasheets,
+# or the name JLCPCB's parts catalogue gives it (componentBrandEn, looked
+# up by LCSC number on 2026-12-26), which is what a board whose library
+# came from EasyEDA carries. A board repo adds names, or makers of its own,
+# in its kforge.facts/manufacturers.toml, in the same form.
+
+[Abracon]
+name = "Abracon"
+aliases = ["Abracon LLC"]
+
+[ADI]
+name = "Analog Devices"
+# Maxim Integrated has been part of Analog Devices since 2021; JLCPCB
+# lists Maxim parts as "Analog Devices Inc./Maxim Integrated".
+aliases = ["Analog Devices Inc./Maxim Integrated", "Maxim Integrated", "Maxim"]
+
+[AOS]
+name = "Alpha & Omega Semiconductor"
+aliases = ["Alpha & Omega Semicon", "Alpha and Omega Semiconductor"]
+
+[Espressif]
+name = "Espressif Systems"
+aliases = ["Espressif"]
+
+[Hirose]
+name = "Hirose Electric"
+aliases = ["Hirose", "HRS(Hirose)"]
+
+[ISSI]
+name = "Integrated Silicon Solution"
+# Lumissil Microsystems is ISSI's brand for its LED drivers; their
+# datasheets carry Lumissil's name and JLCPCB lists them under ISSI.
+aliases = ["ISSI(Integrated Silicon Solution)", "Lumissil Microsystems", "Lumissil"]
+
+[LiteOn]
+name = "Lite-On"
+aliases = ["Lite-On Technology"]
+
+[Megastar]
+name = "Megastar"
+
+[MicroCrystal]
+name = "Micro Crystal"
+aliases = ["Micro Crystal AG"]
+
+[Molex]
+name = "Molex"
+
+[Murata]
+name = "Murata Manufacturing"
+aliases = ["Murata", "Murata Electronics"]
+
+[Nexperia]
+name = "Nexperia"
+
+[Nordic]
+name = "Nordic Semiconductor"
+aliases = ["Nordic Semicon"]
+
+[RaspberryPi]
+name = "Raspberry Pi"
+aliases = ["Raspberry Pi Ltd"]
+
+[SEMCO]
+name = "Samsung Electro-Mechanics"
+
+[ShouHan]
+name = "SHOU HAN"
+
+[ST]
+name = "STMicroelectronics"
+
+[TI]
+name = "Texas Instruments"
+
+[Vishay]
+name = "Vishay Intertechnology"
+aliases = ["Vishay Intertech", "Vishay Siliconix", "Vishay"]
+
+[Yageo]
+name = "Yageo"
+
+[YXC]
+name = "YXC Crystal Oscillators"
+aliases = ["YXC"]

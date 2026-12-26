@@ -1,0 +1,23 @@
+manufacturer = "Nexperia"
+mpn = "74LVC1G17GM,115"
+lcsc = "C548294"
+source = "Nexperia 74LVC1G17 Single Schmitt trigger buffer, Rev. 16 (12 July 2024)"
+verified_on = "2026-12-24"
+
+# The GM variant is XSON6 (SOT886), Table 1 p2. Use the XSON6 column
+# of Table 3 p3. Pins 1 and 5 are n.c. and pin 4 is the output Y.
+
+[[require]]
+pins = ["6"]
+connected = true
+why = "VCC supplies the buffer (Table 3 p3, Table 6 p5)"
+
+[[require]]
+pins = ["3"]
+connected = true
+why = "GND provides the 0 V reference (Table 3 p3)"
+
+[[require]]
+pins = ["2"]
+connected = true
+why = "A is the sole data input and needs a defined logic level for Y to follow it (Table 3 p3, Table 4 p4)"

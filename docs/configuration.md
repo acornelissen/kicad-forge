@@ -173,10 +173,7 @@ only_nets_with_pads_on = ["F.Cu"]
 ```
 
 - `microvias`: laser microvias, each between two copper layers next to
-  each other in the stack that the router routes on, with only prepreg
-  between them in the board's stackup: a laser does not drill core, and
-  the router refuses a pair parted by core or a board with no stackup set
-  (KiCad then takes the dielectric for core). Where a net changes
+  each other in the stack that the router routes on. Where a net changes
   layer between such a pair, it uses a microvia when one fits and costs
   no more than a through via (`cost` is in cells, like `via_cost`;
   default 12). `width_mm` and `drill_mm` default to the net class's

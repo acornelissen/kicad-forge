@@ -134,6 +134,61 @@ def test_land_facts_overlay_the_same_way(tmp_path, monkeypatch):
     assert conflict.kind == "land" and not conflict.redundant
 
 
+_LAND = (
+    'mpn = "{mpn}"\nfootprint = "LED-ipc"\npad_count = 1\n'
+    'pads = [[0.0, 0.0, {sx}, 0.28]]\nsource = "{source}"\n'
+    'verified_on = "2026-08-20"\n'
+)
+
+
+def test_two_land_facts_whose_mpns_differ_only_in_case_are_refused(
+    tmp_path, monkeypatch
+):
+    """A board's MPN is matched without case, so two facts for one MPN in
+    two cases on one footprint would each claim the part: nothing says
+    which is right."""
+    root = _shipped(tmp_path, monkeypatch)
+    (root / "lands" / "a.toml").write_text(
+        _LAND.format(mpn="XL-A", sx=0.24, source="p1")
+    )
+    (root / "lands" / "b.toml").write_text(
+        _LAND.format(mpn="xl-a", sx=0.3, source="p2")
+    )
+    with pytest.raises(ForgeError, match="two land facts for XL-A on LED-ipc"):
+        load_lands(None)
+
+
+def test_two_land_facts_whose_mpns_differ_only_in_punctuation_are_refused(
+    tmp_path, monkeypatch
+):
+    root = _shipped(tmp_path, monkeypatch)
+    (root / "lands" / "a.toml").write_text(
+        _LAND.format(mpn="XL-A", sx=0.24, source="p1")
+    )
+    (root / "lands" / "b.toml").write_text(
+        _LAND.format(mpn="XL A", sx=0.3, source="p2")
+    )
+    with pytest.raises(ForgeError, match="two land facts for XL-A on LED-ipc"):
+        load_lands(None)
+
+
+def test_a_repo_land_fact_replaces_the_shipped_one_in_another_case(
+    tmp_path, monkeypatch
+):
+    root = _shipped(tmp_path, monkeypatch)
+    (root / "lands" / "a.toml").write_text(
+        _LAND.format(mpn="XL-A", sx=0.24, source="p1")
+    )
+    repo = tmp_path / "board"
+    d = repo / "kforge.facts" / "lands"
+    d.mkdir(parents=True)
+    (d / "a.toml").write_text(_LAND.format(mpn="xl-a", sx=0.3, source="here"))
+    lands = load_lands(repo)
+    assert list(lands) == [("xl-a", "LED-ipc")]
+    (conflict,) = fact_conflicts(repo)
+    assert conflict.kind == "land" and not conflict.redundant
+
+
 def test_conflicts_are_stable_and_sorted(tmp_path, monkeypatch):
     _shipped(tmp_path, monkeypatch)
     repo = tmp_path / "board"

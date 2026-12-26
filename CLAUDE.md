@@ -9,7 +9,10 @@ kicad-forge is a shared toolset for KiCad board repos: a pipeline from an
 idea to a fab package, used by an agent and a person together. It is not
 tooling for any one project's boards, and that shapes real decisions:
 
-- Facts key on an LCSC part number, which is the same everywhere.
+- Facts key on what they are about: a datasheet fact (part, body, plug,
+  DC-bias, mating) on manufacturer + MPN, carrying its LCSC and other
+  distributor numbers; a rotation on its LCSC part number, since it
+  measures EasyEDA's drawing; a land on MPN + footprint.
 - Generators that work from a datasheet take its dimensions as parameters.
 - A check must work on any board, not only the one that motivated it.
 - Code, comments and docs should read well to someone who has never seen

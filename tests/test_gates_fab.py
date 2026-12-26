@@ -586,6 +586,35 @@ def test_land_mismatch_found(tmp_path, monkeypatch):
     assert r.status == "fail" and r.findings[0].key == "U2"
 
 
+def test_land_fact_matches_an_mpn_written_in_another_case(tmp_path, monkeypatch):
+    """Catalogues do not agree on an MPN's case (LCSC has Micro Crystal's
+    32.768kHz and 32.768KHZ), so a board's MPN in another case than its
+    fact's must still find it, not be counted as having no fact."""
+    import kforge.gates.fab_land as mod
+
+    fact = LandFact(
+        mpn="tps61165dbvr",
+        footprint="SOT-23-6",
+        pad_count=1,
+        pads=((-1.3, -0.95, 0.9, 0.7),),  # sx differs: 0.9 vs 0.6
+        source="datasheet rev C fig 8",
+        verified_on="2026-08-14",
+    )
+    monkeypatch.setattr(
+        mod, "load_lands", lambda repo=None: {("tps61165dbvr", "SOT-23-6"): fact}
+    )
+    r = FabLand().run(Context(repo=tmp_path, pcb=_pcb(tmp_path)))
+    assert r.status == "fail" and r.findings[0].key == "U2"
+
+
+def test_a_land_key_ignores_punctuation_in_the_mpn():
+    from kforge.facts import land_key
+
+    assert land_key("104031-0811", "SD") == land_key("1040310811", "SD")
+    assert land_key("FH34SRJ-6S-0.5SH(50)", "F") == land_key("fh34srj6s05sh50", "F")
+    assert land_key("A1", "F") != land_key("A1", "G")
+
+
 def test_land_check_needs_an_mpn_on_the_part(tmp_path, monkeypatch):
     """Land facts come from datasheets, so a part that never says which
     manufacturer part it is cannot be checked against one. Silently passing

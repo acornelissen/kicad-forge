@@ -19,6 +19,7 @@ from kforge.facts import (
     rotation_fact_filename,
 )
 from kforge.facts.bias import load_bias_facts, read_bias_fact
+from kforge.facts.identity import load_makers
 from kforge.facts.parts import load_part_facts, read_part_fact
 from tests.typing_helpers import must
 
@@ -88,7 +89,9 @@ def test_a_rotation_fact_says_what_it_measured_and_when(path):
 @pytest.mark.parametrize("path", _files("parts"), ids=lambda p: p.stem)
 def test_a_part_fact_cites_its_datasheet_rule_by_rule(path):
     fact = read_part_fact(path)
-    assert fact.lcsc == path.stem and fact.mpn.strip()
+    assert path.name == fact.ident.key.filename
+    # Every shipped part fact reaches a board that carries LCSC numbers only.
+    assert fact.ident.lcsc
     assert _is_a_date(fact.verified_on), fact.verified_on
     # A revision or a date, not just a maker's name.
     assert any(ch.isdigit() for ch in fact.source), fact.source
@@ -96,7 +99,26 @@ def test_a_part_fact_cites_its_datasheet_rule_by_rule(path):
         assert any(ch.isdigit() for ch in rule.why), (
             f"no page or section in: {rule.why}"
         )
-    assert load_part_facts()[fact.lcsc].rules == fact.rules
+    assert load_part_facts()[fact.ident.key].rules == fact.rules
+
+
+@pytest.mark.parametrize("kind", ["parts", "bodies", "plugs", "bias", "mating"])
+def test_a_shipped_fact_s_maker_is_one_kforge_lists(kind):
+    """A maker kforge lists is matched by every name it goes by; one filed
+    under a token made up from its name is matched by that name only."""
+    makers = load_makers()
+    for path in _files(kind):
+        manufacturer = tomllib.loads(path.read_text())["manufacturer"]
+        assert makers.token(manufacturer), (path.name, manufacturer)
+
+
+def test_no_two_shipped_facts_of_a_kind_carry_one_lcsc_number():
+    """A board with only an LCSC number finds its fact through it, which a
+    number two facts carry cannot do."""
+    for kind in ("parts", "bodies", "plugs", "bias", "mating"):
+        numbers = [tomllib.loads(p.read_text()).get("lcsc") for p in _files(kind)]
+        numbers = [n for n in numbers if n]
+        assert len(numbers) == len(set(numbers)), kind
 
 
 def test_every_land_file_is_read():
@@ -131,11 +153,11 @@ def test_a_rotation_fact_without_a_footprint_claims_nothing(path):
 @pytest.mark.parametrize("path", _files("bias"), ids=lambda p: p.stem)
 def test_a_bias_curve_names_its_part_and_its_source(path):
     fact = read_bias_fact(path)
-    assert fact.lcsc == path.stem
+    assert path.name == fact.ident.key.filename and fact.ident.lcsc
     assert _is_a_date(fact.verified_on), fact.verified_on
     # Where to look it up again: a page or a document, not just a maker.
     assert "http" in fact.source or any(ch.isdigit() for ch in fact.source)
-    assert load_bias_facts()[fact.lcsc] == fact
+    assert load_bias_facts()[fact.ident.key] == fact
 
 
 @pytest.mark.parametrize("path", _files("mating"), ids=lambda p: p.stem)
@@ -143,7 +165,7 @@ def test_a_mating_fact_names_its_part_and_its_source(path):
     from kforge.facts.mating import load_mating_facts, read_mating_fact
 
     fact = read_mating_fact(path)
-    assert fact.lcsc == path.stem
+    assert path.name == fact.ident.key.filename and fact.ident.lcsc
     assert _is_a_date(fact.verified_on), fact.verified_on
     assert "http" in fact.source or any(ch.isdigit() for ch in fact.source)
-    assert load_mating_facts()[fact.lcsc] == fact
+    assert load_mating_facts()[fact.ident.key] == fact

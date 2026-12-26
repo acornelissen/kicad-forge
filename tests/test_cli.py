@@ -1029,6 +1029,45 @@ def test_gate_warns_of_a_dead_override_without_failing(tmp_path, capsys, monkeyp
     assert "SHIPPABLE" in out
 
 
+def test_gate_warns_of_a_fact_still_named_for_its_lcsc_number(
+    tmp_path, capsys, monkeypatch
+):
+    """A repo fact from before the re-key is read, and the run says how to
+    move it, as it says an override matched nothing."""
+    import json
+
+    from kforge import gates
+    from kforge.gates.base import CheckResult
+
+    class Clean:
+        id = "GREEN"
+        stages = frozenset({"sch"})
+        origin = "test"
+
+        def run(self, ctx):
+            return CheckResult("GREEN", "pass", "test", "all fine")
+
+    board = tmp_path / "main"
+    board.mkdir()
+    (board / "main.kicad_sch").write_text("(kicad_sch)")
+    bodies = tmp_path / "kforge.facts" / "bodies"
+    bodies.mkdir(parents=True)
+    (bodies / "C2072359.toml").write_text(
+        'lcsc = "C2072359"\nmpn = "TPS610997YFFR"\nheight_above_mm = 0.6\n'
+        'source = "p.31"\nverified_on = "2026-12-11"\n'
+    )
+    monkeypatch.setattr(gates, "all_gates", lambda: [Clean()])
+    args = ["gate", "--stage", "sch", "--repo", str(tmp_path)]
+    args += ["--sch", str(board / "main.kicad_sch")]
+    assert main(args) == 0
+    out = capsys.readouterr().out
+    assert "WARN  kforge.facts/bodies/C2072359.toml is named for its LCSC" in out
+    assert "rename it TI__TPS610997YFFR.toml" in out
+    assert main([*args, "--json"]) == 0
+    (warning,) = json.loads(capsys.readouterr().out)["warnings"]
+    assert warning.startswith("kforge.facts/bodies/C2072359.toml")
+
+
 # --- paths given on the command line
 
 

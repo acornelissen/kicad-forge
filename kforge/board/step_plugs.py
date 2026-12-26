@@ -63,9 +63,10 @@ def plug(part: Part, fact: PlugFact, body: Body, face: float) -> Plug:
     want = library_basename(fact.footprint)
     if library_basename(part.footprint) != want:
         raise ForgeError(
-            f"{part.ref} ({part.lcsc}): its plug fact is measured on footprint "
-            f"{want}, and this board's is {library_basename(part.footprint)}: "
-            f"add a plug fact for it in kforge.facts/plugs/{part.lcsc}.toml"
+            f"{part.ref} ({fact.ident.label}): its plug fact is measured on "
+            f"footprint {want}, and this board's is "
+            f"{library_basename(part.footprint)}: add a plug fact for it in "
+            f"kforge.facts/plugs/{fact.ident.key.filename}"
         )
     lo, hi = body.box.lo, body.box.hi
     cx, cy = (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2
@@ -84,7 +85,7 @@ def plug(part: Part, fact: PlugFact, body: Body, face: float) -> Plug:
         return Plug(name, outline, z0, z1)
     if (part.rotation_deg or 0.0) % 90:
         raise ForgeError(
-            f"{part.ref} ({part.lcsc}) is turned {part.rotation_deg:g} degrees: "
+            f"{part.ref} ({fact.ident.label}) is turned {part.rotation_deg:g} degrees: "
             "kforge places a plug that goes in one way only at a multiple of 90"
         )
     u, v = {"+x": (1, 0), "-x": (-1, 0), "+y": (0, 1), "-y": (0, -1)}[fact.side]
@@ -103,19 +104,23 @@ def plug(part: Part, fact: PlugFact, body: Body, face: float) -> Plug:
 
 
 def plugs_for(
-    design: Design, found: dict[str, Body], face: dict[str, float], facts
+    design: Design,
+    found: dict[str, Body],
+    face: dict[str, float],
+    facts: dict[str, PlugFact],
 ) -> list[Plug]:
     """The plug of every part in `design` that has a plug fact, which must
-    have a body in the STEP to sit on."""
+    have a body in the STEP to sit on. `facts` is each part's plug fact by
+    reference (kforge.board.step.facts_by_ref)."""
     out = []
     for part in sorted(design.parts.values(), key=lambda p: p.ref):
-        fact = facts.get(part.lcsc or "")
+        fact = facts.get(part.ref)
         if fact is None or part.dnp:
             continue
         side = "B" if part.side == "B" else "F"
         if part.ref not in found or side not in face:
             raise ForgeError(
-                f"{part.ref} ({part.lcsc}) has a plug fact, and no body in the "
+                f"{part.ref} ({fact.ident.label}) has a plug fact, and no body in the "
                 "STEP to place its plug on: give its footprint a 3D model"
             )
         out.append(plug(part, fact, found[part.ref], face[side]))

@@ -1,14 +1,17 @@
 """What a part's datasheet requires around it, as rules kforge can check.
 
-One file for each part, named for its LCSC number, in the shipped store
-(kforge/facts/parts/) or a board repo's own kforge.facts/parts/. Someone
-reads the datasheet and writes down what it asks for; SCH-DATASHEET holds
-every board that uses the part to it. The file says which datasheet and
-each rule says which page, so a reader can check the rule against its
-source, which is the whole of its authority.
+One file for each part, named for its manufacturer and MPN
+(kforge.facts.identity), in the shipped store (kforge/facts/parts/) or a
+board repo's own kforge.facts/parts/. Someone reads the datasheet and
+writes down what it asks for; SCH-DATASHEET holds every board that uses
+the part to it. The file says which datasheet and each rule says which
+page, so a reader can check the rule against its source, which is the
+whole of its authority.
 
-    lcsc = "C2860046"
+    # kforge/facts/parts/TI__TPS7A0233PDQNR.toml
+    manufacturer = "Texas Instruments"
     mpn = "TPS7A0233PDQNR"
+    lcsc = "C2860046"
     source = "TI TPS7A02 datasheet SBVS277C"
     verified_on = "2026-12-06"
 
@@ -105,7 +108,14 @@ from pathlib import Path
 from typing import Any
 
 from kforge import ForgeError
-from kforge.model import lcsc_number
+from kforge.facts.identity import (
+    FactIndex,
+    Makers,
+    PartId,
+    load_index,
+    load_makers,
+    read_part_id,
+)
 
 KINDS = (
     "cap", "pull", "pullup", "series", "inductor", "connected", "unconnected",
@@ -146,8 +156,7 @@ class Rule:
 
 @dataclass(frozen=True)
 class PartFact:
-    lcsc: str
-    mpn: str
+    ident: PartId
     source: str
     verified_on: str
     rules: tuple[Rule, ...]
@@ -322,17 +331,16 @@ def _rule(raw: dict, where: str) -> Rule:
     )
 
 
-def read_part_fact(path: Path) -> PartFact:
+def read_part_fact(path: Path, makers: Makers | None = None) -> PartFact:
     """One fact file, checked: a fact that cannot be traced to a datasheet,
-    or whose rules cannot be read one way only, is refused by name."""
+    or whose rules cannot be read one way only, is refused by name.
+    `makers` names the manufacturers; kforge's own list when not given."""
     where = path.name
     try:
         data = tomllib.loads(path.read_text())
     except tomllib.TOMLDecodeError as e:
         raise ForgeError(f"{where}: {e}") from e
-    lcsc = lcsc_number(data.get("lcsc"), where)
-    if lcsc is None or f"{lcsc}.toml" != path.name:
-        raise ForgeError(f"{where}: lcsc must be the LCSC number the file is named for")
+    ident = read_part_id(data, path, makers or load_makers(), "part")
     for key in ("source", "verified_on"):
         if not str(data.get(key, "")).strip():
             raise ForgeError(
@@ -349,8 +357,7 @@ def read_part_fact(path: Path) -> PartFact:
             'nothing around the part, say so: nothing_required = "why"'
         )
     return PartFact(
-        lcsc=lcsc,
-        mpn=str(data.get("mpn", "")),
+        ident=ident,
         source=str(data["source"]).strip(),
         verified_on=str(data["verified_on"]),
         rules=rules,
@@ -359,18 +366,8 @@ def read_part_fact(path: Path) -> PartFact:
     )
 
 
-def load_part_facts(repo: Path | None = None) -> dict[str, PartFact]:
+def load_part_facts(repo: Path | None = None) -> FactIndex[PartFact]:
     """Every part fact kforge ships, overlaid with the repo's own: a fact in
-    the repo's kforge.facts/parts/ replaces the shipped one for that part."""
-    from kforge.facts import _root, overlay_root
-
-    facts: dict[str, PartFact] = {}
-    overlay = overlay_root(repo)
-    for root in (_root(), overlay):
-        folder = root / "parts" if root is not None else None
-        if folder is None or not folder.is_dir():
-            continue
-        for path in sorted(folder.glob("*.toml")):
-            fact = read_part_fact(Path(str(path)))
-            facts[fact.lcsc] = fact
-    return facts
+    the repo's kforge.facts/parts/ replaces the shipped one for that part.
+    FactIndex.find() is how a board's part finds its fact."""
+    return load_index("part", "parts", read_part_fact, repo)

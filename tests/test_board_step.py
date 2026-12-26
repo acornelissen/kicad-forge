@@ -106,12 +106,15 @@ def test_export_step_refuses_a_body_its_fact_says_is_elsewhere(tmp_path):
          placements={"U1": (20.0, 15.0, 0.0, "F")}, copper_layers=2)  # fmt: skip
     facts = tmp_path / "kforge.facts" / "bodies"
     facts.mkdir(parents=True)
-    (facts / "C46749.toml").write_text(
-        'lcsc = "C46749"\nmpn = "NE555P"\nheight_above_mm = 20\n'
+    (facts / "TI__NE555P.toml").write_text(
+        'manufacturer = "Texas Instruments"\nmpn = "NE555P"\nlcsc = "C46749"\n'
+        "height_above_mm = 20\n"
         'height_below_mm = 3\nsource = "a test, p.1"\nverified_on = "2026-12-11"\n'
     )
     out = tmp_path / "out" / "small.step"
 
-    with pytest.raises(ForgeError, match=r"U1 \(C46749\): its top is [0-9.]+ mm"):
+    with pytest.raises(
+        ForgeError, match=r"U1 \(Texas Instruments NE555P\): its top is [0-9.]+ mm"
+    ):
         export_step(pcb, out, repo=tmp_path)
     assert not out.exists()

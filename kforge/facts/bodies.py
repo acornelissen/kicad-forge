@@ -6,10 +6,12 @@ size and still sit at the wrong height: dyad.ink main's mid-mount USB-C
 receptacle came out 0.7 mm deeper than its drawing, under the panel it
 had to clear, and nothing checked it.
 
-One file per part, kforge/facts/bodies/<LCSC>.toml:
+One file per part, kforge/facts/bodies/<MAKER>__<MPN>.toml, named as
+kforge.facts.identity says:
 
-    lcsc = "C..."
+    manufacturer = "..."      # as the datasheet names the maker
     mpn = "..."
+    lcsc = "C..."             # optional, as are digikey and mouser
     height_above_mm = 2.4     # the body's top above the face it is mounted on
     height_below_mm = 0.8     # optional: how far it reaches into or past it
     source = "<maker> <part> datasheet, p.<n>, <which drawing>"
@@ -28,15 +30,22 @@ from pathlib import Path
 
 from kforge import ForgeError
 from kforge.config import read_toml
-from kforge.facts import _root, overlay_root
+from kforge.facts.identity import (
+    IDENTITY_KEYS,
+    FactIndex,
+    Makers,
+    PartId,
+    load_index,
+    load_makers,
+    read_part_id,
+)
 
-_KEYS = {"lcsc", "mpn", "height_above_mm", "height_below_mm", "source", "verified_on"}
+_KEYS = IDENTITY_KEYS | {"height_above_mm", "height_below_mm", "source", "verified_on"}
 
 
 @dataclass(frozen=True)
 class BodyFact:
-    lcsc: str
-    mpn: str
+    ident: PartId
     height_above_mm: float
     height_below_mm: float
     source: str
@@ -53,13 +62,14 @@ def _height(data: dict, key: str, where: str, default: float | None = None) -> f
     return float(value)
 
 
-def _read(path: Path) -> BodyFact:
+def read_body_fact(path: Path, makers: Makers | None = None) -> BodyFact:
     where = str(path)
     data = read_toml(path)
     unknown = set(data) - _KEYS
     if unknown:
         raise ForgeError(f"{where}: unknown key(s) {sorted(unknown)}")
-    for key in ("lcsc", "mpn", "source", "verified_on"):
+    ident = read_part_id(data, path, makers or load_makers(), "body")
+    for key in ("source", "verified_on"):
         if not str(data.get(key, "")).strip():
             raise ForgeError(
                 f"{where}: needs {key}"
@@ -69,15 +79,11 @@ def _read(path: Path) -> BodyFact:
                     else ""
                 )
             )
-    lcsc = str(data["lcsc"]).strip()
-    if path.stem != lcsc:
-        raise ForgeError(f"{where}: is for {lcsc}, so name the file {lcsc}.toml")
     above = _height(data, "height_above_mm", where)
     if above == 0:
         raise ForgeError(f"{where}: height_above_mm must be more than 0")
     return BodyFact(
-        lcsc=lcsc,
-        mpn=str(data["mpn"]).strip(),
+        ident=ident,
         height_above_mm=above,
         height_below_mm=_height(data, "height_below_mm", where, 0.0),
         source=str(data["source"]).strip(),
@@ -86,22 +92,7 @@ def _read(path: Path) -> BodyFact:
     )
 
 
-def _from(folder) -> dict[str, BodyFact]:
-    if not folder.is_dir():
-        return {}
-    facts = {}
-    for entry in sorted(folder.iterdir(), key=lambda p: p.name):
-        if entry.name.endswith(".toml"):
-            fact = _read(Path(str(entry)))
-            facts[fact.lcsc] = fact
-    return facts
-
-
-def load_bodies(repo: Path | None = None) -> dict[str, BodyFact]:
-    """Every body fact kforge ships, overlaid with the repo's own, by LCSC
-    number."""
-    merged = _from(_root() / "bodies")
-    overlay = overlay_root(repo)
-    if overlay is not None:
-        merged.update(_from(overlay / "bodies"))
-    return merged
+def load_bodies(repo: Path | None = None) -> FactIndex[BodyFact]:
+    """Every body fact kforge ships, overlaid with the repo's own, by
+    manufacturer and MPN. FactIndex.find() finds a board part's."""
+    return load_index("body", "bodies", read_body_fact, repo)

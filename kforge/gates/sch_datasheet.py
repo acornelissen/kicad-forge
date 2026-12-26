@@ -17,6 +17,12 @@ the finding's origin.
 A part with more than two pins that is not a connector, switch or
 mechanical part, and has no fact, is a finding: the datasheet has not been
 read into a form anyone can check. It can be accepted, with the reason.
+
+A part finds its fact by its Manufacturer and MPN fields, or failing those
+by the LCSC number a fact carries (kforge.facts.identity). Fields that find
+two facts are refused as unchecked: no override settles which fact holds.
+A field that disagrees with the fact the LCSC number found is a finding of
+its own (`identity:<ref>`), and the part is checked against that fact.
 """
 
 from __future__ import annotations
@@ -26,8 +32,9 @@ import re
 from kforge import ForgeError
 from kforge.facts import fact_conflicts
 from kforge.facts.bias import BiasFact, load_bias_facts
+from kforge.facts.identity import FactIndex, fact_filename
 from kforge.facts.parts import PartFact, Rule, load_part_facts
-from kforge.gates.base import Context, Finding, finish, na, unchecked
+from kforge.gates.base import UNCHECKED_KEY, Context, Finding, finish, na, unchecked
 from kforge.sch.read import load_hierarchy, to_design
 
 # Reference prefixes of parts whose datasheet asks for nothing around them
@@ -331,13 +338,18 @@ class _Derating:
     voltages. What stops a capacitor being derated is kept, once for each
     missing voltage or curve however many rules met it, for findings()."""
 
-    def __init__(self, volts: dict[str, float], curves: dict[str, BiasFact], parts):
+    def __init__(self, volts: dict[str, float], curves: FactIndex[BiasFact], parts):
         self.volts = volts
         self.curves = curves
         self.parts = parts
         self.undeclared: dict[str, set[str]] = {}  # net: capacitors on it
-        self.no_curve: dict[str, set[str]] = {}  # LCSC number, or ref: refs
+        # A missing curve's key (_wanted): its refs, the file it belongs in,
+        # and what a near miss says.
+        self.no_curve: dict[str, tuple[set[str], str, str]] = {}
+        self.unknown: dict[str, str] = {}  # ref: why its fields find no curve
         self.beyond: dict[str, tuple[BiasFact, float, set[str]]] = {}
+        self.doubts: dict[str, str] = {}  # ref: its fields against its curve
+        self.refused: dict[str, str] = {}  # ref: its fields find two curves
         self.derated: set[str] = set()
 
     def across(self, pair) -> float | None:
@@ -348,9 +360,13 @@ class _Derating:
             return None
         return abs(self.volts[a] - self.volts[b])
 
-    def _curve(self, ref: str) -> BiasFact | None:
+    def _found(self, ref: str):
         part = self.parts.get(ref)
-        return self.curves.get(part.lcsc) if part and part.lcsc else None
+        return self.curves.find(part) if part is not None else None
+
+    def _curve(self, ref: str) -> BiasFact | None:
+        found = self._found(ref)
+        return found.fact if found is not None and found.status == "ok" else None
 
     def left(self, ref: str, pair) -> float | None:
         """The capacitance `ref` keeps between the two nets, or None when it
@@ -361,6 +377,9 @@ class _Derating:
         left = curve.uf_at(volts)
         if left is not None:
             self.derated.add(ref)
+            found = self._found(ref)
+            if found is not None and found.doubt:
+                self.doubts[ref] = f"{found.doubt}. Its curve was read from that fact"
         return left
 
     def blame(self, ref: str, pair) -> None:
@@ -369,17 +388,26 @@ class _Derating:
         for net in sorted(pair):
             if net not in self.volts:
                 self.undeclared.setdefault(net, set()).add(ref)
+        found = self._found(ref)
         curve = self._curve(ref)
         if curve is None:
             part = self.parts.get(ref)
-            self.no_curve.setdefault(
-                part.lcsc if part and part.lcsc else ref, set()
-            ).add(ref)
+            if found is None or part is None:
+                self.unknown[ref] = "is not among the schematic's symbols"
+            elif found.status == "conflict":
+                self.refused[ref] = found.detail
+            elif found.status == "unidentified":
+                self.unknown[ref] = found.detail.replace("bias fact", "DC-bias curve")
+            else:
+                key, file = _wanted(part, self.curves.makers)
+                entry = self.no_curve.setdefault(key, (set(), file, found.detail))
+                entry[0].add(ref)
             return
         volts = self.across(pair)
         if volts is not None and curve.uf_at(volts) is None:
-            _, worst, refs = self.beyond.get(curve.lcsc, (curve, 0.0, set()))
-            self.beyond[curve.lcsc] = (curve, max(worst, volts), refs | {ref})
+            key = curve.ident.lcsc or curve.ident.stem
+            _, worst, refs = self.beyond.get(key, (curve, 0.0, set()))
+            self.beyond[key] = (curve, max(worst, volts), refs | {ref})
 
     def findings(self) -> list[Finding]:
         out = []
@@ -397,16 +425,12 @@ class _Derating:
                     ),
                 )
             )
-        for key, refs in sorted(self.no_curve.items()):
-            if key in refs:  # keyed on the reference: the part has no number
-                why = (
-                    f"{key} has no LCSC number, so no DC-bias curve can be found for it"
-                )
-            else:
-                why = (
-                    f"{', '.join(sorted(refs))} ({key}) has no DC-bias curve fact. "
-                    f"Write kforge.facts/bias/{key}.toml from the manufacturer's data"
-                )
+        for key, (refs, file, near) in sorted(self.no_curve.items()):
+            why = (
+                f"{', '.join(sorted(refs))} ({key}) has no DC-bias curve fact. "
+                f"Write kforge.facts/bias/{file} from the manufacturer's data"
+                + (f" ({near})" if near else "")
+            )
             out.append(
                 Finding(
                     key=f"bias:{key}",
@@ -415,12 +439,32 @@ class _Derating:
                     ),
                 )
             )
-        for lcsc, (curve, worst, refs) in sorted(self.beyond.items()):
+        for ref, why in sorted(self.unknown.items()):
             out.append(
                 Finding(
-                    key=f"bias:{lcsc}",
+                    key=f"bias:{ref}",
                     detail=(
-                        f"{', '.join(sorted(refs))} ({lcsc}) sit at up to {worst:g} V, "
+                        f"{ref} {why}: a rule asks for capacitance after DC "
+                        f"bias. {counted}"
+                    ),
+                )
+            )
+        for ref, why in sorted(self.refused.items()):
+            out.append(
+                Finding(
+                    key=f"{UNCHECKED_KEY}:bias:{ref}",
+                    detail=f"{ref}: {why}. Its DC-bias curve was not read. {counted}",
+                )
+            )
+        for ref, why in sorted(self.doubts.items()):
+            out.append(Finding(key=f"identity:bias:{ref}", detail=f"{ref}: {why}"))
+        for key, (curve, worst, refs) in sorted(self.beyond.items()):
+            out.append(
+                Finding(
+                    key=f"bias:{key}",
+                    detail=(
+                        f"{', '.join(sorted(refs))} ({curve.ident.label}) sit at "
+                        f"up to {worst:g} V, "
                         f"and its DC-bias curve stops at {curve.top_volts:g} V "
                         f"({curve.source}). Extend the curve from the "
                         f"manufacturer's data. {counted}"
@@ -447,11 +491,29 @@ def capacitor_requests(ctx: Context):
     gate = SchDatasheet()
     for ref in sorted(r for r in circuit.pins if _checked(r, circuit)):
         part = parts.get(ref)
-        fact = facts.get(part.lcsc) if part and part.lcsc else None
+        found = facts.find(part) if part else None
+        fact = found.fact if found and found.status == "ok" else None
         for rule in fact.rules if fact else ():
             if rule.kind == "cap" and circuit.applies(ref, rule):
                 gate._one(ref, fact, rule, circuit, wanted)
     return circuit, wanted
+
+
+def _wanted(part, makers) -> tuple[str, str]:
+    """For a part with no fact: the key its finding goes by, and the file
+    its fact would be. The key is its LCSC number where it has one, as it
+    was when facts were filed by it, so a finding a board has accepted
+    keeps matching; else its maker and MPN."""
+    mpn, maker = (part.mpn or "").strip(), (part.manufacturer or "").strip()
+    if mpn and maker:
+        file = fact_filename(makers.file_token(maker), mpn)
+    else:
+        file = "<MAKER>__<MPN>.toml"
+    if part.lcsc:
+        if not (mpn and maker):
+            file += f', with lcsc = "{part.lcsc}"'
+        return part.lcsc, file
+    return file.removesuffix(".toml"), file
 
 
 def _fitted(resistors) -> str:
@@ -499,29 +561,69 @@ class SchDatasheet:
             for c in fact_conflicts(ctx.repo)
             if c.kind in ("part", "bias")
         ]
-        without: dict[str, list[str]] = {}
+        without: dict[str, tuple[list[str], str, str]] = {}
         with_fact: list[tuple[str, PartFact]] = []
         for ref in refs:
             part = parts.get(ref)
-            lcsc = part.lcsc if part else None
-            if lcsc and lcsc in facts:
-                with_fact.append((ref, facts[lcsc]))
+            if part is None:
+                findings.append(
+                    Finding(
+                        key=f"no-fact:{ref}",
+                        detail=(
+                            f"{ref} is in the netlist and not among the "
+                            "schematic's symbols, so no requirements fact can "
+                            "be found for it"
+                        ),
+                    )
+                )
+                continue
+            found = facts.find(part)
+            if found.status == "ok" and found.fact is not None:
+                with_fact.append((ref, found.fact))
+                if found.doubt:
+                    # Checked against the fact it is bought by, and said:
+                    # the board's fields do not agree on which part it is.
+                    findings.append(
+                        Finding(
+                            key=f"identity:{ref}",
+                            detail=(
+                                f"{ref}: {found.doubt}. It was checked against "
+                                f"the fact for {found.fact.ident.label}"
+                            ),
+                        )
+                    )
+            elif found.status == "conflict":
+                # Which fact holds is not this gate's to guess, nor an
+                # override's to settle.
+                findings.append(
+                    Finding(
+                        key=f"{UNCHECKED_KEY}:{ref}",
+                        detail=(
+                            f"{ref}: {found.detail}. Its datasheet's rules were "
+                            "not checked"
+                        ),
+                    )
+                )
+            elif found.status == "unidentified":
+                findings.append(
+                    Finding(key=f"no-fact:{ref}", detail=f"{ref} {found.detail}")
+                )
             else:
-                without.setdefault(lcsc or ref, []).append(ref)
+                key, file = _wanted(part, facts.makers)
+                without.setdefault(key, ([], file, found.detail))[0].append(ref)
 
-        for key, group in sorted(without.items()):
-            if key in group:  # keyed on the reference: the part has no number
-                detail = (
-                    f"{key} has no LCSC number, so no requirements fact can be "
-                    "found for it. Give the part its number"
+        for key, (group, file, near) in sorted(without.items()):
+            findings.append(
+                Finding(
+                    key=f"no-fact:{key}",
+                    detail=(
+                        f"{', '.join(group)} ({key}) has no requirements fact: "
+                        "its datasheet has not been read into rules. Write "
+                        f"kforge.facts/parts/{file} from the datasheet"
+                        + (f". {near}" if near else "")
+                    ),
                 )
-            else:
-                detail = (
-                    f"{', '.join(group)} ({key}) has no requirements fact: its "
-                    "datasheet has not been read into rules. Write "
-                    f"kforge.facts/parts/{key}.toml from the datasheet"
-                )
-            findings.append(Finding(key=f"no-fact:{key}", detail=detail))
+            )
 
         # What each rule asks of the circuit. Capacitors are gathered first
         # and settled together: every rule that asks for one on a pair of
@@ -537,7 +639,7 @@ class SchDatasheet:
                         Finding(
                             key=f"{ref}:{token}:when",
                             detail=(
-                                f"{ref}: the fact for {fact.lcsc} has a rule for "
+                                f"{ref}: the fact for {fact.ident.label} has a rule for "
                                 f"boards where pin {token} is tied to pin {want}, "
                                 "and this part's symbol lacks one of them. The "
                                 f"rule was not checked: {rule.why} ({fact.source})"
@@ -583,7 +685,7 @@ class SchDatasheet:
             Finding(
                 key=f"{ref}:{token}:pin",
                 detail=(
-                    f"{ref}: the fact for {fact.lcsc} names pin {token}, which "
+                    f"{ref}: the fact for {fact.ident.label} names pin {token}, which "
                     "this part's symbol does not have. The rule was not checked: "
                     f"{cite}"
                 ),
@@ -600,7 +702,7 @@ class SchDatasheet:
                     Finding(
                         key=f"{ref}:{rule.to}:pin",
                         detail=(
-                            f"{ref}: the fact for {fact.lcsc} measures to pin "
+                            f"{ref}: the fact for {fact.ident.label} measures to pin "
                             f"{rule.to}, and this part has {what} of that name. "
                             f"The rule was not checked: {cite}"
                         ),

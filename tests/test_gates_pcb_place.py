@@ -12,8 +12,9 @@ from kforge.gates.pcb_place import PcbPlace, _share_out
 from kforge.model import Design, Land, Net, Part
 from kforge.model.vias import pad_gap_mm
 
-HEAD = """lcsc = "C100001"
+HEAD = """manufacturer = "ACME"
 mpn = "REG33"
+lcsc = "C100001"
 source = "ACME REG33 datasheet rev C"
 verified_on = "2026-12-08"
 """
@@ -92,7 +93,7 @@ def _run(tmp_path, fact, pins, caps, board, toml="", overrides=()):
     (tmp_path / "kforge.toml").write_text(toml)
     folder = tmp_path / "kforge.facts" / "parts"
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "C100001.toml").write_text(fact)
+    (folder / "ACME__REG33.toml").write_text(fact)
 
     nodes: dict[str, list] = {}
     functions: dict[str, list] = {}
@@ -350,14 +351,14 @@ def test_the_finding_names_every_pin_the_capacitor_may_stand_by(tmp_path):
     ],
 )
 def test_a_near_that_cannot_be_read_is_refused(tmp_path, cap, says):
-    path = tmp_path / "C100001.toml"
+    path = tmp_path / "ACME__REG33.toml"
     path.write_text(HEAD + f'\n[[require]]\npins = ["1"]\ncap = {cap}\nwhy = "p1"\n')
     with pytest.raises(ForgeError, match=says):
         read_part_fact(path)
 
 
 def test_near_goes_with_one_pin(tmp_path):
-    path = tmp_path / "C100001.toml"
+    path = tmp_path / "ACME__REG33.toml"
     path.write_text(
         HEAD + '\n[[require]]\npins = ["1", "2"]\n'
         'cap = { min_uf = 1.0, to = "GND", near = ["3"] }\nwhy = "p1"\n'
@@ -448,16 +449,16 @@ def test_facts_show_parts_lists_what_each_pin_asks_for(tmp_path, capsys):
 
     folder = tmp_path / "kforge.facts" / "parts"
     folder.mkdir(parents=True)
-    (folder / "C100001.toml").write_text(SUPPLY)
+    (folder / "ACME__REG33.toml").write_text(SUPPLY)
     assert main(["facts", "show", "parts", "--repo", str(tmp_path)]) == 0
     out = capsys.readouterr().out
-    assert "C100001      REG33  (ACME REG33 datasheet rev C)" in out
+    assert "ACME REG33  [LCSC C100001]\n  ACME REG33 datasheet rev C\n" in out
     assert (
         "  pin 1: a capacitor, at least 2.7 uF, to pin GND; it may stand by "
         "pin 3 instead" in out
     )
     # The shipped facts are listed too: a repo's own are an overlay.
-    assert "C2895249" in out
+    assert "Nordic Semiconductor nRF52833-QDAA-R  [LCSC C2895249]" in out
 
 
 # --- a minimum the capacitors meet together

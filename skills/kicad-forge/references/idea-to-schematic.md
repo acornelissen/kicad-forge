@@ -81,12 +81,14 @@ its reason.
 
 - **Write the part's requirements as a fact** while the datasheet is
   open. For every part with more than two pins that is not a connector
-  or a switch, `kforge.facts/parts/<LCSC>.toml` says what the datasheet
-  requires around it:
+  or a switch, `kforge.facts/parts/<MAKER>__<MPN>.toml` says what the
+  datasheet requires around it (docs/facts.md says how the file is named):
 
   ```toml
-  lcsc = "C2860046"
+  # kforge.facts/parts/TI__TPS7A0233PDQNR.toml
+  manufacturer = "Texas Instruments"
   mpn = "TPS7A0233PDQNR"
+  lcsc = "C2860046"
   source = "TI TPS7A02 datasheet SBVS277C (July 2019, revised September 2022)"
   verified_on = "2026-12-06"
 
@@ -173,7 +175,11 @@ its reason.
   needs no new fact.
 
   A fact in the repo for a part kforge already ships one for stands in
-  for the shipped fact, and SCH-DATASHEET reports it as `fact:<LCSC>`.
+  for the shipped fact, and SCH-DATASHEET reports it as
+  `fact:<MAKER>__<MPN>`. A part finds its fact by its Manufacturer and MPN
+  fields, else by its LCSC number. Fields that point at different facts
+  are refused as `unchecked:<ref>` until the wrong one is fixed; an MPN
+  that disagrees with its LCSC number's fact is `identity:<ref>`.
   Delete the repo's copy when it asks for the same. When it differs on
   purpose (another revision of the datasheet, say), accept the finding
   with that reason.
