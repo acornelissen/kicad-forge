@@ -87,6 +87,7 @@ markers = [
     "pcbnew: needs KiCad's pcbnew Python module (also marked kicad); KiCad 11 has none",
     "ipc: needs KiCad 11's IPC API and kicad-python (also marked kicad)",
     "icarus_corpus: needs the ICARUS repo checkout",
+    "reference: runs every gate on the dyad.ink checkout KFORGE_DYADINK_B names (also marked kicad)",
 ]
 
 [tool.ruff]

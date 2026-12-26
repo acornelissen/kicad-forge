@@ -44,6 +44,27 @@ the connectors and their mirrored nets, then check the trial flex and
 its two stiffeners. The older snapshot predates the current configuration
 format. Use Rev B for the next step.
 
+## Run every gate on Rev B
+
+A second check runs all of kforge's gates on the reviewed Rev B pair, at
+the fab stage, which takes in the schematic and layout gates too. This one
+needs KiCad 10. It compares each gate's verdict, and the keys of its
+findings, with [a reviewed snapshot](../tests/fixtures/reference/dyadink.json).
+A change in what kforge says about a real board then fails CI until
+someone looks at it. With `KFORGE_DYADINK_B` set as above:
+
+```sh
+mise exec -- uv run --locked pytest -q -m reference
+```
+
+The snapshot is a record, not a clean bill: at this commit Rev B still
+fails SCH-DATASHEET, FAB-ROT and FAB-LAND. Leaving those failures in the
+snapshot is the point. After reviewing a changed verdict, rewrite the
+snapshot with `uv run python tests/reference_board.py --update`. SRC-LIVE
+and HARNESS-SYNC are not compared. The first reports what the supplier
+has in stock that day, and the second follows kforge's own version
+number.
+
 ## Which measurements travel with the part?
 
 The tests load the two Hirose connector patterns and rotations from

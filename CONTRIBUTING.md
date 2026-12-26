@@ -33,6 +33,8 @@ in an untracked `mise.local.toml`.
 The [public dyad.ink tests](docs/dyadink.md#run-the-regression-tests) use
 two pinned checkouts in CI. Locally they skip without `KFORGE_DYADINK_A`
 or `KFORGE_DYADINK_B`. An explicitly configured but missing checkout fails.
+Tests marked `reference` run every gate on the Rev B checkout with KiCad,
+and compare the verdicts with a reviewed snapshot ([how](docs/dyadink.md#run-every-gate-on-rev-b)).
 
 ## Changes to code
 

@@ -151,6 +151,96 @@ jobs:
             -k rebuilds_from_its_circuit | tee rebuild.txt
           grep -q "1 passed" rebuild.txt
 
+  # The end-to-end check on a real board: every gate, at the fab stage, on
+  # the public reference board dyad.ink, at the commit the snapshot pins.
+  # A verdict or finding that differs from tests/fixtures/reference/
+  # dyadink.json fails the job until it is reviewed and the snapshot
+  # rewritten (tests/reference_board.py says how).
+  reference-board:
+    runs-on: ubuntu-latest
+    container:
+      # The KiCad 10 job's image, by the same digest.
+      image: ghcr.io/kicad/kicad:10.0@sha256:3f4a01786dfbe803a65f345c3342b765db9add913f5e9448f8356793714ddc34
+      options: --user root
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Before the board's checkout: without git, actions/checkout downloads
+      # a tarball with no history, and the test reads the commit from git.
+      - run: apt-get update && apt-get install -y --no-install-recommends curl ca-certificates git
+
+      # The Rev B commit ci.yml's PCB-reader tests pin; the snapshot names
+      # it too, and the test fails on any other. Only what the gates read:
+      # the boards, their libraries and production packages, the repo's
+      # facts, and its configuration at the root.
+      - name: Rev B as reviewed
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: acornelissen/dyad.ink
+          ref: cf1b707180e9b4553b334dbe7aeab834f09ec891
+          path: boards/rev-b
+          persist-credentials: false
+          sparse-checkout: |
+            hardware
+            step
+            kforge.facts
+
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+
+      - run: uv sync --locked
+
+      # The boards name models from KiCad's library and from their own
+      # (which the checkout brings); fetch the library's, at the commit of
+      # the image's KiCad, as the KiCad 10 job does.
+      - name: Fetch the 3D models the reference boards name
+        run: |
+          set -eu
+          base="https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/8975715167d1a76f9b44be155ac02326f704cdbb"
+          grep -ho '(model "${KICAD10_3DMODEL_DIR}/[^"]*"' \
+              boards/rev-b/hardware/main/main.kicad_pcb \
+              boards/rev-b/hardware/half-b/half-b.kicad_pcb \
+            | sed 's|(model "${KICAD10_3DMODEL_DIR}/||; s|"$||' | sort -u \
+            | while read -r f; do
+                mkdir -p "/usr/share/kicad/3dmodels/$(dirname "$f")"
+                curl -fsSL --retry 3 -o "/usr/share/kicad/3dmodels/$f" "$base/$f"
+              done
+
+      - name: Write KiCad's global library tables
+        run: |
+          set -eu
+          cfg="${HOME}/.config/kicad/10.0"
+          mkdir -p "$cfg"
+          {
+            echo "(sym_lib_table (version 7)"
+            for f in /usr/share/kicad/symbols/*.kicad_sym; do
+              n=$(basename "$f" .kicad_sym)
+              echo "  (lib (name \"$n\")(type \"KiCad\")(uri \"$f\")(options \"\")(descr \"\"))"
+            done
+            echo ")"
+          } > "$cfg/sym-lib-table"
+          {
+            echo "(fp_lib_table (version 7)"
+            for d in /usr/share/kicad/footprints/*.pretty; do
+              n=$(basename "$d" .pretty)
+              echo "  (lib (name \"$n\")(type \"KiCad\")(uri \"$d\")(options \"\")(descr \"\"))"
+            done
+            echo ")"
+          } > "$cfg/fp-lib-table"
+
+      # A skip here means the checkout went missing: a broken job.
+      - name: Gate verdicts match the reviewed snapshot
+        env:
+          KFORGE_KICAD_PYTHON: /usr/bin/python3
+          KFORGE_DYADINK_B: boards/rev-b
+          KICAD10_FOOTPRINT_DIR: /usr/share/kicad/footprints
+          KICAD10_SYMBOL_DIR: /usr/share/kicad/symbols
+          KICAD10_3DMODEL_DIR: /usr/share/kicad/3dmodels
+        run: |
+          set -eu
+          git config --global --add safe.directory '*'
+          uv run pytest -m reference -q -rs | tee reference.txt
+          grep -q "3 passed" reference.txt
+
   # KiCad 11 removed the SWIG pcbnew module, so the tests marked `pcbnew`
   # (everything that runs a board step) cannot run; the rest drive
   # kicad-cli, and must pass on 11 as on 10.

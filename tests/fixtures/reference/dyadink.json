@@ -1,0 +1,438 @@
+{
+  "repo": "acornelissen/dyad.ink",
+  "commit": "cf1b707180e9b4553b334dbe7aeab834f09ec891",
+  "boards": {
+    "main": {
+      "SCH-SUBUNIT": {
+        "status": "pass",
+        "findings": []
+      },
+      "SCH-NETCHECK": {
+        "status": "pass",
+        "findings": []
+      },
+      "SCH-GOLDEN": {
+        "status": "pass",
+        "findings": []
+      },
+      "SCH-ERC": {
+        "status": "pass",
+        "findings": []
+      },
+      "SCH-DATASHEET": {
+        "status": "fail",
+        "findings": [
+          "fact:C548294"
+        ]
+      },
+      "SCH-PARITY": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-ARMED": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-CPL": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-OUTLINE": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-SILK": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-DRC": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-DRC-OTHER": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-ESCAPE": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-LIB": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-MATING": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-BODY": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-PARITY": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-PLACE": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-PLANE": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-AMPACITY": {
+        "status": "na",
+        "findings": []
+      },
+      "PCB-VIAPAD": {
+        "status": "na",
+        "findings": []
+      },
+      "PCB-ZONEFILL": {
+        "status": "pass",
+        "findings": []
+      },
+      "FP-KLC": {
+        "status": "pass",
+        "findings": []
+      },
+      "FAB-DFM": {
+        "status": "pass",
+        "findings": []
+      },
+      "FAB-FLEX": {
+        "status": "na",
+        "findings": []
+      },
+      "FAB-LAYERS": {
+        "status": "na",
+        "findings": []
+      },
+      "FAB-PANEL": {
+        "status": "pass",
+        "findings": []
+      },
+      "FAB-FIDUCIAL": {
+        "status": "pass",
+        "findings": []
+      },
+      "FAB-ROT": {
+        "status": "fail",
+        "findings": [
+          "fact:C106858",
+          "fact:C107029",
+          "fact:C131394",
+          "fact:C138714",
+          "fact:C16772",
+          "fact:C17168",
+          "fact:C2041554",
+          "fact:C224194",
+          "fact:C22935",
+          "fact:C22939",
+          "fact:C24118878",
+          "fact:C25105",
+          "fact:C25900",
+          "fact:C25905",
+          "fact:C2681320",
+          "fact:C2682616",
+          "fact:C2828254",
+          "fact:C2845237",
+          "fact:C2906289",
+          "fact:C3013946",
+          "fact:C307331",
+          "fact:C324075",
+          "fact:C324726",
+          "fact:C4147",
+          "fact:C423238",
+          "fact:C45783",
+          "fact:C469327",
+          "fact:C5127802",
+          "fact:C5159426",
+          "fact:C5366550",
+          "fact:C548294",
+          "fact:C585350",
+          "fact:C596327",
+          "fact:C6048128",
+          "fact:C64042",
+          "fact:C668312",
+          "fact:C668924",
+          "fact:C694229",
+          "fact:C7430445",
+          "fact:C7430446",
+          "fact:C7519",
+          "fact:C77337",
+          "fact:C79167",
+          "fact:C80165",
+          "fact:C82046",
+          "fact:C83435",
+          "fact:C96915"
+        ]
+      },
+      "FAB-STACKUP": {
+        "status": "pass",
+        "findings": []
+      },
+      "FAB-IMPEDANCE": {
+        "status": "na",
+        "findings": []
+      },
+      "FAB-LAND": {
+        "status": "fail",
+        "findings": [
+          "fact:74LVC1G17GM,115 on XSON-6_L1.5-W1.0-P0.50-BL",
+          "fact:BQ25180YBGR on DSBGA-8_L1.6-W0.9-R2-C4-P0.40-BL",
+          "fact:CPH3225A on CPH3225A_Seiko",
+          "fact:DFE201612E-R47M=P2 on IND-SMD_L2.0-W1.6-1",
+          "fact:DRV5032FADBZR on SOT-23-3_L2.9-W1.3-P0.95-LS2.4-BR",
+          "fact:EVQP7A01P on SW-SMD_EVQP7J01P",
+          "fact:EVQP7J01P on SW-SMD_EVQP7J01P",
+          "fact:FH34D-30S-0.5SH(50) on FPC-SMD_30P-P0.50_FH34D-30S-0.5SH-50",
+          "fact:FH34SRJ-10S-0.5SH(50) on FFC-SMD_10P-P0.50_FH34SRJ-10S-0.5SH",
+          "fact:FH34SRJ-24S-0.5SH(50) on FFC-SMD_24P-P0.50_FH34SRJ-24S-0.5SH",
+          "fact:FH34SRJ-30S-0.5SH(50) on FFC-SMD_30P-P0.50_FH34SRJ-30S-0.5SH",
+          "fact:FH34SRJ-6S-0.5SH(50) on FFC-SMD_6P-P0.50_FH34SRJ-6S-0.5SH",
+          "fact:MAX17048G+T10 on TDFN-8_L2.0-W2.0-P0.50-BL-EP1.2",
+          "fact:RV-3032-C7-32.768KHZ-2.5PPM-TA-QA on OSC-SMD_8P-L3.2-W1.5-P0.90-BL",
+          "fact:RV-3032-C7-32.768kHz-2.5ppm-TA-QC on OSC-SMD_8P-L3.2-W1.5-P0.90-BL",
+          "fact:SM03B-SRSS-TB(LF)(SN) on CONN-SMD_SM03B-SRSS-TB-LF-SN-P",
+          "fact:SWPA3015S470MT on IND-SMD_SWPA3015S",
+          "fact:TPS22917DBVR on SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BR",
+          "fact:TPS610997YFFR on DSBGA-6_L1.2-W0.9-R3-C2-P0.40-BL",
+          "fact:TPS61161DRVR on WSON-6_L2.0-W2.0-P0.65-TL-EP",
+          "fact:TPS63802DLAR on VSON-10_L3.0-W2.0-P0.50-TL",
+          "fact:VLS201610CX-2R2M-1 on IND-SMD_L2.0-W1.6",
+          "fact:ZX-SH1.0-4PWT on CONN-SMD_4P-P1.00_MEGASTAR_ZX-SH1.0-4PWT"
+        ]
+      },
+      "FAB-GOLDEN": {
+        "status": "pass",
+        "findings": []
+      },
+      "FAB-PACKAGE": {
+        "status": "na",
+        "findings": []
+      },
+      "FAB-ERC": {
+        "status": "pass",
+        "findings": []
+      }
+    },
+    "half-b": {
+      "SCH-SUBUNIT": {
+        "status": "pass",
+        "findings": []
+      },
+      "SCH-NETCHECK": {
+        "status": "pass",
+        "findings": []
+      },
+      "SCH-GOLDEN": {
+        "status": "pass",
+        "findings": []
+      },
+      "SCH-ERC": {
+        "status": "pass",
+        "findings": []
+      },
+      "SCH-DATASHEET": {
+        "status": "fail",
+        "findings": [
+          "fact:C548294"
+        ]
+      },
+      "SCH-PARITY": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-ARMED": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-CPL": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-OUTLINE": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-SILK": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-DRC": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-DRC-OTHER": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-ESCAPE": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-LIB": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-MATING": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-BODY": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-PARITY": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-PLACE": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-PLANE": {
+        "status": "pass",
+        "findings": []
+      },
+      "PCB-AMPACITY": {
+        "status": "na",
+        "findings": []
+      },
+      "PCB-VIAPAD": {
+        "status": "na",
+        "findings": []
+      },
+      "PCB-ZONEFILL": {
+        "status": "pass",
+        "findings": []
+      },
+      "FP-KLC": {
+        "status": "pass",
+        "findings": []
+      },
+      "FAB-DFM": {
+        "status": "pass",
+        "findings": []
+      },
+      "FAB-FLEX": {
+        "status": "na",
+        "findings": []
+      },
+      "FAB-LAYERS": {
+        "status": "na",
+        "findings": []
+      },
+      "FAB-PANEL": {
+        "status": "pass",
+        "findings": []
+      },
+      "FAB-FIDUCIAL": {
+        "status": "pass",
+        "findings": []
+      },
+      "FAB-ROT": {
+        "status": "fail",
+        "findings": [
+          "fact:C106858",
+          "fact:C107029",
+          "fact:C131394",
+          "fact:C138714",
+          "fact:C16772",
+          "fact:C17168",
+          "fact:C2041554",
+          "fact:C224194",
+          "fact:C22935",
+          "fact:C22939",
+          "fact:C24118878",
+          "fact:C25105",
+          "fact:C25900",
+          "fact:C25905",
+          "fact:C2681320",
+          "fact:C2682616",
+          "fact:C2828254",
+          "fact:C2845237",
+          "fact:C2906289",
+          "fact:C3013946",
+          "fact:C307331",
+          "fact:C324075",
+          "fact:C324726",
+          "fact:C4147",
+          "fact:C423238",
+          "fact:C45783",
+          "fact:C469327",
+          "fact:C5127802",
+          "fact:C5159426",
+          "fact:C5366550",
+          "fact:C548294",
+          "fact:C585350",
+          "fact:C596327",
+          "fact:C6048128",
+          "fact:C64042",
+          "fact:C668312",
+          "fact:C668924",
+          "fact:C694229",
+          "fact:C7430445",
+          "fact:C7430446",
+          "fact:C7519",
+          "fact:C77337",
+          "fact:C79167",
+          "fact:C80165",
+          "fact:C82046",
+          "fact:C83435",
+          "fact:C96915"
+        ]
+      },
+      "FAB-STACKUP": {
+        "status": "pass",
+        "findings": []
+      },
+      "FAB-IMPEDANCE": {
+        "status": "na",
+        "findings": []
+      },
+      "FAB-LAND": {
+        "status": "fail",
+        "findings": [
+          "fact:74LVC1G17GM,115 on XSON-6_L1.5-W1.0-P0.50-BL",
+          "fact:BQ25180YBGR on DSBGA-8_L1.6-W0.9-R2-C4-P0.40-BL",
+          "fact:CPH3225A on CPH3225A_Seiko",
+          "fact:DFE201612E-R47M=P2 on IND-SMD_L2.0-W1.6-1",
+          "fact:DRV5032FADBZR on SOT-23-3_L2.9-W1.3-P0.95-LS2.4-BR",
+          "fact:EVQP7A01P on SW-SMD_EVQP7J01P",
+          "fact:EVQP7J01P on SW-SMD_EVQP7J01P",
+          "fact:FH34D-30S-0.5SH(50) on FPC-SMD_30P-P0.50_FH34D-30S-0.5SH-50",
+          "fact:FH34SRJ-10S-0.5SH(50) on FFC-SMD_10P-P0.50_FH34SRJ-10S-0.5SH",
+          "fact:FH34SRJ-24S-0.5SH(50) on FFC-SMD_24P-P0.50_FH34SRJ-24S-0.5SH",
+          "fact:FH34SRJ-30S-0.5SH(50) on FFC-SMD_30P-P0.50_FH34SRJ-30S-0.5SH",
+          "fact:FH34SRJ-6S-0.5SH(50) on FFC-SMD_6P-P0.50_FH34SRJ-6S-0.5SH",
+          "fact:MAX17048G+T10 on TDFN-8_L2.0-W2.0-P0.50-BL-EP1.2",
+          "fact:RV-3032-C7-32.768KHZ-2.5PPM-TA-QA on OSC-SMD_8P-L3.2-W1.5-P0.90-BL",
+          "fact:RV-3032-C7-32.768kHz-2.5ppm-TA-QC on OSC-SMD_8P-L3.2-W1.5-P0.90-BL",
+          "fact:SM03B-SRSS-TB(LF)(SN) on CONN-SMD_SM03B-SRSS-TB-LF-SN-P",
+          "fact:SWPA3015S470MT on IND-SMD_SWPA3015S",
+          "fact:TPS22917DBVR on SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BR",
+          "fact:TPS610997YFFR on DSBGA-6_L1.2-W0.9-R3-C2-P0.40-BL",
+          "fact:TPS61161DRVR on WSON-6_L2.0-W2.0-P0.65-TL-EP",
+          "fact:TPS63802DLAR on VSON-10_L3.0-W2.0-P0.50-TL",
+          "fact:VLS201610CX-2R2M-1 on IND-SMD_L2.0-W1.6",
+          "fact:ZX-SH1.0-4PWT on CONN-SMD_4P-P1.00_MEGASTAR_ZX-SH1.0-4PWT"
+        ]
+      },
+      "FAB-GOLDEN": {
+        "status": "pass",
+        "findings": []
+      },
+      "FAB-PACKAGE": {
+        "status": "na",
+        "findings": []
+      },
+      "FAB-ERC": {
+        "status": "pass",
+        "findings": []
+      }
+    }
+  }
+}
