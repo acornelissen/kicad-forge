@@ -50,6 +50,7 @@ import math
 from kforge import ForgeError
 from kforge.gates.base import Context, Finding, finish, na, unchecked
 from kforge.gates.sch_datasheet import _SLACK, capacitor_requests
+from kforge.model.pads import exposed_pads
 from kforge.model.vias import absolute_pad_center, in_pad_frame, pad_gap_mm
 from kforge.model.zones import _point_in_ring
 
@@ -57,9 +58,6 @@ DEFAULT_REACH_MM = 3.0
 # An island smaller than this is the scrap of fill between two pads, not a
 # piece of plane anyone meant: 1 mm2 holds no via with its ring.
 MIN_ISLAND_MM2 = 1.0
-# An unmarked pad this many times its part's median pad, and central, is
-# taken as the exposed pad (see _exposed).
-EXPOSED_RATIO = 4.0
 # The via a pad must be able to hold, on a board that has none to go by.
 SMALLEST_VIA_MM = 0.45
 # Two pads drawn 3 mm apart must not measure 3.0000001.
@@ -138,33 +136,6 @@ def _holes(design) -> list[tuple[float, float, str | None]]:
     return out
 
 
-def _exposed(part) -> list:
-    """A part's exposed pads: those its footprint marks as heatsink pads,
-    or, where it marks none, the one large pad at the centre of its pads.
-
-    Footprints from KiCad's libraries carry the mark. Imported and
-    hand-made ones mostly do not: the radio whose ground pad started this
-    check had none. So a pad at least EXPOSED_RATIO times the area of the
-    part's median pad, lying at the centre of a part with five pads or
-    more, is taken as one. A connector's mounting pad is large and at the
-    edge, and is not."""
-    smd = [l for l in part.lands if l.pad_type == "smd"]
-    marked = [l for l in smd if l.heatsink]
-    if marked or len(smd) < 5:
-        return marked
-    areas = sorted(l.size_x_mm * l.size_y_mm for l in smd)
-    median = areas[len(areas) // 2]
-    big = max(smd, key=lambda l: l.size_x_mm * l.size_y_mm)
-    if big.size_x_mm * big.size_y_mm < EXPOSED_RATIO * median:
-        return []
-    xs, ys = [l.x_mm for l in smd], [l.y_mm for l in smd]
-    span = max(max(xs) - min(xs), max(ys) - min(ys))
-    off = max(
-        abs(big.x_mm - (min(xs) + max(xs)) / 2), abs(big.y_mm - (min(ys) + max(ys)) / 2)
-    )
-    return [big] if off <= 0.15 * span else []
-
-
 def exposed_pads_without_a_via(design) -> tuple[int, list[tuple]]:
     """How many exposed pads sit on a net that is poured somewhere, and
     (part, land) for each of them with no plated hole of its net inside."""
@@ -177,7 +148,7 @@ def exposed_pads_without_a_via(design) -> tuple[int, list[tuple]]:
     bare = []
     looked = 0
     for part in sorted(design.parts.values(), key=lambda p: p.ref):
-        for land in _exposed(part):
+        for land in exposed_pads(part):
             if land.net not in poured or min(land.size_x_mm, land.size_y_mm) < fits:
                 continue
             looked += 1

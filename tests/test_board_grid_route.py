@@ -662,3 +662,40 @@ def test_route_grid_writes_microvias_kicad_s_drc_passes(tmp_path):
         for v in drc.get("violations", [])
     ]
     assert [f for f in found if f[0] != "via_dangling"] == []
+
+
+def _qfn(heatsink: bool = True) -> str:
+    """U9: four pins round an exposed pad, all GND, in the board's empty
+    top-left corner; KiCad's libraries mark the exposed pad a heatsink."""
+    gnd = NETS[4]
+    prop = " (property pad_prop_heatsink)" if heatsink else ""
+    pins = "".join(
+        _pad(str(k + 1), x, y, gnd, "F.Cu", 50 + k)
+        for k, (x, y) in enumerate([(-1.2, 0), (1.2, 0), (0, -1.2), (0, 1.2)])
+    )
+    return (
+        '(footprint "QFN" (layer "F.Cu") (at 2.0 1.6)\n'
+        '  (property "Reference" "U9" (at 0 0) (layer "F.SilkS") (hide yes))\n'
+        + pins
+        + f'  (pad "5" smd rect (at 0 0) (size 1.2 1.2) (layers "F.Cu"){prop}'
+        f' (net {gnd[0]} "{gnd[1]}") (uuid "00000000-0000-4000-8000-000000000060"))\n'
+        ")\n"
+    )
+
+
+def test_via_in_pad_on_a_part_means_its_exposed_pads(tmp_path):
+    """ICARUS main, 2026-12-26: via_in_pad = ["U4"] let the router drop a
+    via into an ordinary pin of U4 and lay via rings on three more, each
+    a PCB-VIAPAD finding. A part's name means its exposed pads (marked a
+    heatsink, or large and central); a single pad is named as "U9:2"."""
+    for heatsink in (True, False):
+        d = tmp_path / str(heatsink)
+        d.mkdir()
+        pcb = _board(d, extra=_qfn(heatsink))
+        router = _Router(Copper(pcb), GridConfig(via_in_pad=("U9",)), [])
+        assert router.via_pads == {"U9:5"}
+    router = _Router(Copper(pcb), GridConfig(via_in_pad=("U9:2",)), [])
+    assert router.via_pads == {"U9:2"}
+    for bad, why in (("U1", "no exposed pad"), ("U9:7", "not on the board")):
+        with pytest.raises(ForgeError, match=why):
+            _Router(Copper(pcb), GridConfig(via_in_pad=(bad,)), [])

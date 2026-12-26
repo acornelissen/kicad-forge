@@ -68,7 +68,8 @@ from kforge.board.clearance import (
     Shape,
 )
 from kforge.board.connectivity import clusters
-from kforge.model.from_pcb import _gaps
+from kforge.model.from_pcb import _gaps, load_pcb
+from kforge.model.pads import exposed_pads
 
 PITCH_MM = 0.025
 # The most cells the grid may have: a 50 x 50 mm board at 0.025 mm. Every
@@ -725,12 +726,7 @@ class _Router:
         self.hist = {lay: array("f", bytes(4 * g.n)) for lay in self.layers}
         sizes = [n.via_nm for n in self.nets.values()] or [rules.via_size("")]
         self.max_via = (max(w for w, _ in sizes), max(d for _, d in sizes))
-        refs = {i.footprint for i in copper.items if i.footprint}
-        missing = sorted(set(config.via_in_pad) - refs)
-        if missing:
-            raise ForgeError(
-                f"{WHERE}: via_in_pad names {', '.join(missing)}, not on the board"
-            )
+        self.via_pads = self._via_pads()
         self.keeps = self._keeps()
         self.rf = self._rf_nets()
         self._stamp_board()
@@ -742,6 +738,36 @@ class _Router:
         self.frozen: set[str] = set()
 
     # --- set-up
+
+    def _via_pads(self) -> frozenset[str]:
+        """The pads via_in_pad lets a via of their own net sit in, named as
+        the copper names them ("U4:41"): a part's exposed pads, or a pad
+        named on its own. Every other SMD pad keeps every via ring clear,
+        as PCB-VIAPAD asks of a tented build."""
+        if not self.config.via_in_pad:
+            return frozenset()
+        pads = {i.name for i in self.copper.items if i.kind == "pad"}
+        parts = load_pcb(self.copper.pcb).parts
+        out = set()
+        for name in self.config.via_in_pad:
+            ref, _, number = name.partition(":")
+            if number:
+                if name not in pads:
+                    raise ForgeError(
+                        f"{WHERE}: via_in_pad names {name}, not on the board"
+                    )
+                out.add(name)
+            elif ref not in parts:
+                raise ForgeError(f"{WHERE}: via_in_pad names {ref}, not on the board")
+            else:
+                exposed = exposed_pads(parts[ref])
+                if not exposed:
+                    raise ForgeError(
+                        f"{WHERE}: via_in_pad names {ref}, which has no exposed "
+                        f'pad; name the pad itself, as "{ref}:1"'
+                    )
+                out.update(f"{ref}:{land.number}" for land in exposed)
+        return frozenset(out)
 
     def _pairs(self) -> list[tuple[str, str]]:
         """The microvia layer pairs, checked: two copper layers next to
@@ -1007,9 +1033,7 @@ class _Router:
                          max(clear, self.min_hole), owner)
                     )  # fmt: skip
                     drilled.append((rings, caps, item.hole.width / 2e6))
-                elif (
-                    item.kind == "pad" and item.footprint not in self.config.via_in_pad
-                ):
+                elif item.kind == "pad" and item.name not in self.via_pads:
                     for shape in item.shapes:
                         smd.append((frozenset(flashed), *_pieces(shape, tol)))
             else:

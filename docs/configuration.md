@@ -158,7 +158,7 @@ neck_mm = 0.7                    # a wide net necks this close to its own pads (
 neck_width_mm = 0.2              # to this width (default: the Default class's)
 net_layers = { SW = ["F.Cu"] }   # nets held to some layers
 no_vias = ["RF"]                 # nets that may not change layer
-via_in_pad = ["U5"]              # parts whose pads take a via of their own net
+via_in_pad = ["U5", "U7:3"]      # pads that take a via of their own net
 keep_clear = [{ ref = "Y1", layers = ["F.Cu"], allow = ["GND"] }]
                                  # parts other nets may not route under
 ```
@@ -194,6 +194,14 @@ only_nets_with_pads_on = ["F.Cu"]
 - `only_nets_with_pads_on`: a net may route on these layers only if it
   has a pad there (a through-hole pad counts), such as a watch face's
   F.Cu kept for the parts on it.
+
+`via_in_pad` names pads a via of their own net may sit in. A part's
+name means its exposed pads: those its footprint marks as heatsink pads,
+or, where it marks none, one large pad at the centre of its pads (as
+PCB-PLACE finds them); a part with none is refused. `"U7:3"` names one
+pad. Every other SMD pad keeps every via's ring clear, so the router's
+vias pass PCB-VIAPAD; a via in a pad still needs the board's plugging
+and capping declared.
 
 A net it cannot route, or cannot clear of every other net by its last
 pass, is left unrouted and named.

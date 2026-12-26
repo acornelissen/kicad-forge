@@ -12,6 +12,15 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`[board.grid_route] via_in_pad` means a part's exposed pads.** A
+  part named there let the grid router put a via in any of its pads and
+  lay via rings over the rest: on ICARUS's main board it dropped a via in
+  an ordinary pin of the MCU and rings on three more, each a PCB-VIAPAD
+  finding, and the extra freedom cost convergence. A part's name now
+  means its exposed pads (heatsink-marked, or large and central, as
+  PCB-PLACE finds them), `"U7:3"` names a single pad, and a part with no
+  exposed pad is refused.
+
 - **PCB-VIAPAD judges a round pad by its circle, not its bounding
   square.** A via whose centre sat in the corner of a round or oval pad's
   box, clear of its copper, was reported as a via inside the pad; a ring
