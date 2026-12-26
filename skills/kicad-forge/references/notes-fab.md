@@ -7,6 +7,13 @@ case.
 
 ## Fab output and verification
 
+- **Check tented via clearances against both mask layers.** A clean
+  DRC and an empty via-in-pad report still left only 0.055 mm between a
+  drill rim and a nearby solder mask opening. Measure from each via centre
+  to the nearest opening on each face and subtract the drill radius.
+  Include mask graphics and footprint overrides. Compare with the project's
+  chosen margin and confirm tenting with the fabricator.
+
 - **Count factory through-hole joints after BOM and placement exclusions.**
   A power board had nine plated holes in four wire groups, all for hand
   wiring after delivery. An order summary based on drills alone asked for
