@@ -43,8 +43,9 @@ sync` and then the gates.
   JLC04161H-7628 (1.6 mm) and JLC04081H-3313 (0.8 mm), have their rows: 50
   ohm single-ended on every layer, and 90 and 100 ohm pairs at 5, 6 and 8
   mil spacing on both outer layers. The 0.8 mm 6-layer build,
-  JLC06081H-2116, has the same on L1, L2, L5 and L6 only: the calculator's
-  middle prepreg differs from the stored layup's, so L3 and L4 refuse.
+  JLC06081H-2116, has 50 ohm single-ended on every layer and the pairs on
+  L1, L3, L4 and L6. Its middle 7628 is now 0.2028 mm, the calculator's
+  figure, where the order form gives 0.2104; FAB-STACKUP accepts either.
 
 - **71 shared component records from dyad.ink.** Added 47 rotations
   remeasured against EasyEDA, 23 land patterns checked against manufacturer

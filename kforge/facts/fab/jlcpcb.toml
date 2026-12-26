@@ -427,15 +427,17 @@ verified_on = "2026-10-04"
 gaps = [
   [{ ply = "2116", mm = 0.1164 }],
   [{ ply = "core", mm = 0.13 }],
-  [{ ply = "7628", mm = 0.2104 }],
+  # The order form gave 0.2104 mm; the impedance calculator gives 0.2028
+  # (read 2026-12-26). FAB-STACKUP's 0.01 mm tolerance accepts either.
+  [{ ply = "7628", mm = 0.2028 }],
   [{ ply = "core", mm = 0.13 }],
   [{ ply = "2116", mm = 0.1164 }],
 ]
 
 # Read off the calculator's JLC06081H-2116 tab, board set to rigid, 6 layers,
 # 0.8 mm, 1 oz outer, 0.5 oz inner. The calculator shows the middle 7628 at
-# 0.2028 mm where the order form gave 0.2104, so only the layers it does not
-# touch are stored: L1, L2, L5 and L6. A profile on L3 or L4 refuses.
+# 0.2028 mm where the order form gave 0.2104; the layup above takes the
+# calculator's figure, since every width here was worked out from it.
 [[layup.trace]]
 ohms = 50
 layer = 1
@@ -575,3 +577,127 @@ width_mm = 0.1392
 gap_mm = 0.2032
 source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L6 over L5, spacing 8 mil: 5.48 mil"
 verified_on = "2026-12-25"
+
+[[layup.trace]]
+ohms = 50
+layer = 3
+refs = [2, 4]
+width_mm = 0.1313
+source = "https://jlcpcb.com/pcb-impedance-calculator, Single Ended (Non coplanar), L3 between L2 and L4: 5.17 mil"
+verified_on = "2026-12-26"
+
+[[layup.trace]]
+ohms = 90
+layer = 3
+refs = [2, 4]
+width_mm = 0.1207
+gap_mm = 0.127
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L3 between L2 and L4, spacing 5 mil: 4.75 mil"
+verified_on = "2026-12-26"
+
+[[layup.trace]]
+ohms = 90
+layer = 3
+refs = [2, 4]
+width_mm = 0.1295
+gap_mm = 0.1524
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L3 between L2 and L4, spacing 6 mil: 5.10 mil"
+verified_on = "2026-12-26"
+
+[[layup.trace]]
+ohms = 90
+layer = 3
+refs = [2, 4]
+width_mm = 0.142
+gap_mm = 0.2032
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L3 between L2 and L4, spacing 8 mil: 5.59 mil"
+verified_on = "2026-12-26"
+
+[[layup.trace]]
+ohms = 100
+layer = 3
+refs = [2, 4]
+width_mm = 0.0922
+gap_mm = 0.127
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L3 between L2 and L4, spacing 5 mil: 3.63 mil"
+verified_on = "2026-12-26"
+
+[[layup.trace]]
+ohms = 100
+layer = 3
+refs = [2, 4]
+width_mm = 0.0993
+gap_mm = 0.1524
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L3 between L2 and L4, spacing 6 mil: 3.91 mil"
+verified_on = "2026-12-26"
+
+[[layup.trace]]
+ohms = 100
+layer = 3
+refs = [2, 4]
+width_mm = 0.1135
+gap_mm = 0.2032
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L3 between L2 and L4, spacing 8 mil: 4.47 mil"
+verified_on = "2026-12-26"
+
+[[layup.trace]]
+ohms = 50
+layer = 4
+refs = [3, 5]
+width_mm = 0.1313
+source = "https://jlcpcb.com/pcb-impedance-calculator, Single Ended (Non coplanar), L4 between L3 and L5: 5.17 mil"
+verified_on = "2026-12-26"
+
+[[layup.trace]]
+ohms = 90
+layer = 4
+refs = [3, 5]
+width_mm = 0.1207
+gap_mm = 0.127
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L4 between L3 and L5, spacing 5 mil: 4.75 mil"
+verified_on = "2026-12-26"
+
+[[layup.trace]]
+ohms = 90
+layer = 4
+refs = [3, 5]
+width_mm = 0.1295
+gap_mm = 0.1524
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L4 between L3 and L5, spacing 6 mil: 5.10 mil"
+verified_on = "2026-12-26"
+
+[[layup.trace]]
+ohms = 90
+layer = 4
+refs = [3, 5]
+width_mm = 0.142
+gap_mm = 0.2032
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L4 between L3 and L5, spacing 8 mil: 5.59 mil"
+verified_on = "2026-12-26"
+
+[[layup.trace]]
+ohms = 100
+layer = 4
+refs = [3, 5]
+width_mm = 0.0922
+gap_mm = 0.127
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L4 between L3 and L5, spacing 5 mil: 3.63 mil"
+verified_on = "2026-12-26"
+
+[[layup.trace]]
+ohms = 100
+layer = 4
+refs = [3, 5]
+width_mm = 0.0993
+gap_mm = 0.1524
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L4 between L3 and L5, spacing 6 mil: 3.91 mil"
+verified_on = "2026-12-26"
+
+[[layup.trace]]
+ohms = 100
+layer = 4
+refs = [3, 5]
+width_mm = 0.1135
+gap_mm = 0.2032
+source = "https://jlcpcb.com/pcb-impedance-calculator, Differential Pair (Non coplanar), L4 between L3 and L5, spacing 8 mil: 4.47 mil"
+verified_on = "2026-12-26"
