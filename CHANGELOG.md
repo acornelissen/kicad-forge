@@ -28,8 +28,9 @@ sync` and then the gates.
   It refuses a board over about 50 x 50 mm at its 0.025 mm pitch, naming
   the size and cell count. Freerouting stays the default; KiCad's DRC, in
   the layout gates, still has the last word. Three options, off unless
-  set: `microvias`, laser microvias between neighbouring layers (written
-  as KiCad microvias by both backends: `AddVia` takes a layer pair);
+  set: `microvias`, laser microvias between neighbouring layers parted by
+  prepreg only, as the board's stackup says (written as KiCad microvias
+  by both backends: `AddVia` takes a layer pair);
   `rf`, nets routed first on an empty board and then fixed, with a guard
   band kept clear on the layers next to them; and
   `only_nets_with_pads_on`, layers kept for the nets with a pad there.
