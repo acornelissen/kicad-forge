@@ -5,7 +5,8 @@ pairing by polarity role where both symbols name it, and to refusing a
 pairing whose lands disagree.
 
 The replies in tests/fixtures/easyeda are EasyEDA's own for two 2835 LEDs,
-trimmed to the symbol's pins and the footprint's pads:
+from the JLCEDA/EasyEDA Official Library, trimmed to the symbol's pins and
+the footprint's pads:
 
 - C440448 (TOGIALED TJ-S2835UG2W8TLC2G-A5): pad 1 is the small pad and its
   symbol pin is "+", pad 2 the large one and "-". The large pad is the
