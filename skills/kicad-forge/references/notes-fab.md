@@ -160,6 +160,14 @@ case.
   different pads, it gives no angle and says which one puts the dots
   together. It reads dots only. A diode's bar or an LED's chamfer is not
   read, so for those still check which pad EasyEDA marks, not just the fit.
+  Check the symbol pin functions and the manufacturer's underside drawing
+  before using the angle. C440449 and C440448 label pin 1 anode and pin 2
+  cathode in EasyEDA. KiCad LED_PLCC_2835 labels them K1 and A2. Matching
+  numbers gives 180° with a 0.009 mm residual and reverses the diode.
+  Matching functions gives 0°. C49435764 also numbers the anode 1, but its
+  large terminal is the anode. Turning it to fix polarity leaves that terminal
+  on the small land. Check both pad widths before changing a rotation.
+  See kicad-forge-jqg (2026-12-26).
 
 ## FPC tails and their connectors
 
