@@ -1,6 +1,8 @@
+import io
 import os
 import shutil
 import subprocess
+import tarfile
 import tempfile
 from pathlib import Path
 
@@ -110,9 +112,29 @@ def t45_v5(corpus) -> Path:
     return T45_V5
 
 
-@pytest.fixture
-def l45(corpus) -> Path:
-    return L45
+# The L45 board the l45 tests measured against pcbnew: IDEN45's v4.1 after
+# its vias moved out of most SMD pads (2026-08-14). Rev 4.3 and 4.4 rebuilt
+# the board, so the corpus checkout's own copy no longer holds those counts.
+L45_COMMIT = "68c943c"
+
+
+@pytest.fixture(scope="session")
+def l45(tmp_path_factory) -> Path:
+    """L45's v4 folder as it was at L45_COMMIT, taken from the corpus
+    checkout's history. Skips when the checkout lacks that commit."""
+    if not CORPUS.is_dir():
+        pytest.skip("set KFORGE_CORPUS to an IDEN45 checkout")
+    folder = L45.relative_to(CORPUS).as_posix()
+    tree = tmp_path_factory.mktemp("l45")
+    archive = subprocess.run(
+        ["git", "-C", str(CORPUS), "archive", L45_COMMIT, folder],
+        capture_output=True, check=False,
+    )  # fmt: skip
+    if archive.returncode != 0:
+        pytest.skip(f"the IDEN45 checkout has no commit {L45_COMMIT}")
+    with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
+        tar.extractall(tree, filter="data")
+    return tree / folder
 
 
 @pytest.fixture
