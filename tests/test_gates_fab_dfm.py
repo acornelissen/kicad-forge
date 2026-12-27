@@ -1,3 +1,5 @@
+import math
+
 import pytest
 
 from kforge import ForgeError
@@ -45,7 +47,15 @@ def _track(width):
 
 
 def _ctx(
-    tmp_path, *, fab="jlcpcb", rules=None, stackup=None, tracks=(), vias=(), parts=()
+    tmp_path,
+    *,
+    fab="jlcpcb",
+    rules=None,
+    stackup=None,
+    tracks=(),
+    vias=(),
+    parts=(),
+    zones=(),
 ):
     (tmp_path / "b.kicad_pcb").write_text(MINI_PCB)
     if fab:
@@ -58,6 +68,7 @@ def _ctx(
         tracks=tuple(tracks),
         vias=tuple(vias),
         parts={p.ref: p for p in parts},
+        zones=tuple(zones),
     )
     ctx = Context(repo=tmp_path, pcb=design.source)
     ctx._pcb_design = design
@@ -771,3 +782,241 @@ def test_eurocircuits_tool_figures_are_held_on_finished_holes():
     limits = load_fab_profile("eurocircuits").limits
     assert limits["min_hole_to_hole_mm"] == 0.35
     assert limits["min_annular_ring_mm"] == 0.15
+
+
+# Same-net spacing. The field note's case: two parallel power tracks 0.7925mm
+# apart on centre, 0.40 and 0.80mm wide, 0.1925mm between their edges.
+
+
+def _wire(x0, y0, x1, y1, width, net="VBUS", layer="F.Cu"):
+    return Track(
+        start_x_mm=x0,
+        start_y_mm=y0,
+        end_x_mm=x1,
+        end_y_mm=y1,
+        width_mm=width,
+        layer=layer,
+        net=net,
+    )
+
+
+def _slot(narrow=0.40, net="VBUS"):
+    return [_wire(0, 0, 10, 0, narrow), _wire(0, 0.7925, 10, 0.7925, 0.80, net=net)]
+
+
+def _same_net(r):
+    return [f for f in r.findings if f.key.startswith("same_net_gap:")]
+
+
+def test_jlcpcb_publishes_same_net_spacing_with_its_own_source():
+    spacing = must(load_fab_profile("jlcpcb").min_same_net_spacing)
+    assert spacing.value_mm == 0.25
+    assert "Same-net track spacing" in spacing.source and "2026-12-26" in spacing.source
+
+
+def test_a_same_net_slot_under_the_house_spacing_is_a_finding(tmp_path):
+    r = FabDfm().run(_ctx(tmp_path, tracks=_slot()))
+    assert r.status == "fail"
+    (f,) = _same_net(r)
+    assert f.key == "same_net_gap:VBUS@5.0,0.3"
+    for said in ("VBUS", "F.Cu", "0.4mm", "0.8mm", "0.1925mm", "0.25mm", "Same-net"):
+        assert said in f.detail, said
+
+
+def test_same_net_tracks_widened_to_overlap_pass(tmp_path):
+    """The field note's fix: the 0.40mm branch at 1.05mm overlaps the other
+    by 0.1325mm, and copper that overlaps leaves no slot."""
+    r = FabDfm().run(_ctx(tmp_path, tracks=_slot(narrow=1.05)))
+    assert r.status == "pass", r.findings
+
+
+def test_tracks_the_spacing_apart_pass(tmp_path):
+    tracks = [_wire(0, 0, 10, 0, 0.40), _wire(0, 0.86, 10, 0.86, 0.80)]
+    r = FabDfm().run(_ctx(tmp_path, tracks=tracks))
+    assert r.status == "pass", r.findings
+
+
+def test_a_pad_of_the_net_filling_the_slot_passes(tmp_path):
+    from kforge.model import Land, Part
+
+    pad = Land(
+        number="1",
+        x_mm=5,
+        y_mm=0.4,
+        size_x_mm=12,
+        size_y_mm=1.0,
+        shape="rect",
+        pad_type="smd",
+        net="VBUS",
+        layers=("F.Cu",),
+    )
+    part = Part(ref="J1", side="F", lands=(pad,))
+    r = FabDfm().run(_ctx(tmp_path, tracks=_slot(), parts=[part]))
+    assert r.status == "pass", r.findings
+
+
+def test_a_pad_of_another_net_does_not_fill_the_slot(tmp_path):
+    from kforge.model import Land, Part
+
+    pad = Land(
+        number="1",
+        x_mm=5,
+        y_mm=0.4,
+        size_x_mm=12,
+        size_y_mm=1.0,
+        shape="rect",
+        pad_type="smd",
+        net="GND",
+        layers=("F.Cu",),
+    )
+    part = Part(ref="J1", side="F", lands=(pad,))
+    r = FabDfm().run(_ctx(tmp_path, tracks=_slot(), parts=[part]))
+    assert [f.key for f in _same_net(r)] == ["same_net_gap:VBUS@5.0,0.3"]
+
+
+def test_the_net_s_pour_filling_the_slot_passes(tmp_path):
+    from kforge.model import FilledZone
+
+    fill = FilledZone(
+        "VBUS", "F.Cu", ((-1, -1), (11, -1), (11, 2), (-1, 2)), -1, -1, 11, 2
+    )
+    r = FabDfm().run(_ctx(tmp_path, tracks=_slot(), zones=[fill]))
+    assert r.status == "pass", r.findings
+
+
+def test_a_pour_filling_half_the_slot_leaves_the_other_half(tmp_path):
+    from kforge.model import FilledZone
+
+    fill = FilledZone(
+        "VBUS", "F.Cu", ((-1, -1), (5, -1), (5, 2), (-1, 2)), -1, -1, 5, 2
+    )
+    r = FabDfm().run(_ctx(tmp_path, tracks=_slot(), zones=[fill]))
+    (f,) = _same_net(r)
+    x = float(f.key.split("@")[1].split(",")[0])
+    assert x > 5
+
+
+def test_two_tracks_meeting_at_45_degrees_are_not_a_slot(tmp_path):
+    """The mouth of a V where two tracks meet narrows to nothing at the
+    joint, and is not a slot."""
+    d = 10 / math.sqrt(2)
+    tracks = [_wire(0, 0, 10, 0, 0.4), _wire(0, 0, d, d, 0.4)]
+    r = FabDfm().run(_ctx(tmp_path, tracks=tracks))
+    assert r.status == "pass", r.findings
+
+
+def test_a_curved_track_meeting_a_straight_one_at_45_degrees_is_not_a_slot(
+    tmp_path,
+):
+    """A curved track is measured as straight pieces, each of which is clear
+    of the straight track beside the joint; the stretch they are near it in
+    runs into the joint, so it is the same V."""
+    # Leaves the joint at 45 degrees to the straight track and bends away
+    # from it: a quarter circle of radius 3 about (2.121, 2.121).
+    c = 3 / math.sqrt(2)
+    arc = Track(
+        start_x_mm=0,
+        start_y_mm=0,
+        end_x_mm=0,
+        end_y_mm=2 * c,
+        width_mm=0.4,
+        layer="F.Cu",
+        net="VBUS",
+        mid_x_mm=c - 3,
+        mid_y_mm=c,
+    )
+    tracks = [_wire(-10, 0, 0, 0, 0.4), arc]
+    r = FabDfm().run(_ctx(tmp_path, tracks=tracks))
+    assert r.status == "pass", r.findings
+
+
+def test_a_short_track_joining_two_others_fills_the_gap_between_them(tmp_path):
+    tracks = [
+        _wire(-5, 0, 0, 0, 0.25),
+        _wire(0, 0, 0.3, 0, 0.25),
+        _wire(0.3, 0, 5, 0, 0.25),
+    ]
+    r = FabDfm().run(_ctx(tmp_path, tracks=tracks))
+    assert r.status == "pass", r.findings
+
+
+def test_a_hairpin_is_a_slot(tmp_path):
+    """Two tracks joined at one end by a third: the slot between them is
+    closed at that end, and is still a slot."""
+    tracks = [
+        _wire(-5, 0, 0, 0, 0.4),
+        _wire(0, 0, 0, 0.6, 0.4),
+        _wire(0, 0.6, -5, 0.6, 0.4),
+    ]
+    r = FabDfm().run(_ctx(tmp_path, tracks=tracks))
+    (f,) = _same_net(r)
+    assert "0.2mm" in f.detail
+
+
+def test_a_slot_joined_at_both_ends_is_still_a_slot(tmp_path):
+    """Joined at the ends, the middle of a long run is far from either join."""
+    tracks = [*_slot(), _wire(0, 0, 0, 0.7925, 0.4), _wire(10, 0, 10, 0.7925, 0.4)]
+    r = FabDfm().run(_ctx(tmp_path, tracks=tracks))
+    assert [f.key for f in _same_net(r)] == ["same_net_gap:VBUS@5.0,0.3"]
+
+
+def test_a_bend_through_a_short_dogleg_is_not_a_slot(tmp_path):
+    """A route that turns a corner through two short pieces leaves a notch
+    of bare board inside the bend, between tracks that never touch each
+    other: dyad.ink's main board has one by a GND pad, 0.11 mm wide. They
+    are joined within reach of it, so it is a corner, not a slot."""
+    tracks = [
+        _wire(47.735, 107.535, 46.768, 107.535, 0.25, net="GND"),
+        _wire(46.768, 107.535, 46.768, 107.682, 0.25, net="GND"),
+        _wire(46.768, 107.682, 46.985, 107.898, 0.25, net="GND"),
+        _wire(46.985, 107.898, 46.985, 108.525, 0.25, net="GND"),
+    ]
+    r = FabDfm().run(_ctx(tmp_path, tracks=tracks))
+    assert r.status == "pass", r.findings
+
+
+def test_tracks_of_different_nets_are_not_this_check_s_business(tmp_path):
+    r = FabDfm().run(_ctx(tmp_path, tracks=_slot(net="GND")))
+    assert _same_net(r) == []
+
+
+def test_tracks_of_one_net_on_different_layers_are_not_a_slot(tmp_path):
+    tracks = [
+        _wire(0, 0, 10, 0, 0.4),
+        _wire(0, 0.7925, 10, 0.7925, 0.8, layer="B.Cu"),
+    ]
+    r = FabDfm().run(_ctx(tmp_path, tracks=tracks))
+    assert _same_net(r) == []
+
+
+def test_the_slot_s_key_holds_when_unrelated_copper_changes(tmp_path):
+    a = FabDfm().run(_ctx(tmp_path, tracks=_slot()))
+    b = FabDfm().run(
+        _ctx(tmp_path, tracks=[*_slot(), _wire(20, 20, 30, 20, 0.3, net="GND")])
+    )
+    assert [f.key for f in _same_net(a)] == [f.key for f in _same_net(b)]
+
+
+def test_a_house_without_same_net_spacing_skips_the_check_and_says_so(tmp_path):
+    """No figure is invented for a house that publishes none."""
+    assert load_fab_profile("pcbway").min_same_net_spacing is None
+    r = FabDfm().run(
+        _ctx(tmp_path, fab="pcbway", stackup=_stackup(layers=2), tracks=_slot())
+    )
+    assert _same_net(r) == []
+    assert "same-net track spacing not checked" in r.evidence
+    assert "min_same_net_spacing_mm" in r.evidence
+
+
+def test_a_same_net_spacing_without_a_source_is_refused(tmp_path, monkeypatch):
+    from kforge import facts
+
+    (tmp_path / "fab").mkdir()
+    (tmp_path / "fab" / "acme.toml").write_text(
+        'name = "Acme"\nsource = "https://acme.example/caps"\n'
+        'verified_on = "2026-12-26"\n'
+        "[min_same_net_spacing_mm]\nvalue = 0.25\n"
+    )
+    monkeypatch.setattr(facts, "_root", lambda: tmp_path)
+    with pytest.raises(ForgeError, match="min_same_net_spacing_mm"):
+        load_fab_profile("acme")

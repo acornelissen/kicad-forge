@@ -51,6 +51,12 @@ max_oz = 2.0
 min_track_width_mm = 0.15   # "Multilayer: 0.15 / 0.15 mm (6 / 6 mil)"
 min_clearance_mm = 0.15
 
+# The least bare gap between two tracks of one net. Read later than the
+# rest of this file, so it carries its own citation (FAB-DFM).
+[min_same_net_spacing_mm]
+value = 0.25
+source = "https://jlcpcb.com/capabilities/pcb-capabilities, Traces table, 'Same-net track spacing': 0.25mm (read 2026-12-26)"
+
 # Cost cliffs: published or quoted figures a board can go past, at a price.
 # FAB-DFM refuses a board past one unless the finding is accepted, because
 # the price only shows on the order page after upload.

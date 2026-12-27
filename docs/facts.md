@@ -389,3 +389,8 @@ override them.
   states, is a table with `status = "open"`. FAB-DFM skips it
 - an `[hdi]` table carries its own `source` and `verified_on`, and each
   `[[layup]]` and `[[cost_cliff]]` its own `source`
+- `[min_same_net_spacing_mm]`, the least bare gap the house etches between
+  two tracks of one net, is a `value` with its own `source` (the page, the
+  table and row, and the day it was read). FAB-DFM measures it on the
+  copper; a house without one has the check skipped, and the gate's
+  evidence says so. Only `jlcpcb` carries one so far

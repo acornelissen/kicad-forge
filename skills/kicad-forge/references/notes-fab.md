@@ -280,4 +280,8 @@ net. [JLCPCB](https://jlcpcb.com/capabilities/pcb-capabilities) lists
 apart on centre, 0.40 and 0.80 mm wide, left only 0.1925 mm between
 edges. Widening the short branch to 1.05 mm made them overlap by
 0.1325 mm. Check the plotted union including pads and pours before
-changing a route. Refill and run clearance checks again.
+changing a route. Refill and run clearance checks again. FAB-DFM now
+measures it on a board whose fab profile publishes the figure (JLCPCB):
+each gap between two tracks of one net narrower than the house allows is
+a `same_net_gap:<net>@<x>,<y>` finding, unless the net's pads or pour
+fill it or the two tracks are joined right beside it, as at a bend.

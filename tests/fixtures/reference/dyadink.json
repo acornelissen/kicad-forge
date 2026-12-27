@@ -314,8 +314,10 @@
         "findings": []
       },
       "FAB-DFM": {
-        "status": "pass",
-        "findings": []
+        "status": "fail",
+        "findings": [
+          "same_net_gap:3V3@87.2,113.8"
+        ]
       },
       "FAB-FLEX": {
         "status": "na",

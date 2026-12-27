@@ -19,6 +19,23 @@ sync` and then the gates.
   (J1, J2, SW1)`. Only parts in the BOM, not DNP and placed count; plated
   holes for hand wiring no longer read as through-hole assembly. Unplated
   holes and vias are left out.
+
+- **FAB-DFM measures the gap between two tracks of one net.** DRC holds
+  only different nets apart, so two parallel power tracks 0.40 and
+  0.80 mm wide, 0.7925 mm apart on centre, left 0.1925 mm of bare board
+  between them and passed every check, under JLCPCB's published 0.25 mm
+  same-net track spacing. Each such gap is now a finding keyed
+  `same_net_gap:<net>@<x>,<y>` (mm at its narrowest, to 0.1 mm), naming
+  the layer, both widths, the gap and the house's figure with its source.
+  Tracks that touch or overlap have no gap; a gap the net's pads, vias or
+  pour fill is none; and the notch inside a bend, where the two tracks
+  are joined within (w1 + w2) / 2 + the limit, is not a slot. The figure
+  is a new fab profile table, `min_same_net_spacing_mm`, with its own
+  source; only `jlcpcb` has one, and on any other house the check is
+  skipped and FAB-DFM's evidence says so. A JLCPCB board can now fail
+  FAB-DFM where it passed: dyad.ink's half-b board has one gap, two 3V3
+  tracks 0.21 mm apart that are not joined beside the gap.
+
 - **`kforge facts verify-rotation --record` records a part that fits its
   footprint at no angle.** When the paired lands disagree, or both
   symbols name anode and cathode but no pairing of the pads fits, it

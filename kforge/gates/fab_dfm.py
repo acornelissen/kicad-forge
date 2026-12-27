@@ -65,6 +65,15 @@ and space come from the HDI copper class. Any limit the HDI page does not
 publish falls back to the house's standard one, and each finding cites the
 page its number came from.
 
+Same-net spacing is geometry DRC never measures: the clearance rules hold
+copper of different nets apart, and two tracks of one net can leave a slot
+of bare board between them narrower than the house can etch. Two parallel
+power tracks 0.40 and 0.80mm wide, 0.7925mm apart on centre, left 0.1925mm
+under JLCPCB's 0.25mm and passed everything. A house that publishes the
+figure carries it as min_same_net_spacing_mm, with its own source, and
+kforge.model.same_net says what is a slot and what is only the inside of a
+bend. A house without it has the check skipped, and the evidence says so.
+
 Origin: the 2026-08-16 community research pass -
 JLCPCB's own DFM docs concede rules "differ slightly from board house to
 board house", and people hand-verify against one vendor's numbers today
@@ -81,6 +90,7 @@ from kforge.facts import FabProfile, load_fab_profile
 from kforge.gates.base import Context, Finding, finish, na
 from kforge.gates.pcb_armed import RULES_FIX
 from kforge.model.dru import silk_text_floor
+from kforge.model.same_net import SameNetGap, same_net_gaps
 
 _OZ_MM = OZ_MM
 
@@ -499,6 +509,45 @@ class FabDfm:
                     )
                 )
 
+        # A slot between two tracks of one net: DRC never measures it, since
+        # both sides are the same net, but the house still has to etch it.
+        spacing = profile.min_same_net_spacing
+        same_net = ""
+        if spacing is None:
+            same_net = (
+                f"; same-net track spacing not checked: {profile.name} "
+                "publishes no min_same_net_spacing_mm"
+            )
+        elif design.tracks:
+            checked += 1
+            measured += 1
+            narrowest: dict[str, SameNetGap] = {}
+            for gap in same_net_gaps(design, spacing.value_mm - _ROUNDING_MM):
+                # 0.1 mm: far coarser than float noise, and the copper on
+                # either side has to move for the place to change.
+                key = (
+                    f"same_net_gap:{gap.net}@{round(gap.x_mm, 1) + 0.0:.1f},"
+                    f"{round(gap.y_mm, 1) + 0.0:.1f}"
+                )
+                if key not in narrowest or gap.gap_mm < narrowest[key].gap_mm:
+                    narrowest[key] = gap
+            for key, gap in sorted(narrowest.items()):
+                w1, w2 = gap.widths_mm
+                findings.append(
+                    Finding(
+                        key=key,
+                        detail=(
+                            f"net {gap.net} on {gap.layer}: tracks {w1:g}mm and "
+                            f"{w2:g}mm wide leave {gap.gap_mm:.4g}mm of bare "
+                            f"board between them at ({gap.x_mm:.2f}, "
+                            f"{gap.y_mm:.2f}), under {profile.name}'s "
+                            f"{spacing.value_mm:g}mm same-net spacing "
+                            f"({spacing.source}); widen one until they "
+                            "overlap, or move them the limit apart"
+                        ),
+                    )
+                )
+
         # Cost cliffs: inside the process, past the price. The board is
         # buildable, so these come last and never stand in for a limit.
         plated = [
@@ -548,7 +597,7 @@ class FabDfm:
             f"{process}: {checked} limit(s) checked "
             f"({measured} measured from the board, the rest from its design "
             f"rules), {questions} open question(s) not "
-            f"checked (verified {verified})",
+            f"checked (verified {verified}){same_net}",
             notes=(
                 [RULES_FIX]
                 if any(f.key.split("@")[0] in RULE_LIMITS for f in findings)

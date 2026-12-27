@@ -1002,6 +1002,15 @@ class CostCliff:
 
 
 @dataclass(frozen=True)
+class SourcedLimit:
+    """A limit read later than the rest of its profile, so it carries its
+    own citation: the page, where on it, and the day it was read."""
+
+    value_mm: float
+    source: str
+
+
+@dataclass(frozen=True)
 class FabProfile:
     name: str
     source: str
@@ -1034,6 +1043,9 @@ class FabProfile:
     stiffeners: tuple[Stiffener, ...] = ()
     # The layups the house builds for impedance control (FAB-STACKUP).
     layups: tuple[Layup, ...] = ()
+    # The least gap between two tracks of one net (FAB-DFM), or None for a
+    # house that publishes none.
+    min_same_net_spacing: SourcedLimit | None = None
 
     def layup(self, name: str) -> Layup | None:
         return next((lay for lay in self.layups if lay.name == name), None)
@@ -1127,6 +1139,7 @@ def _fab_profile(
             for st in data.get("stiffener", ())
         ),
         layups=_layups(data, name),
+        min_same_net_spacing=_sourced_limit(data, "min_same_net_spacing_mm", name),
         cost_cliffs=tuple(
             CostCliff(
                 key=c["key"],
@@ -1138,6 +1151,27 @@ def _fab_profile(
             for c in data.get("cost_cliff", ())
         ),
     )
+
+
+def _sourced_limit(data: dict, key: str, name: str) -> SourcedLimit | None:
+    """A [key] table of value and source, or None when the house has none.
+    A number with no source, or a source with no number, is refused: it
+    could block an order with nothing to argue with."""
+    table = data.get(key)
+    if table is None:
+        return None
+    if not isinstance(table, dict):
+        raise ForgeError(f"{name}: {key} must be a table with value and source")
+    value, source = table.get("value"), table.get("source")
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not value > 0
+        or not isinstance(source, str)
+        or not source.strip()
+    ):
+        raise ForgeError(f"{name}: [{key}] needs a positive value in mm and its source")
+    return SourcedLimit(float(value), source)
 
 
 def _layups(data: dict, name: str) -> tuple[Layup, ...]:

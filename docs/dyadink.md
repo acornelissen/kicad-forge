@@ -83,7 +83,8 @@ mise exec -- uv run --locked pytest -q -m reference
 ```
 
 The snapshot is a record, not a clean bill: at this commit Rev B still
-fails SCH-DATASHEET, FAB-ROT and FAB-LAND. Leaving those failures in the
+fails SCH-DATASHEET, FAB-ROT and FAB-LAND, and half-b fails FAB-DFM on
+one same-net gap: two 3V3 tracks 0.21 mm apart, under JLCPCB's 0.25 mm. Leaving those failures in the
 snapshot is the point. After reviewing a changed verdict, rewrite the
 snapshot with `uv run python tests/reference_board.py --update`. SRC-LIVE
 and HARNESS-SYNC are not compared. The first reports what the supplier
