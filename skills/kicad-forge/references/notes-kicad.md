@@ -140,6 +140,11 @@ commands already do what they say.
 - `pcbnew.LSET.AllCuMask(n)` for the copper layers; `LSET & LSET` is not
   supported.
 - The `assert "traits" failed ... create wxApp` line on stderr is noise.
+- **`pcbnew.SaveBoard` rewrites the `.kicad_pro` beside the board** with
+  KiCad's current defaults (on ICARUS rev-b, `"td_enabled": false` in each
+  teardrop block and the meta version), even when only a footprint field
+  changed. Check `git status` after a script and restore the project file
+  unless you meant to change it.
 
 ### KiCad in CI (`ghcr.io/kicad/kicad`)
 
