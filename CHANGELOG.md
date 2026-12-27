@@ -12,6 +12,18 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.6.0 (2026-12-27)
+
+Datasheet facts are now keyed on manufacturer and MPN, which changes the
+facts store's layout: the entry "Part, body, plug, DC-bias and
+mating facts are keyed on manufacturer" says how to migrate a board
+repo's own facts (old ones still load, with a warning). Two shipped LED
+rotations were wrong: a board assembled at JLCPCB with C440448 or
+C440449 on `LED_PLCC_2835` had those LEDs reversed. New checks can
+refuse a board 0.5.3 passed: same-net track gaps (FAB-DFM, JLCPCB
+boards) and, where a margin is set, the mask web around tented vias
+(PCB-VIAPAD). kforge runs on KiCad 10; KiCad 11 is not supported yet.
+
 - **PCB-VIAPAD measures the solder mask a tented via keeps.** A board
   with a clean DRC and no via in or touching a pad still had 0.055 mm of
   mask between a drill rim and a nearby opening. On each face a via is
