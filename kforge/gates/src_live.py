@@ -21,7 +21,9 @@ lists each MPN under the board's manufacturer (kforge.source.mouser). A
 part Mouser does not list fails. A part Mouser lists with none on the shelf
 is named in the evidence but does not fail: such a house buys from many
 distributors, and one empty shelf does not say the part cannot be had
-(maintainer's decision, 2026-12-27). Without a key the evidence says stock
+(maintainer's decision, 2026-12-27). A part Mouser lists only as Obsolete
+fails; End of Life and Not Recommended for New Designs are named in the
+evidence, as such a part can still be bought (same date). Without a key the evidence says stock
 was not checked - never a pass that reads as one.
 A board that names no house is checked at LCSC, as kforge's packages
 default to JLCPCB.
@@ -167,7 +169,7 @@ class SrcLive:
             ]
             return findings, f"Mouser could not be asked: {e}"
         makers = load_makers(ctx.repo)
-        empty, unknown = [], []
+        empty, unknown, aging = [], [], []
         for mpn in askable:
             hits = listed.get(mpn_key(mpn), [])
             # Parts that name one maker two ways ("TI", "Texas Instruments")
@@ -178,7 +180,8 @@ class SrcLive:
                 groups.setdefault(makers.file_token(maker) if maker else "", []).append(
                     p
                 )
-            missing, counts = [], []
+            missing, counts, stages = [], [], set()
+            dead: list = []
             for group in groups.values():
                 maker = group[0].manufacturer or ""
                 ours = [
@@ -186,10 +189,14 @@ class SrcLive:
                     for h in hits
                     if not maker or same_maker(maker, h.manufacturer, makers)
                 ]
-                if ours:
-                    counts += [h.stock for h in ours]
-                else:
+                if not ours:
                     missing += group
+                elif all(_obsolete(h) for h in ours):
+                    dead += group
+                else:
+                    live = [h for h in ours if not _obsolete(h)]
+                    counts += [h.stock for h in live]
+                    stages |= {h.lifecycle for h in live if _aging(h)}
             if missing:
                 refs = ", ".join(sorted(p.ref for p in missing))
                 others = sorted({h.manufacturer for h in hits})
@@ -200,7 +207,19 @@ class SrcLive:
                     else "Mouser does not list it"
                 )
                 findings.append(Finding(key=mpn, detail=f"{mpn} ({refs}): {why}"))
-            elif all(c is None for c in counts):
+            elif dead:
+                refs = ", ".join(sorted(p.ref for p in dead))
+                findings.append(
+                    Finding(
+                        key=f"obsolete:{mpn}",
+                        detail=f"{mpn} ({refs}): Mouser lists it as Obsolete",
+                    )
+                )
+            if missing or dead:
+                continue
+            if stages:
+                aging.append(f"{mpn} ({', '.join(sorted(stages))})")
+            if all(c is None for c in counts):
                 unknown.append(mpn)
             elif not any(counts):
                 empty.append(mpn)
@@ -210,4 +229,17 @@ class SrcLive:
             said += f"; none on Mouser's shelf, not failed: {', '.join(empty)}"
         if unknown:
             said += f"; stock unreadable in Mouser's reply: {', '.join(unknown)}"
+        if aging:
+            said += f"; lifecycle at Mouser, not failed: {', '.join(aging)}"
         return findings, said
+
+
+def _obsolete(hit: mouser.MouserPart) -> bool:
+    return hit.lifecycle.strip().lower() == "obsolete"
+
+
+def _aging(hit: mouser.MouserPart) -> bool:
+    # Mouser also says "New Product" and "New at Mouser"; those are no
+    # warning. End of Life and Not Recommended for New Designs are.
+    stage = hit.lifecycle.strip().lower()
+    return bool(stage) and not stage.startswith("new") and stage != "obsolete"

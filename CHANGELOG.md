@@ -17,6 +17,8 @@ sync` and then the gates.
   board fails SRC-LIVE on any MPN Mouser does not list under the board's
   manufacturer; a part Mouser lists with none on the shelf is named in the
   evidence, not failed, since such a house buys from many distributors.
+  A part Mouser lists only as Obsolete fails under the key
+  `obsolete:<MPN>`; End of Life and NRND are named in the evidence.
   The key is read from the environment only, sent in-process rather than
   through curl so no process list shows it, and kept out of every message.
   Without a key the gate says, as before, that stock was not checked.

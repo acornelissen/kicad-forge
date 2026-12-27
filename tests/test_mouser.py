@@ -41,14 +41,14 @@ def _reply(*parts, errors=()):
     )
 
 
-def _part(mpn, maker, in_stock="1200", availability=None):
+def _part(mpn, maker, in_stock="1200", availability=None, lifecycle=None):
     return {
         "ManufacturerPartNumber": mpn,
         "Manufacturer": maker,
         "AvailabilityInStock": in_stock,
         "Availability": availability or (f"{in_stock} In Stock" if in_stock else ""),
         "MouserPartNumber": f"999-{mpn}",
-        "LifecycleStatus": None,
+        "LifecycleStatus": lifecycle,
     }
 
 
@@ -233,6 +233,36 @@ def test_none_on_mousers_shelf_is_named_but_does_not_fail(tmp_path):
     )
     assert r.status == "pass"
     assert "none on Mouser's shelf, not failed: SM03B-SRSS-TB(LF)(SN)" in r.evidence
+
+
+def test_an_obsolete_part_fails_and_end_of_life_is_named(tmp_path):
+    """Maintainer's decision, 2026-12-27: Obsolete fails; End of Life can
+    still be bought, so it is shown, not failed. Mouser's obsolete listings
+    carry no stock figure at all (MBR0540 in the live reply)."""
+    r = _run(
+        tmp_path,
+        _catalogue(
+            _part("SM03B-SRSS-TB(LF)(SN)", "JST", in_stock=None, lifecycle="Obsolete"),
+            _part("TPS63802DLAR", "Texas Instruments", lifecycle="End of Life"),
+        ),
+    )
+    assert [f.key for f in r.findings] == ["obsolete:SM03B-SRSS-TB(LF)(SN)"]
+    assert "J1" in r.findings[0].detail and "Obsolete" in r.findings[0].detail
+    assert "lifecycle at Mouser, not failed: TPS63802DLAR (End of Life)" in r.evidence
+    assert "unreadable" not in r.evidence
+
+
+def test_a_part_obsolete_from_one_listing_but_live_in_another_passes(tmp_path):
+    r = _run(
+        tmp_path,
+        _catalogue(
+            _part("SM03B-SRSS-TB(LF)(SN)", "JST", in_stock=None, lifecycle="Obsolete"),
+            _part("SM03B-SRSS-TB(LF)(SN)", "JST"),
+            _part("TPS63802DLAR", "Texas Instruments", lifecycle="New Product"),
+        ),
+    )
+    assert r.status == "pass", r.findings
+    assert "lifecycle" not in r.evidence
 
 
 def test_mouser_unreachable_makes_each_mpn_unchecked(tmp_path):
