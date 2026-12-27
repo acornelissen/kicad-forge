@@ -24,7 +24,11 @@ The script runs with no arguments. A repo with several boards gives
 each its own entry file, `circuits/<board>.py`, that builds that one
 board and calls `generate_netlist()`; the boards share the modules the
 entry files import. The netlist takes the entry file's name, and the
-sheets record it, so name the file after the board.
+sheets record it, so name the file after the board. Keep the entry files
+in the same folder as those modules: SKiDL writes each part's `SKiDL
+Line` field relative to the entry file, so moving them into a subfolder
+rewrites that field on every part, and PCB-PARITY then fails the board
+until it is synced again.
 
 Either way it draws .kicad_sch files: one sheet per sheet
 path, each pin on a short stub ending in a label, unused pins flagged
