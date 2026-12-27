@@ -12,6 +12,32 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **PCB-VIAPAD measures the solder mask a tented via keeps.** A board
+  with a clean DRC and no via in or touching a pad still had 0.055 mm of
+  mask between a drill rim and a nearby opening. On each face a via is
+  tented on, the gate now measures from the drill rim to the nearest mask
+  opening: a pad's aperture grown by the pad's, footprint's or board's
+  solder mask margin, a shape or zone on F.Mask or B.Mask, or an untented
+  via. The evidence names the thinnest web on each face. Set `[board]
+  via_mask_margin_mm` to the web your fab holds, and a web under it is a
+  finding keyed `mask_web:<x>,<y>:<F|B>` on the via's centre (mm, to
+  0.01). Unset, nothing is judged, and a board with no via in or near a
+  pad stays n/a. A board whose setup declares its vias plugged and capped
+  has no open hole for a thin web to expose: its webs are reported and
+  not judged. The board reader now keeps pad, footprint and board mask
+  margins, board and via tenting, and each drawing's line and width.
+
+- **PCB-VIAPAD counts a via ring that exactly meets a pad's edge.** A
+  0.35 mm via 0.175 mm from a pad's edge measured 0.17500000000000426 mm
+  in floating point, so its ring was taken as clear and no `ring:`
+  finding was raised, though a ring that only meets the pad was always
+  meant to count. Gaps are now compared with a 1e-9 mm tolerance. A land
+  with no copper layer, such as the paste-only windows a footprint splits
+  an exposed pad's paste into, is no longer a pad a via sits in or
+  reaches: on an IDEN45 timer board one raised `protection:U3:` for a
+  via already inside the exposed pad. A mask-only land still counts as a
+  mask opening for the web check.
+
 - **`kforge board fab` prints an assembly block and writes it to
   `assembly.md` in the package.** SMT parts per side, the factory
   through-hole parts with their joint count, and the plated holes on no

@@ -12,7 +12,10 @@ case.
   drill rim and a nearby solder mask opening. Measure from each via centre
   to the nearest opening on each face and subtract the drill radius.
   Include mask graphics and footprint overrides. Compare with the project's
-  chosen margin and confirm tenting with the fabricator.
+  chosen margin and confirm tenting with the fabricator. PCB-VIAPAD now
+  does this: it reports the thinnest web on each face, and with
+  `[board] via_mask_margin_mm` set, fails a web under it (key
+  `mask_web:<x>,<y>:<F|B>`).
 
 - **Count factory through-hole joints after BOM and placement exclusions.**
   A power board had nine plated holes in four wire groups, all for hand

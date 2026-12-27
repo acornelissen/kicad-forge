@@ -267,6 +267,196 @@ def test_viapad_passes_a_ring_on_a_pad_when_protection_declared(tmp_path):
     assert PcbViapad().run(Context(repo=tmp_path, pcb=pcb)).status == "pass"
 
 
+# --- the mask web between a tented via's drill rim and a mask opening
+
+# U1 pad 1 is 1 x 1 mm at (10, 10), opening F.Mask only: its right edge at
+# x = 10.5. A 0.2 mm drill in a 0.3 mm ring at x = 10.66 keeps its ring
+# 0.01 mm clear of the copper (no via-in-pad, no ring finding) and leaves
+# 0.16 - 0.1 = 0.06 mm of mask from its drill rim to the pad's opening.
+_WEB_PAD = (
+    '  (footprint "X" (layer "F.Cu") (at 10 10 0)\n'
+    '    (property "Reference" "U1")\n'
+    '    (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu" "F.Mask")))\n'
+)
+
+
+def _web_board(tmp_path, *items, margin=None, via_at=10.66):
+    p = tmp_path / "b.kicad_pcb"
+    p.write_text(
+        '(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal))\n'
+        "  (setup (pad_to_mask_clearance 0)"
+        " (tenting (front yes) (back yes)))\n"
+        + "".join(items)
+        + f"  (via (at {via_at} 10) (size 0.3) (drill 0.2) (layers F.Cu B.Cu))\n"
+        + ")\n"
+    )
+    if margin is not None:
+        (tmp_path / "kforge.toml").write_text(
+            f"[board]\nvia_mask_margin_mm = {margin}\n"
+        )
+    return PcbViapad().run(Context(repo=tmp_path, pcb=p))
+
+
+def test_viapad_fails_a_thin_mask_web_under_the_project_margin(tmp_path):
+    """The field note: DRC clean, no via in or touching a pad, and still
+    only 0.055 mm of mask between a drill rim and a nearby opening."""
+    r = _web_board(tmp_path, _WEB_PAD, margin=0.1)
+    assert r.status == "fail"
+    assert [f.key for f in r.findings] == ["mask_web:10.66,10.00:F"]
+    detail = r.findings[0].detail
+    for said in ("(10.66, 10)", "drill 0.2 mm", "on F", "0.060 mm", "pad U1:1"):
+        assert said in detail
+    assert "via_mask_margin_mm of 0.1 mm" in detail
+    assert r.findings[0].at == ((10.66, 10.0),)
+    assert "F 0.060 mm at (10.66, 10) to pad U1:1" in r.evidence
+    assert "B: no mask opening" in r.evidence
+
+
+def test_viapad_passes_a_web_at_or_over_the_margin(tmp_path):
+    r = _web_board(tmp_path, _WEB_PAD, margin=0.05)
+    assert r.status == "pass"
+    assert r.findings == []
+
+
+def test_viapad_reports_a_thin_web_without_a_margin_and_never_fails(tmp_path):
+    """Without a project margin nothing is held to anything: the web is in
+    the evidence, with a note to set the margin, and the gate stays na as
+    it was for a board with no via in or near a pad."""
+    r = _web_board(tmp_path, _WEB_PAD)
+    assert r.status == "na"
+    assert r.findings == []
+    assert "F 0.060 mm at (10.66, 10) to pad U1:1" in r.evidence
+    assert "set [board] via_mask_margin_mm" in r.evidence
+
+
+def test_viapad_a_mask_graphic_on_b_mask_only_affects_face_b(tmp_path):
+    # A rectangle drawn on B.Mask, its left edge 0.15 mm right of the via.
+    art = (
+        "  (gr_rect (start 10.81 9) (end 12 11) (stroke (width 0)) "
+        '(fill yes) (layer "B.Mask"))\n'
+    )
+    r = _web_board(tmp_path, art, margin=0.1)
+    assert [f.key for f in r.findings] == ["mask_web:10.66,10.00:B"]
+    assert "mask graphic on B.Mask at 10.810,10.000" in r.findings[0].detail
+    assert "0.050 mm" in r.findings[0].detail
+    assert "F: no mask opening" in r.evidence
+
+
+def test_viapad_a_footprint_mask_graphic_is_moved_with_its_footprint(tmp_path):
+    # A line drawn on F.Mask 2 mm right of a footprint turned 180: on the
+    # board it lies 2 mm left of (12.81, 10), at x = 10.81.
+    art = (
+        '  (footprint "Logo" (layer "F.Cu") (at 12.81 10 180)\n'
+        '    (property "Reference" "G1")\n'
+        "    (fp_line (start 2 -1) (end 2 1) (stroke (width 0.1)) "
+        '(layer "F.Mask")))\n'
+    )
+    r = _web_board(tmp_path, art, margin=0.1)
+    assert [f.key for f in r.findings] == ["mask_web:10.66,10.00:F"]
+    # 0.15 to the line's centre, less half its 0.1 width and the 0.1 radius.
+    assert "0.000 mm" in r.findings[0].detail
+    assert "mask graphic on F.Mask in G1" in r.findings[0].detail
+
+
+def test_viapad_a_pad_mask_override_shrinks_the_web(tmp_path):
+    # 0.3 mm of copper clearance: 0.2 mm of web with the board's 0 margin,
+    # 0.05 once the pad's own margin grows its opening by 0.15.
+    plain = _web_board(tmp_path, _WEB_PAD, margin=0.1, via_at=10.8)
+    assert plain.status == "pass"
+    grown = _WEB_PAD.replace(
+        '(layers "F.Cu" "F.Mask"))',
+        '(layers "F.Cu" "F.Mask") (solder_mask_margin 0.15))',
+    )
+    r = _web_board(tmp_path, grown, margin=0.1, via_at=10.8)
+    assert [f.key for f in r.findings] == ["mask_web:10.80,10.00:F"]
+    assert "0.050 mm" in r.findings[0].detail
+
+
+def test_viapad_skips_a_face_where_the_via_s_own_mask_is_open(tmp_path):
+    p = tmp_path / "b.kicad_pcb"
+    p.write_text(
+        '(kicad_pcb (version 20260206) (layers (0 "F.Cu" signal))\n'
+        + _WEB_PAD
+        + "  (via (at 10.66 10) (size 0.3) (drill 0.2) (layers F.Cu B.Cu)"
+        " (tenting (front no) (back none)))\n"
+        ")\n"
+    )
+    (tmp_path / "kforge.toml").write_text("[board]\nvia_mask_margin_mm = 0.1\n")
+    r = PcbViapad().run(Context(repo=tmp_path, pcb=p))
+    # Still tented on B, where nothing opens the mask: checked, and clear.
+    assert r.status == "pass"
+    assert r.findings == []
+    assert "F: no tented via" in r.evidence
+    assert "B: no mask opening" in r.evidence
+
+
+def test_viapad_mask_web_key_names_the_via_and_face(tmp_path):
+    """The key is the via's centre to 0.01 mm and the face: a nudge under
+    that, or a finding appearing elsewhere, leaves an accept matching."""
+    first = _web_board(tmp_path, _WEB_PAD, margin=0.1, via_at=10.661)
+    elsewhere = (
+        '  (footprint "X" (layer "F.Cu") (at 30 30 0)\n'
+        '    (property "Reference" "U2")\n'
+        '    (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu" "F.Mask")))\n'
+        "  (via (at 30 30) (size 0.3) (drill 0.2))\n"
+    )
+    second = _web_board(tmp_path, _WEB_PAD, elsewhere, margin=0.1, via_at=10.659)
+    assert [f.key for f in first.findings] == ["mask_web:10.66,10.00:F"]
+    assert "mask_web:10.66,10.00:F" in [f.key for f in second.findings]
+    assert "protection:U2:1" in [f.key for f in second.findings]
+
+
+def test_viapad_a_via_near_the_origin_keys_without_a_minus_zero(tmp_path):
+    from kforge.gates.pcb_viapad import _key_mm
+
+    assert _key_mm(-0.001) == "0.00"
+    assert _key_mm(-0.006) == "-0.01"
+
+
+_PLUGGED = "  (setup (plugging (front yes) (back yes)) (capping yes))\n"
+
+
+def _plugged_web_board(tmp_path, margin=None):
+    p = tmp_path / "b.kicad_pcb"
+    p.write_text(
+        '(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal))\n'
+        + _PLUGGED
+        + _WEB_PAD
+        + "  (via (at 10.66 10) (size 0.3) (drill 0.2) (layers F.Cu B.Cu))\n"
+        ")\n"
+    )
+    if margin is not None:
+        (tmp_path / "kforge.toml").write_text(
+            f"[board]\nvia_mask_margin_mm = {margin}\n"
+        )
+    return PcbViapad().run(Context(repo=tmp_path, pcb=p))
+
+
+def test_viapad_does_not_judge_webs_on_a_board_declared_plugged_and_capped(
+    tmp_path,
+):
+    """A filled, capped via has no open hole for a thin web to expose: the
+    maintainer's decision. The web is still reported."""
+    r = _plugged_web_board(tmp_path, margin=0.1)
+    assert r.findings == []
+    assert "F 0.060 mm at (10.66, 10) to pad U1:1" in r.evidence
+    assert "not judged: vias are declared plugged and capped" in r.evidence
+
+
+def test_viapad_plugged_and_capped_without_a_margin_stays_na(tmp_path):
+    r = _plugged_web_board(tmp_path)
+    assert r.status == "na"
+    assert "not judged: vias are declared plugged and capped" in r.evidence
+
+
+@pytest.mark.parametrize("value", ["0", "-0.1", '"0.1"', "true"])
+def test_viapad_refuses_a_margin_that_is_not_a_positive_distance(tmp_path, value):
+    from kforge import ForgeError
+
+    with pytest.raises(ForgeError, match="via_mask_margin_mm"):
+        _web_board(tmp_path, _WEB_PAD, margin=value)
+
+
 def test_same_footprint_port():
     v = {
         "items": [

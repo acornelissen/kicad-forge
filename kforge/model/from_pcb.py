@@ -9,6 +9,7 @@ from pathlib import Path
 
 from kforge import ForgeError
 from kforge.model import (
+    GRAPHIC_SAGITTA_MM,
     LCSC_KEYS,
     MANUFACTURER_KEYS,
     MPN_KEYS,
@@ -181,26 +182,51 @@ def _lands(fp: Node, names: dict[str, str]) -> tuple[Land, ...]:
                 pin_function=fn.atom(0)
                 if (fn := pad.first("pinfunction")) and fn.atoms()
                 else "",
+                mask_margin_mm=_mask_margin(pad),
             )
         )
     return tuple(out)
 
 
+def _mask_margin(node: Node) -> float | None:
+    """A pad's or footprint's own (solder_mask_margin ...), or None when it
+    sets none. KiCad takes the pad's, then its footprint's, then the
+    board's (pad_to_mask_clearance ...), as pcbnew's
+    PAD.GetSolderMaskExpansion does."""
+    own = node.first("solder_mask_margin")
+    return float(own.atom(0)) if own and own.atoms() else None
+
+
 _SHAPES = ("line", "arc", "circle", "rect", "poly")
 
 
-def _graphic(node: Node, ref: str) -> Graphic | None:
+def _graphic(node: Node, ref: str, fp: Node | None = None) -> Graphic | None:
+    """One gr_* or fp_* shape; `fp` is the footprint that draws it, whose
+    frame its points are in."""
     layer = node.first("layer")
     if not layer or not layer.atoms():
         return None
     fill = node.first("fill")
+    pts = _drawing_points(node, GRAPHIC_SAGITTA_MM)
+    if fp is not None:
+        pts = [_board_point(fp, x, y) for x, y in pts]
     return Graphic(
         layer=layer.atom(),
         kind=node.head.split("_", 1)[1],
         # KiCad 10 writes (fill yes); KiCad 7 and 8 wrote (fill solid).
         filled=bool(fill and fill.atoms() and fill.atom() in ("yes", "solid")),
         ref=ref,
+        points=tuple(pts),
+        width_mm=_stroke_width(node),
     )
+
+
+def _stroke_width(node: Node) -> float:
+    """A drawing's line width: (stroke (width W) ...), or the bare
+    (width W) older files wrote."""
+    stroke = node.first("stroke")
+    width = (stroke.first("width") if stroke else None) or node.first("width")
+    return float(width.atom(0)) if width and width.atoms() else 0.0
 
 
 def _graphics(root: Node) -> tuple[Graphic, ...]:
@@ -208,7 +234,7 @@ def _graphics(root: Node) -> tuple[Graphic, ...]:
     out = [_graphic(n, "") for kind in _SHAPES for n in root.all(f"gr_{kind}")]
     for fp in root.all("footprint"):
         ref = fp.properties().get("Reference", "")
-        out += [_graphic(n, ref) for kind in _SHAPES for n in fp.all(f"fp_{kind}")]
+        out += [_graphic(n, ref, fp) for kind in _SHAPES for n in fp.all(f"fp_{kind}")]
     return tuple(g for g in out if g)
 
 
@@ -218,10 +244,16 @@ _COURTYARD_SAGITTA_MM = 0.002
 
 
 def _arc_points(
-    cx: float, cy: float, r: float, start: float, sweep: float
+    cx: float,
+    cy: float,
+    r: float,
+    start: float,
+    sweep: float,
+    sagitta: float = _COURTYARD_SAGITTA_MM,
 ) -> list[tuple[float, float]]:
-    """Points on a circle from `start` through `sweep` radians (signed)."""
-    step = 2 * math.acos(max(0.0, 1 - _COURTYARD_SAGITTA_MM / r)) if r > 0 else 1.0
+    """Points on a circle from `start` through `sweep` radians (signed),
+    each chord within `sagitta` of the curve."""
+    step = 2 * math.acos(max(0.0, 1 - sagitta / r)) if r > 0 else 1.0
     n = max(2, math.ceil(abs(sweep) / max(step, 1e-3)))
     return [
         (
@@ -232,6 +264,50 @@ def _arc_points(
     ]
 
 
+def _drawing_points(node: Node, sagitta: float) -> list[tuple[float, float]]:
+    """The line a gr_* or fp_* drawing follows, in the frame its file gives
+    it: a closed shape repeats its first point, a curve is flattened to
+    within `sagitta` of itself. Empty when the drawing gives no points."""
+    kind = node.head.split("_", 1)[-1]
+    pts: list[tuple[float, float]] = []
+    if kind == "line":
+        a, b = _xy(node, "start"), _xy(node, "end")
+        pts = [a, b] if a and b else []
+    elif kind == "rect":
+        a, b = _xy(node, "start"), _xy(node, "end")
+        if a and b:
+            pts = [a, (b[0], a[1]), b, (a[0], b[1]), a]
+    elif kind == "poly":
+        p = node.first("pts")
+        pts = [
+            (float(xy.atom(0)), float(xy.atom(1)))
+            for xy in (p.all("xy") if p else [])
+            if len(xy.atoms()) >= 2
+        ]
+        if len(pts) > 2:
+            pts.append(pts[0])
+    elif kind == "circle":
+        c, e = _xy(node, "center"), _xy(node, "end")
+        if c and e:
+            r = math.hypot(e[0] - c[0], e[1] - c[1])
+            pts = _arc_points(c[0], c[1], r, 0.0, 2 * math.pi, sagitta)
+    elif kind == "arc":
+        s, m, e = _xy(node, "start"), _xy(node, "mid"), _xy(node, "end")
+        arc = _arc_from_three_points(s, m, e) if s and m and e else None
+        if arc is not None:
+            two_pi = 2 * math.pi
+            if arc.counter_clockwise:
+                sweep = (arc.end_rad - arc.start_rad) % two_pi
+            else:
+                sweep = -((arc.start_rad - arc.end_rad) % two_pi)
+            pts = _arc_points(
+                arc.cx_mm, arc.cy_mm, arc.r_mm, arc.start_rad, sweep, sagitta
+            )
+        elif s and e:
+            pts = [s, e]
+    return pts
+
+
 def _courtyard(fp: Node) -> tuple[tuple[tuple[float, float], ...], ...]:
     """The footprint's courtyard as polylines, in its own frame."""
     out: list[tuple[tuple[float, float], ...]] = []
@@ -240,42 +316,7 @@ def _courtyard(fp: Node) -> tuple[tuple[tuple[float, float], ...], ...]:
             layer = node.first("layer")
             if not layer or not layer.atoms() or layer.atom() not in _COURTYARD_LAYERS:
                 continue
-            pts: list[tuple[float, float]] = []
-            if head == "fp_line":
-                a, b = _xy(node, "start"), _xy(node, "end")
-                pts = [a, b] if a and b else []
-            elif head == "fp_rect":
-                a, b = _xy(node, "start"), _xy(node, "end")
-                if a and b:
-                    pts = [a, (b[0], a[1]), b, (a[0], b[1]), a]
-            elif head == "fp_poly":
-                p = node.first("pts")
-                pts = [
-                    (float(xy.atom(0)), float(xy.atom(1)))
-                    for xy in (p.all("xy") if p else [])
-                    if len(xy.atoms()) >= 2
-                ]
-                if len(pts) > 2:
-                    pts.append(pts[0])
-            elif head == "fp_circle":
-                c, e = _xy(node, "center"), _xy(node, "end")
-                if c and e:
-                    r = math.hypot(e[0] - c[0], e[1] - c[1])
-                    pts = _arc_points(c[0], c[1], r, 0.0, 2 * math.pi)
-            else:
-                s, m, e = _xy(node, "start"), _xy(node, "mid"), _xy(node, "end")
-                arc = _arc_from_three_points(s, m, e) if s and m and e else None
-                if arc is not None:
-                    two_pi = 2 * math.pi
-                    if arc.counter_clockwise:
-                        sweep = (arc.end_rad - arc.start_rad) % two_pi
-                    else:
-                        sweep = -((arc.start_rad - arc.end_rad) % two_pi)
-                    pts = _arc_points(
-                        arc.cx_mm, arc.cy_mm, arc.r_mm, arc.start_rad, sweep
-                    )
-                elif s and e:
-                    pts = [s, e]
+            pts = _drawing_points(node, _COURTYARD_SAGITTA_MM)
             if len(pts) >= 2:
                 out.append(tuple(pts))
     return tuple(out)
@@ -363,6 +404,7 @@ def _part(fp: Node, names: dict[str, str]) -> Part | None:
         models=tuple(_model(m) for m in fp.all("model") if m.atoms()),
         courtyard=_courtyard(fp),
         marks=_marks(fp),
+        mask_margin_mm=_mask_margin(fp),
     )
 
 
@@ -763,6 +805,7 @@ def _vias(root: Node) -> tuple[Via, ...]:
     names = _net_names(root)
     out = []
     for v in root.all("via"):
+        tent_front, tent_back = _via_tenting(v.first("tenting"))
         at, drill = v.first("at"), v.first("drill")
         if not at or len(at.atoms()) < 2:
             continue
@@ -781,9 +824,55 @@ def _vias(root: Node) -> tuple[Via, ...]:
                 bottom_layer=span[-1] if span else "B.Cu",
                 size_mm=float(size.atom(0)) if size and size.atoms() else 0.0,
                 net=_net(v.first("net"), names),
+                tented_front=tent_front,
+                tented_back=tent_back,
             )
         )
     return tuple(out)
+
+
+def _side_says(node: Node, side: str) -> bool | None:
+    """(front yes), (front no) or (front none): tented, not, or not said."""
+    said = node.first(side)
+    if said is None or not said.atoms():
+        return None
+    return {"yes": True, "no": False}.get(said.atom())
+
+
+def _via_tenting(node: Node | None) -> tuple[bool | None, bool | None]:
+    """A via's own (tenting ...) as (front, back), None where it takes the
+    board's. KiCad 10 writes (tenting (front yes) (back none)). KiCad 9
+    listed the sides it tents, (tenting front), and pcbnew 10 reads a side
+    it leaves out as the board's, not as untented (checked by loading one)."""
+    if node is None:
+        return None, None
+    words = node.atoms()
+    if words:
+        return ("front" in words) or None, ("back" in words) or None
+    return _side_says(node, "front"), _side_says(node, "back")
+
+
+def _board_tenting(root: Node) -> tuple[bool, bool]:
+    """The board's (setup (tenting ...)) as (front, back). KiCad 9 listed
+    the sides it tents, (tenting front back), and a side left out is not
+    tented; KiCad 10 writes (tenting (front yes) (back yes)). With neither,
+    both faces are tented, KiCad's own default."""
+    setup = root.first("setup")
+    node = setup.first("tenting") if setup else None
+    if node is None:
+        return True, True
+    words = node.atoms()
+    if words:
+        return "front" in words, "back" in words
+    front, back = _side_says(node, "front"), _side_says(node, "back")
+    return front is not False, back is not False
+
+
+def _mask_expansion(root: Node) -> float:
+    """The board's (setup (pad_to_mask_clearance ...)), 0.0 without one."""
+    setup = root.first("setup")
+    node = setup.first("pad_to_mask_clearance") if setup else None
+    return float(node.atom(0)) if node and node.atoms() else 0.0
 
 
 def _tracks(root: Node) -> tuple[Track, ...]:
@@ -993,6 +1082,8 @@ def load_pcb(path: Path) -> Design:
     d.edge_segments, d.edge_arcs = _edge_geometry(root)
     d.vias = _vias(root)
     d.via_protection_declared = _via_protection_declared(root)
+    d.tent_front, d.tent_back = _board_tenting(root)
+    d.mask_expansion_mm = _mask_expansion(root)
     d.zones = _zones(root)
     d.zone_outlines = _zone_outlines(root)
     d.rule_areas = _rule_areas(root)

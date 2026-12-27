@@ -1,5 +1,6 @@
 import dataclasses
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -705,11 +706,12 @@ KICAD11 = Path(__file__).parent / "fixtures" / "kicad11"
 
 def _same_design(a, b):
     """Two Designs, field for field, except where each was read from. A
-    courtyard is a set of lines: KiCad 11 saves a footprint's drawings in
-    another order."""
+    courtyard, and the drawings, are sets of lines: KiCad 11 saves a
+    footprint's drawings in another order."""
     da, db = dataclasses.asdict(a), dataclasses.asdict(b)
     for d in (da, db):
         d.pop("source")
+        d["graphics"] = sorted(d["graphics"], key=repr)
         for part in d["parts"].values():
             part["courtyard"] = sorted(part["courtyard"])
     return da, db
@@ -777,3 +779,92 @@ def test_a_footprints_zones_read_in_board_coordinates_from_kicad_10_and_11():
         assert [v for p in b.points for v in p] == pytest.approx(
             [v for p in a.points for v in p], abs=2e-6
         )
+
+
+# --- solder mask and via tenting
+
+
+def _masked(tmp_path, body: str, version: str = "20260206"):
+    p = tmp_path / "b.kicad_pcb"
+    p.write_text(
+        f'(kicad_pcb (version {version}) (layers (0 "F.Cu" signal))\n{body})\n'
+    )
+    return load_pcb(p)
+
+
+def test_mask_margins_are_read_from_pad_footprint_and_board(tmp_path):
+    """As pcbnew 10 writes them (setting each through its API and saving):
+    the board's in setup, a footprint's beside its pads, a pad's inside it."""
+    d = _masked(
+        tmp_path,
+        "  (setup (pad_to_mask_clearance 0.05))\n"
+        '  (footprint "X" (layer "F.Cu") (at 10 10)\n'
+        '    (property "Reference" "U1")\n'
+        "    (solder_mask_margin 0.1)\n"
+        '    (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu" "F.Mask"))\n'
+        '    (pad "2" smd rect (at 2 0) (size 1 1) (layers "F.Cu" "F.Mask")\n'
+        "      (solder_mask_margin 0.2)))\n",
+    )
+    assert d.mask_expansion_mm == 0.05
+    part = d.parts["U1"]
+    assert part.mask_margin_mm == 0.1
+    assert [land.mask_margin_mm for land in part.lands] == [None, 0.2]
+
+
+def test_a_board_without_mask_settings_reads_kicad_s_defaults(tmp_path):
+    d = _masked(tmp_path, "")
+    assert (d.mask_expansion_mm, d.tent_front, d.tent_back) == (0.0, True, True)
+
+
+def test_via_tenting_is_read_as_kicad_10_writes_it(tmp_path):
+    """pcbnew 10, a via's front and back tenting set through its API and
+    saved: (tenting (front no) (back none)), none meaning the board's."""
+    d = _masked(
+        tmp_path,
+        "  (setup (tenting (front yes) (back no)))\n"
+        "  (via (at 1 1) (size 0.6) (drill 0.3) (layers F.Cu B.Cu)"
+        " (tenting (front no) (back none)))\n"
+        "  (via (at 2 1) (size 0.6) (drill 0.3) (layers F.Cu B.Cu)"
+        " (tenting (front yes) (back yes)))\n"
+        "  (via (at 3 1) (size 0.6) (drill 0.3) (layers F.Cu B.Cu))\n",
+    )
+    assert (d.tent_front, d.tent_back) == (True, False)
+    assert [(v.tented_front, v.tented_back) for v in d.vias] == [
+        (False, None),
+        (True, True),
+        (None, None),
+    ]
+
+
+def test_kicad_9_tenting_lists_the_sides_it_tents(tmp_path):
+    """KiCad 9 wrote (tenting front back). pcbnew 10 loads a board's
+    (tenting front) as front tented, back not, and a via's (tenting back)
+    as back tented and front the board's (checked by loading both)."""
+    d = _masked(
+        tmp_path,
+        "  (setup (tenting front))\n"
+        "  (via (at 1 1) (size 0.6) (drill 0.3) (layers F.Cu B.Cu) (tenting back))\n",
+        version="20241229",
+    )
+    assert (d.tent_front, d.tent_back) == (True, False)
+    assert (d.vias[0].tented_front, d.vias[0].tented_back) == (None, True)
+
+
+def test_a_footprint_s_drawing_is_read_on_the_board_with_its_width(tmp_path):
+    d = _masked(
+        tmp_path,
+        '  (footprint "X" (layer "F.Cu") (at 10 10 90)\n'
+        '    (property "Reference" "G1")\n'
+        '    (fp_line (start 1 0) (end 2 0) (stroke (width 0.15)) (layer "F.Mask")))\n'
+        "  (gr_circle (center 0 0) (end 1 0) (stroke (width 0.1)) (fill yes)"
+        ' (layer "B.Mask"))\n',
+    )
+    line = next(g for g in d.graphics if g.ref == "G1")
+    # Turned 90 (clockwise on screen, y down): (1, 0) goes to (10, 9).
+    assert line.points == pytest.approx([(10, 9), (10, 8)])
+    assert line.width_mm == 0.15
+    circle = next(g for g in d.graphics if g.kind == "circle")
+    assert circle.filled
+    assert circle.points[0] == pytest.approx(circle.points[-1])
+    # Flattened within GRAPHIC_SAGITTA_MM of the true circle.
+    assert all(abs(math.hypot(x, y) - 1) < 1e-9 for x, y in circle.points)

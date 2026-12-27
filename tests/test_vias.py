@@ -1,3 +1,4 @@
+import math
 from pathlib import Path
 
 import pytest
@@ -451,3 +452,237 @@ def test_a_ring_reaching_a_slanted_pad_is_found():
     off = (0.25 + 0.2) * 0.7071
     via = Via(x_mm=10.0 + off, y_mm=10.0 + off, drill_mm=0.3, size_mm=0.6)
     assert vias_touching_pads(_slanted((via,))) == (("U1", "1"),)
+
+
+# --- the mask web between a tented via's drill rim and a mask opening
+
+
+def _web_design(lands=(), vias=(), part_margin=None, **kw):
+    from kforge.model import Design, Part
+
+    part = Part(
+        ref="U1", x_mm=0.0, y_mm=0.0, lands=tuple(lands), mask_margin_mm=part_margin
+    )
+    return Design(
+        source=Path("b"), kind="pcb", parts={"U1": part}, vias=tuple(vias), **kw
+    )
+
+
+def _mask_land(margin=None, shape="rect", layers=("F.Cu", "F.Mask"), rratio=0.0):
+    # 1 x 1 mm at the origin: its right edge at x = 0.5.
+    return Land(
+        "1", 0.0, 0.0, 1.0, 1.0, shape, "smd", layers=layers,
+        roundrect_rratio=rratio, mask_margin_mm=margin,
+    )  # fmt: skip
+
+
+def _web(design, face="F", at=None):
+    from kforge.model.vias import mask_webs
+
+    webs = [w for w in mask_webs(design) if w.face == face]
+    if at is not None:
+        webs = [w for w in webs if (w.via.x_mm, w.via.y_mm) == at]
+    assert len(webs) == 1
+    return webs[0]
+
+
+_CLEAR_VIA = Via(x_mm=1.0, y_mm=0.0, drill_mm=0.2, size_mm=0.3)
+
+
+def test_mask_web_is_from_the_drill_rim_to_the_pad_opening():
+    w = _web(_web_design([_mask_land()], [_CLEAR_VIA]))
+    assert w.margin_mm == pytest.approx(0.5 - 0.1)
+    assert w.opening == "pad U1:1"
+
+
+def test_mask_expansion_takes_pad_then_footprint_then_board():
+    board = {"mask_expansion_mm": 0.05}
+    assert _web(_web_design([_mask_land()], [_CLEAR_VIA], **board)).margin_mm == (
+        pytest.approx(0.35)
+    )
+    footprint = _web_design([_mask_land()], [_CLEAR_VIA], part_margin=0.1, **board)
+    assert _web(footprint).margin_mm == pytest.approx(0.3)
+    pad = _web_design([_mask_land(0.2)], [_CLEAR_VIA], part_margin=0.1, **board)
+    assert _web(pad).margin_mm == pytest.approx(0.2)
+
+
+def test_a_negative_mask_margin_never_turns_the_opening_inside_out():
+    # -0.9 would leave a 1 mm pad with a -0.8 mm opening; KiCad stops at
+    # nothing, a point at the pad's centre.
+    w = _web(_web_design([_mask_land(-0.9)], [_CLEAR_VIA]))
+    assert w.margin_mm == pytest.approx(1.0 - 0.1)
+
+
+def test_a_grown_rect_opening_rounds_its_corners_by_the_growth():
+    # KiCad 10 plots a rect pad grown by 0.1 as a RoundRect aperture of
+    # radius 0.1 around the copper's box (checked in a kicad-cli Gerber),
+    # so the corner is 0.1 from the copper's corner in every direction.
+    via = Via(x_mm=0.7, y_mm=0.7, drill_mm=0.2, size_mm=0.2)
+    w = _web(_web_design([_mask_land(0.1)], [via]))
+    assert w.margin_mm == pytest.approx(math.hypot(0.2, 0.2) - 0.1 - 0.1)
+
+
+def test_a_shrunk_rect_opening_keeps_square_corners():
+    # Grown by -0.1, the same Gerber has a plain 0.8 x 0.8 rectangle.
+    via = Via(x_mm=0.7, y_mm=0.7, drill_mm=0.2, size_mm=0.2)
+    w = _web(_web_design([_mask_land(-0.1)], [via]))
+    assert w.margin_mm == pytest.approx(math.hypot(0.3, 0.3) - 0.1)
+
+
+def test_a_grown_roundrect_opening_grows_its_corner_radius():
+    # A 1 x 1 roundrect at rratio 0.25 rounds by 0.25; grown by 0.1, by 0.35
+    # (the Gerber's RoundRect radius).
+    via = Via(x_mm=0.8, y_mm=0.8, drill_mm=0.2, size_mm=0.2)
+    w = _web(_web_design([_mask_land(0.1, "roundrect", rratio=0.25)], [via]))
+    corner = 0.6 - 0.35
+    assert w.margin_mm == pytest.approx(
+        math.hypot(0.8 - corner, 0.8 - corner) - 0.35 - 0.1
+    )
+
+
+def test_a_pad_that_opens_no_mask_on_a_face_is_no_opening_there():
+    d = _web_design([_mask_land()], [_CLEAR_VIA])
+    assert _web(d, "B").margin_mm is None
+    both = _web_design([_mask_land(layers=("*.Cu", "*.Mask"))], [_CLEAR_VIA])
+    assert _web(both, "B").margin_mm == pytest.approx(0.4)
+
+
+def test_the_pad_a_via_sits_in_is_left_to_the_via_in_pad_check():
+    inside = Via(x_mm=0.0, y_mm=0.0, drill_mm=0.2, size_mm=0.3)
+    w = _web(_web_design([_mask_land()], [inside]))
+    assert w.margin_mm is None
+
+
+def test_a_via_untented_on_a_face_is_not_measured_there():
+    open_front = Via(1.0, 0.0, 0.2, size_mm=0.3, tented_front=False)
+    from kforge.model.vias import mask_webs
+
+    webs = mask_webs(_web_design([_mask_land()], [open_front]))
+    assert [w.face for w in webs] == ["B"]
+
+
+def test_the_board_s_tenting_holds_unless_the_via_says():
+    from kforge.model.vias import mask_webs
+
+    plain = Via(1.0, 0.0, 0.2, size_mm=0.3)
+    own = Via(5.0, 0.0, 0.2, size_mm=0.3, tented_front=True)
+    webs = mask_webs(_web_design([], [plain, own], tent_front=False))
+    assert sorted((w.via.x_mm, w.face) for w in webs) == [
+        (1.0, "B"),
+        (5.0, "B"),
+        (5.0, "F"),
+    ]
+
+
+def test_an_untented_via_is_an_opening_for_its_neighbour():
+    neighbour = Via(1.6, 0.0, 0.2, size_mm=0.3, tented_front=False)
+    w = _web(
+        _web_design([], [_CLEAR_VIA, neighbour], mask_expansion_mm=0.05), at=(1.0, 0.0)
+    )
+    # 0.6 between centres, less the neighbour's 0.15 + 0.05 opening and
+    # this via's 0.1 drill radius.
+    assert w.margin_mm == pytest.approx(0.3)
+    assert w.opening == "the untented via at (1.6, 0)"
+
+
+def test_a_blind_via_is_not_measured_on_a_face_it_does_not_reach():
+    from kforge.model.vias import mask_webs
+
+    blind = Via(1.0, 0.0, 0.1, kind="blind", bottom_layer="In1.Cu", size_mm=0.25)
+    assert [w.face for w in mask_webs(_web_design([], [blind]))] == ["F"]
+
+
+def test_a_filled_mask_shape_over_the_hole_is_a_negative_web():
+    from kforge.model import Graphic
+
+    square = ((0.0, -1.0), (2.0, -1.0), (2.0, 1.0), (0.0, 1.0), (0.0, -1.0))
+    art = Graphic("F.Mask", "poly", True, points=square)
+    w = _web(_web_design([], [_CLEAR_VIA], graphics=(art,)))
+    assert w.margin_mm == pytest.approx(-0.1)
+    outline = Graphic("F.Mask", "poly", False, points=square, width_mm=0.1)
+    w = _web(_web_design([], [_CLEAR_VIA], graphics=(outline,)))
+    # Unfilled: only its 0.1 mm stroke opens, 1 mm away along x and y.
+    assert w.margin_mm == pytest.approx(1.0 - 0.05 - 0.1)
+    assert w.opening == "mask graphic on F.Mask"
+
+
+def test_a_zone_filled_on_a_mask_layer_is_an_opening():
+    from kforge.model import FilledZone
+
+    ring = ((1.5, -1.0), (3.0, -1.0), (3.0, 1.0), (1.5, 1.0))
+    zone = FilledZone(None, "F.Mask", ring, 1.5, -1.0, 3.0, 1.0)
+    w = _web(_web_design([], [_CLEAR_VIA], zones=(zone,)))
+    assert w.margin_mm == pytest.approx(0.4)
+    assert w.opening == "mask zone on F.Mask"
+
+
+def test_a_ring_that_exactly_meets_a_pad_edge_counts_despite_float_error():
+    """ICARUS rev-a2 display: a 0.35 mm via at (34.075, 26.625) sits exactly
+    0.175 mm from U5 pad 7's edge, but the float gap came out as
+    0.17500000000000426 and the ring was not reported. A ring that only
+    meets the pad edge counts."""
+    pad = Land("7", -3.475, 0.4, 0.75, 0.2, "rect", "smd", layers=("B.Cu", "B.Mask"))
+    part = Part(
+        ref="U5", x_mm=37.0, y_mm=26.15, rotation_deg=0.0, side="B", lands=(pad,)
+    )
+    via = Via(x_mm=34.075, y_mm=26.625, drill_mm=0.15, size_mm=0.35)
+    design = _design({"U5": part}, (via,))
+    assert vias_touching_pads(design) == (("U5", "7"),)
+
+
+def test_a_ring_exactly_on_a_pad_edge_is_left_out_of_the_mask_web():
+    from kforge.model.vias import mask_webs
+
+    pad = Land("7", -3.475, 0.4, 0.75, 0.2, "rect", "smd", layers=("B.Cu", "B.Mask"))
+    part = Part(
+        ref="U5", x_mm=37.0, y_mm=26.15, rotation_deg=0.0, side="B", lands=(pad,)
+    )
+    via = Via(x_mm=34.075, y_mm=26.625, drill_mm=0.15, size_mm=0.35)
+    webs = mask_webs(_design({"U5": part}, (via,)))
+    assert [w.margin_mm for w in webs if w.face == "B"] == [None]
+
+
+def _u5_exposed():
+    """ICARUS rev-a2 display's U5: exposed pad 61 on B.Cu, its paste split
+    into four unnamed B.Paste-only windows, and one mask-only aperture
+    added here beside it."""
+    pad = Land("61", 0.0, 0.0, 3.0, 3.0, "rect", "smd", layers=("B.Cu", "B.Mask"))
+    paste = tuple(
+        Land("", x, y, 1.15, 1.15, "rect", "smd", layers=("B.Paste",))
+        for x in (-0.75, 0.75)
+        for y in (-0.75, 0.75)
+    )
+    window = Land("", 3.0, 0.0, 0.4, 0.4, "rect", "smd", layers=("B.Mask",))
+    return Part(ref="U5", x_mm=37.0, y_mm=26.15, side="B", lands=(pad, *paste, window))
+
+
+def test_a_paste_only_window_is_not_a_pad_a_via_sits_in_or_reaches():
+    """The via at (37, 25.35) sits in pad 61; its ring also reached two of
+    the paste windows, a ring:U5: finding for an aperture with no copper."""
+    via = Via(x_mm=37.0, y_mm=25.35, drill_mm=0.15, size_mm=0.35)
+    design = _design({"U5": _u5_exposed()}, (via,))
+    assert vias_in_pads(design) == (("U5", "61"),)
+    assert vias_touching_pads(design) == ()
+
+
+def test_a_mask_only_aperture_is_no_pad_but_is_a_mask_opening():
+    from kforge.model.vias import mask_webs
+
+    # 0.3 mm right of the window's edge (x = 40.2): clear of any copper.
+    via = Via(x_mm=40.5, y_mm=26.15, drill_mm=0.2, size_mm=0.3)
+    design = _design({"U5": _u5_exposed()}, (via,))
+    assert vias_in_pads(design) == ()
+    assert vias_touching_pads(design) == ()
+    (web,) = [w for w in mask_webs(design) if w.face == "B"]
+    assert web.margin_mm == pytest.approx(0.3 - 0.1)
+    assert web.opening == "pad U5:"
+
+
+def test_a_via_inside_a_mask_only_aperture_is_measured_against_it():
+    from kforge.model.vias import mask_webs
+
+    via = Via(x_mm=40.0, y_mm=26.15, drill_mm=0.2, size_mm=0.3)
+    design = _design({"U5": _u5_exposed()}, (via,))
+    assert vias_in_pads(design) == ()
+    (web,) = [w for w in mask_webs(design) if w.face == "B"]
+    assert web.margin_mm == pytest.approx(-0.1)

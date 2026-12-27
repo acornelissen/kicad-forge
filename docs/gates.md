@@ -103,7 +103,7 @@ FAB-DFM, FAB-FLEX and FAB-PANEL already run at layout.
 | PCB-PLACE | | yes | yes | each datasheet capacitor is within reach of the pin it serves, and each exposed pad and pour island has a via |
 | PCB-PLANE | | yes | yes | a layer declared a plane carries only its pour, and its net's vias land in it |
 | PCB-AMPACITY | | yes | yes | every net that declares a current in kforge.toml has copper to carry it ([below](#pcb-ampacity)) |
-| PCB-VIAPAD | | yes | yes | a via inside a pad has its plugging and capping declared |
+| PCB-VIAPAD | | yes | yes | a via inside a pad has its plugging and capping declared, and a tented via keeps the project's mask web |
 | PCB-ZONEFILL | | yes | yes | the copper pours saved in the board file are what a fresh pour gives |
 | FP-KLC | | yes | yes | the repo's own footprint libraries follow KiCad's library conventions |
 | FAB-DFM | | yes | yes | the board is inside what its fab house says it can make |

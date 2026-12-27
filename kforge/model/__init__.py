@@ -39,6 +39,9 @@ class Land:
     # The name the board's symbol gives this pad's pin, (pinfunction ...)
     # in the pad: "K" and "A" on an LED. Empty when the symbol names none.
     pin_function: str = ""
+    # The pad's own solder mask expansion, (solder_mask_margin ...) in the
+    # pad; None when it sets none and takes its footprint's or the board's.
+    mask_margin_mm: float | None = None
 
 
 @dataclass(frozen=True)
@@ -78,6 +81,9 @@ class Part:
     # The centres of the small dots drawn on its silkscreen and fab layers,
     # in the frame its pads are held in: the polarity or pin-1 marks.
     marks: tuple[tuple[float, float], ...] = ()
+    # The footprint's solder mask expansion for its pads, (solder_mask_margin
+    # ...) in the footprint; None when it sets none and takes the board's.
+    mask_margin_mm: float | None = None
 
 
 @dataclass(frozen=True)
@@ -96,6 +102,11 @@ class Via:
     bottom_layer: str = "B.Cu"
     size_mm: float = 0.0  # the pad's diameter; 0.0 when the file gives none
     net: str | None = None  # by name, as a track's; None when on no net
+    # Whether solder mask covers the via on each face, as the via itself
+    # says in its (tenting ...); None when it takes the board's setting
+    # (Design.tent_front, Design.tent_back).
+    tented_front: bool | None = None
+    tented_back: bool | None = None
 
     @property
     def laser(self) -> bool:
@@ -282,12 +293,23 @@ class RuleArea:
 @dataclass(frozen=True)
 class Graphic:
     """A drawn shape, on the board or inside a footprint. Only what a gate
-    needs to know about it: where it is, what kind, whether it is filled."""
+    needs to know about it: where it is, what kind, whether it is filled,
+    and the line it follows."""
 
     layer: str
     kind: str  # "line" | "arc" | "circle" | "rect" | "poly"
     filled: bool
     ref: str = ""  # the footprint that draws it; "" for the board's own
+    # The line its stroke follows, in board millimetres: a closed shape
+    # repeats its first point, an arc or circle is flattened to within
+    # GRAPHIC_SAGITTA_MM of the curve. Empty when the file gives no points.
+    points: tuple[tuple[float, float], ...] = ()
+    width_mm: float = 0.0  # the stroke's width
+
+
+# How far a flattened arc or circle in Graphic.points may sit inside the
+# true curve.
+GRAPHIC_SAGITTA_MM = 0.0005
 
 
 @dataclass
@@ -305,6 +327,13 @@ class Design:
     edge_arcs: tuple[EdgeArc, ...] = ()
     vias: tuple[Via, ...] = ()
     via_protection_declared: bool = False
+    # The board's via tenting, (setup (tenting ...)): whether solder mask
+    # covers a via on each face unless the via says otherwise.
+    tent_front: bool = True
+    tent_back: bool = True
+    # The board's solder mask expansion for pads and vias,
+    # (setup (pad_to_mask_clearance ...)).
+    mask_expansion_mm: float = 0.0
     zones: tuple[FilledZone, ...] = ()
     # Zones as declared, including ones nothing was ever poured into.
     zone_outlines: tuple[ZoneOutline, ...] = ()
