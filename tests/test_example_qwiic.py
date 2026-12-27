@@ -179,6 +179,8 @@ def test_the_board_rebuilds_from_its_circuit_with_its_own_tasks(board, capsys):
     assert _failures(_stage(board, "layout")) == {}
     run("fab")
     assert sorted(p.name for p in (board / "fab").iterdir()) == [
+        # What to order as SMT and through-hole assembly.
+        "assembly.md",
         "bom.csv",
         "cpl.csv",
         "gerbers.zip",
