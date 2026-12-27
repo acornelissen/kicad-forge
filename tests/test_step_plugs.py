@@ -4,7 +4,6 @@ writes into the STEP."""
 from __future__ import annotations
 
 import math
-import os
 from pathlib import Path
 
 import pytest
@@ -21,6 +20,7 @@ from kforge.board.step_plugs import (
 )
 from kforge.facts.identity import PartId, PartKey
 from kforge.facts.plugs import PlugFact, load_plugs
+from kforge.kicad import library_dir
 from kforge.model import Design, Model3d, Part
 
 FP = "Lib:PLUG-FP"
@@ -278,16 +278,16 @@ def test_every_shipped_plug_fact_cites_a_page():
 # Through KiCad.
 
 FIX = Path(__file__).parent / "fixtures"
-_MODELS = Path(
-    os.environ.get("KICAD10_3DMODEL_DIR")
-    or "/Applications/KiCad/KiCad.app/Contents/SharedSupport/3dmodels"
-)
+# KiCad's 3D models wherever the installed KiCad keeps them, as kforge
+# itself finds them: its KICADn_3DMODEL_DIR, else the stock folder.
+_MODELS = library_dir("3dmodels")
 
 
 @pytest.mark.kicad
 @pytest.mark.pcbnew
 @pytest.mark.skipif(
-    not _MODELS.is_dir(), reason="KiCad's 3D model library not installed"
+    _MODELS is None or not _MODELS.is_dir(),
+    reason="KiCad's 3D model library not installed",
 )
 def test_board_step_adds_a_plug_on_its_part_and_leaves_it_out_when_asked(tmp_path):
     """U1 is an NE555P (C46749) in DIP-8. A repo's plug fact for it puts a

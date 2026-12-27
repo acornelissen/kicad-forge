@@ -3,12 +3,12 @@ modelled part came out with a body."""
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
 
 from kforge import ForgeError
+from kforge.kicad import library_dir
 from kforge.model import Design, Model3d, Part
 
 FIX = Path(__file__).parent / "fixtures"
@@ -59,16 +59,16 @@ def test_parts_with_no_model_or_not_fitted_need_no_body():
     assert missing_bodies(design, _step("U1")) == []
 
 
-_MODELS = Path(
-    os.environ.get("KICAD10_3DMODEL_DIR")
-    or "/Applications/KiCad/KiCad.app/Contents/SharedSupport/3dmodels"
-)
+# KiCad's 3D models wherever the installed KiCad keeps them, as kforge
+# itself finds them: its KICADn_3DMODEL_DIR, else the stock folder.
+_MODELS = library_dir("3dmodels")
 
 
 @pytest.mark.kicad
 @pytest.mark.pcbnew
 @pytest.mark.skipif(
-    not _MODELS.is_dir(), reason="KiCad's 3D model library not installed"
+    _MODELS is None or not _MODELS.is_dir(),
+    reason="KiCad's 3D model library not installed",
 )
 def test_export_step_writes_every_modelled_part(tmp_path):
     from kforge.board import sync
@@ -93,7 +93,8 @@ def test_export_step_writes_every_modelled_part(tmp_path):
 @pytest.mark.kicad
 @pytest.mark.pcbnew
 @pytest.mark.skipif(
-    not _MODELS.is_dir(), reason="KiCad's 3D model library not installed"
+    _MODELS is None or not _MODELS.is_dir(),
+    reason="KiCad's 3D model library not installed",
 )
 def test_export_step_refuses_a_body_its_fact_says_is_elsewhere(tmp_path):
     """U1 is an NE555P (C46749) in DIP-8: a body fact that has it 20 mm
