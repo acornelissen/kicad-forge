@@ -21,6 +21,12 @@ one layer:
     short piece that joins the two), a via, a pad or the pour's fill.
     The gap is measured across its narrowest line, and is bare where any
     point of that line is.
+  * A gap whose two sides are two pads of one part is the footprint's pad
+    gap: tracks that end on adjacent pads of a fine-pitch part, joined
+    beyond them, leave the gap the footprint already has, and the house
+    etches it between pads of different nets too (MRBP's RP2040, pins 44
+    and 45; maintainer's decision, 2026-12-27). Tracks wider than their
+    pads still make a slot, as their copper, not the pads', bounds it.
   * Two tracks joined close to a bare gap are one route turning a corner,
     not a slot. A router's dogleg, a chamfered bend or a fan-out from one
     pad joins its tracks through a third piece, a via or a pad, and leaves
@@ -239,12 +245,14 @@ class _Copper:
             if v.net == net and v.size_mm > 0 and _via_on(v, layer, order)
         ]
         self.lands = []
+        self.owners: list[str] = []  # the part each of self.lands belongs to
         for part in design.parts.values():
             for land in part.lands:
                 if land.net == net and _land_on(part, land, layer):
                     cx, cy = absolute_pad_center(part, land)
                     reach = math.hypot(land.size_x_mm, land.size_y_mm) / 2
                     self.lands.append((cx, cy, reach, land))
+                    self.owners.append(part.ref)
         self.zones = [z for z in design.zones if z.layer == layer and z.net == net]
 
     def _near(self, box: tuple[float, float, float, float]) -> list[int]:
@@ -269,6 +277,26 @@ class _Copper:
             if near and self._on_land(entry, x, y, 0.0):
                 return True
         return any(self._in_zone(z, x, y) for z in self.zones)
+
+    def _land_at(self, x: float, y: float) -> int | None:
+        for k, entry in enumerate(self.lands):
+            cx, cy, reach, _ = entry
+            near = abs(x - cx) <= reach and abs(y - cy) <= reach
+            if near and self._on_land(entry, x, y, _TOUCH_MM):
+                return k
+        return None
+
+    def between_pads(self, x0: float, y0: float, x1: float, y1: float) -> bool:
+        """Whether a line across a gap runs from one pad of a part to
+        another of the same part: the footprint's own pad gap, which the
+        house etches between pads of different nets too."""
+        a, b = self._land_at(x0, y0), self._land_at(x1, y1)
+        return (
+            a is not None
+            and b is not None
+            and a != b
+            and self.owners[a] == self.owners[b]
+        )
 
     @staticmethod
     def _in_zone(z, x: float, y: float) -> bool:
@@ -476,6 +504,8 @@ def _gaps_between(
                 (x0 + (x1 - x0) * k / (_ACROSS + 1), y0 + (y1 - y0) * k / (_ACROSS + 1))
                 for k in range(1, _ACROSS + 1)
             ]
+            if copper.between_pads(x0, y0, x1, y1):
+                continue  # the footprint's pad gap, not one the tracks made
             if not all(copper.covers(cx, cy) for cx, cy in across):
                 bare.append((d - touch, at, (x0 + x1) / 2, (y0 + y1) / 2))
         # Joined close by, the two sides are a corner of one route. Tried

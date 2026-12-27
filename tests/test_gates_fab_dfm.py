@@ -940,6 +940,62 @@ def test_a_short_track_joining_two_others_fills_the_gap_between_them(tmp_path):
     assert r.status == "pass", r.findings
 
 
+def _qfn_pair(width=0.2, refs=("U1", "U1")):
+    """MRBP's U1 pins 44 and 45: two 0.2 x 0.8 mm pads of one net at 0.4 mm
+    pitch, a track from each, joined 0.55 mm out by a third."""
+    from kforge.model import Land, Part
+
+    def pad(number, x):
+        return Land(
+            number=number,
+            x_mm=x,
+            y_mm=0,
+            size_x_mm=0.2,
+            size_y_mm=0.8,
+            shape="rect",
+            pad_type="smd",
+            net="VBUS",
+            layers=("F.Cu",),
+        )
+
+    if refs[0] == refs[1]:
+        parts = [Part(ref=refs[0], side="F", lands=(pad("45", 0), pad("44", 0.4)))]
+    else:
+        parts = [
+            Part(ref=refs[0], side="F", lands=(pad("1", 0),)),
+            Part(ref=refs[1], side="F", lands=(pad("1", 0.4),)),
+        ]
+    tracks = [
+        _wire(0, 0, 0, -0.55, width),
+        _wire(0, -0.55, 0.4, -0.55, width),
+        _wire(0.4, 0, 0.4, -1.12, width),
+    ]
+    return tracks, parts
+
+
+def test_the_gap_between_two_pads_of_one_footprint_is_not_a_slot(tmp_path):
+    """Maintainer's decision, 2026-12-27: tracks that end on two adjacent
+    pads of a part leave the footprint's own pad gap between them, which
+    the house etches between pads of different nets as well."""
+    tracks, parts = _qfn_pair()
+    r = FabDfm().run(_ctx(tmp_path, tracks=tracks, parts=parts))
+    assert _same_net(r) == [], r.findings
+
+
+def test_tracks_wider_than_their_pads_still_make_a_slot(tmp_path):
+    """0.3 mm tracks on 0.2 mm pads leave 0.1 mm between track copper, not
+    pad copper: narrower than the footprint made it."""
+    tracks, parts = _qfn_pair(width=0.3)
+    r = FabDfm().run(_ctx(tmp_path, tracks=tracks, parts=parts))
+    assert len(_same_net(r)) == 1
+
+
+def test_the_gap_between_pads_of_two_parts_is_still_a_slot(tmp_path):
+    tracks, parts = _qfn_pair(refs=("R1", "R2"))
+    r = FabDfm().run(_ctx(tmp_path, tracks=tracks, parts=parts))
+    assert len(_same_net(r)) == 1
+
+
 def test_a_hairpin_is_a_slot(tmp_path):
     """Two tracks joined at one end by a third: the slot between them is
     closed at that end, and is still a slot."""

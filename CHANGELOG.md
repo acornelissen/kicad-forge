@@ -22,6 +22,12 @@ sync` and then the gates.
   The key is read from the environment only, sent in-process rather than
   through curl so no process list shows it, and kept out of every message.
   Without a key the gate says, as before, that stock was not checked.
+- **FAB-DFM no longer calls a part's own pad gap a same-net slot.** Two
+  tracks onto adjacent pads of one net on a fine-pitch part, joined beyond
+  the pads, failed as a `same_net_gap` across the 0.2 mm between the pads
+  (MRBP's RP2040, pins 44 and 45). That gap is the footprint's, and the
+  house etches it between pads of different nets too. Tracks wider than
+  their pads, or pads of two different parts, are still checked.
 
 ## 0.6.0 (2026-12-27)
 

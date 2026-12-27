@@ -287,4 +287,7 @@ changing a route. Refill and run clearance checks again. FAB-DFM now
 measures it on a board whose fab profile publishes the figure (JLCPCB):
 each gap between two tracks of one net narrower than the house allows is
 a `same_net_gap:<net>@<x>,<y>` finding, unless the net's pads or pour
-fill it or the two tracks are joined right beside it, as at a bend.
+fill it, the two tracks are joined right beside it, as at a bend, or its
+two sides are two pads of one part: tracks onto adjacent pins of a
+fine-pitch part leave only the footprint's own pad gap, which the house
+etches between pads of different nets too.
