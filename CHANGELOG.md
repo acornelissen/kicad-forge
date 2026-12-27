@@ -12,6 +12,15 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **SRC-LIVE checks Mouser for houses that buy by MPN.** With your Mouser
+  Search API key in `MOUSER_API_KEY`, a NextPCB, PCBWay or other MPN-buying
+  board fails SRC-LIVE on any MPN Mouser does not list under the board's
+  manufacturer; a part Mouser lists with none on the shelf is named in the
+  evidence, not failed, since such a house buys from many distributors.
+  The key is read from the environment only, sent in-process rather than
+  through curl so no process list shows it, and kept out of every message.
+  Without a key the gate says, as before, that stock was not checked.
+
 ## 0.6.0 (2026-12-27)
 
 Datasheet facts are now keyed on manufacturer and MPN, which changes the

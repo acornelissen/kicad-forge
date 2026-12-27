@@ -113,6 +113,19 @@ class Makers:
         return bool(_names(board) & _names(ident.manufacturer))
 
 
+def same_maker(a: str, b: str, makers: Makers) -> bool:
+    """Do two manufacturer names, each as some catalogue or board wrote it,
+    name the same maker? Listed makers compare by token; otherwise their
+    names must share one, compared as _names() reads them."""
+    ta, tb = makers.token(a), makers.token(b)
+    if ta is not None and tb is not None:
+        return ta == tb
+    if ta is not None or tb is not None:
+        # A listed maker is known by its listed names only.
+        return False
+    return bool(_names(a) & _names(b))
+
+
 def load_makers(repo: Path | None = None) -> Makers:
     """kforge's list of manufacturers, with what a board repo's own
     kforge.facts/manufacturers.toml adds: makers of its own, or more names

@@ -10,6 +10,14 @@ import pytest
 
 from kforge import ForgeError
 
+
+@pytest.fixture(autouse=True)
+def _no_mouser_key(monkeypatch):
+    """No test reaches Mouser with a key from the developer's shell: a test
+    that wants one sets it, or injects a fetch."""
+    monkeypatch.delenv("MOUSER_API_KEY", raising=False)
+
+
 # The reference boards live in their own repos. Point these at checkouts to
 # run the tests marked `corpus` and `icarus_corpus`; unset, those tests skip.
 # No default: a path that exists on one machine is no use on another.

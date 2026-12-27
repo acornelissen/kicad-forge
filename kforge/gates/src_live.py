@@ -14,10 +14,15 @@ what its stock check says, since there's no check to run.
 The house decides where stock is checked. JLCPCB buys
 from LCSC, so LCSC stock is the stock that matters. NextPCB and PCBWay buy
 by MPN from global distributors: a NextPCB board failed here on a JST
-connector at 0 in LCSC while Farnell, TME and Mouser held thousands. kforge
-has no distributor stock adapter yet, so for those
-houses the gate checks every part has an MPN to be bought by and says in
-its evidence that stock was not checked - never a pass that reads as one.
+connector at 0 in LCSC while Farnell, TME and Mouser held thousands. For
+those houses the gate checks every part has an MPN to be bought by, and,
+when MOUSER_API_KEY holds the user's Mouser Search API key, that Mouser
+lists each MPN under the board's manufacturer (kforge.source.mouser). A
+part Mouser does not list fails. A part Mouser lists with none on the shelf
+is named in the evidence but does not fail: such a house buys from many
+distributors, and one empty shelf does not say the part cannot be had
+(maintainer's decision, 2026-12-27). Without a key the evidence says stock
+was not checked - never a pass that reads as one.
 A board that names no house is checked at LCSC, as kforge's packages
 default to JLCPCB.
 """
@@ -28,17 +33,22 @@ import datetime
 from concurrent.futures import ThreadPoolExecutor
 
 from kforge.facts import load_fab_profile
+from kforge.facts.identity import load_makers, mpn_key, same_maker
 from kforge.gates.base import UNCHECKED_KEY, Context, Finding, finish, na
+from kforge.source import mouser
 from kforge.source.jlcpcb import SourceError, stock
 
 FETCH_KEY = "fetch"  # ctx.extra(FETCH_KEY): injectable jlcpcb.stock() fetch, test seam
+# ctx.extra(MOUSER_FETCH_KEY): an injectable mouser.Fetch, test seam; it
+# stands in for both the key and the network.
+MOUSER_FETCH_KEY = "mouser_fetch"
 
 _MAX_WORKERS = 8
 
 
 class SrcLive:
     id = "SRC-LIVE"
-    what = "every part to be bought is in stock at JLCPCB right now"
+    what = "every part to be bought is in stock at JLCPCB right now, or for a house buying by MPN, listed at Mouser"
     stages = frozenset({"fab"})
     origin = "IS31FL3741A: 93 units to 85 in two days"
 
@@ -111,9 +121,93 @@ class SrcLive:
             for ref in no_mpn
         ]
         mpns = len({p.mpn for p in bought if p.mpn})
-        evidence = (
-            f"{mpns} MPN(s) for {profile.name}, {len(no_mpn)} part(s) with none; "
-            f"stock not checked: {profile.name} buys from global distributors "
-            "and kforge has no stock adapter for them yet"
-        )
-        return finish(self, ctx, findings, evidence)
+        head = f"{mpns} MPN(s) for {profile.name}, {len(no_mpn)} part(s) with none; "
+        fetch = ctx.extra(MOUSER_FETCH_KEY)
+        key = ""
+        if fetch is None:
+            key = mouser.api_key() or ""
+            if not key:
+                evidence = head + (
+                    f"stock not checked: {profile.name} buys from global distributors; "
+                    f"set {mouser.KEY_ENV} to check each MPN at Mouser"
+                )
+                return finish(self, ctx, findings, evidence)
+            fetch = mouser.http_fetch(key)
+        more, said = self._at_mouser(ctx, [p for p in bought if p.mpn], fetch, key)
+        return finish(self, ctx, findings + more, head + said)
+
+    def _at_mouser(self, ctx: Context, parts, fetch, key: str):
+        # One question per MPN, however many parts carry it; the makers a
+        # board names for it are each checked.
+        by_mpn: dict[str, list] = {}
+        for p in parts:
+            by_mpn.setdefault(p.mpn, []).append(p)
+        askable = sorted(m for m in by_mpn if mouser.searchable(m))
+        findings = [
+            Finding(
+                key=f"{UNCHECKED_KEY}:{mpn}",
+                detail=f"{mpn}: Mouser cannot be asked for this part number "
+                f"({mouser.MIN_LEN} to {mouser.MAX_LEN} characters, no '|')",
+            )
+            for mpn in sorted(set(by_mpn) - set(askable))
+        ]
+        listed: dict[str, list[mouser.MouserPart]] = {}
+        try:
+            for hit in mouser.search(askable, fetch=fetch, key=key):
+                listed.setdefault(mpn_key(hit.mpn), []).append(hit)
+        except SourceError as e:
+            # Not an answer about any part: each is unchecked, so an accept
+            # for "Mouser does not list it" cannot cover "never asked".
+            findings += [
+                Finding(
+                    key=f"{UNCHECKED_KEY}:{mpn}",
+                    detail=f"{mpn}: could not check Mouser: {e}",
+                )
+                for mpn in askable
+            ]
+            return findings, f"Mouser could not be asked: {e}"
+        makers = load_makers(ctx.repo)
+        empty, unknown = [], []
+        for mpn in askable:
+            hits = listed.get(mpn_key(mpn), [])
+            # Parts that name one maker two ways ("TI", "Texas Instruments")
+            # are one question, so the MPN gets one finding at most.
+            groups: dict[str, list] = {}
+            for p in by_mpn[mpn]:
+                maker = p.manufacturer or ""
+                groups.setdefault(makers.file_token(maker) if maker else "", []).append(
+                    p
+                )
+            missing, counts = [], []
+            for group in groups.values():
+                maker = group[0].manufacturer or ""
+                ours = [
+                    h
+                    for h in hits
+                    if not maker or same_maker(maker, h.manufacturer, makers)
+                ]
+                if ours:
+                    counts += [h.stock for h in ours]
+                else:
+                    missing += group
+            if missing:
+                refs = ", ".join(sorted(p.ref for p in missing))
+                others = sorted({h.manufacturer for h in hits})
+                why = (
+                    f"Mouser lists it only from {', '.join(others)}; if that is the same "
+                    "maker, add the name to kforge.facts/manufacturers.toml"
+                    if others
+                    else "Mouser does not list it"
+                )
+                findings.append(Finding(key=mpn, detail=f"{mpn} ({refs}): {why}"))
+            elif all(c is None for c in counts):
+                unknown.append(mpn)
+            elif not any(counts):
+                empty.append(mpn)
+        now = datetime.datetime.now(tz=datetime.UTC)
+        said = f"{len(askable)} MPN(s) checked at Mouser at {now:%Y-%m-%d %H:%M} UTC"
+        if empty:
+            said += f"; none on Mouser's shelf, not failed: {', '.join(empty)}"
+        if unknown:
+            said += f"; stock unreadable in Mouser's reply: {', '.join(unknown)}"
+        return findings, said

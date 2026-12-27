@@ -118,7 +118,7 @@ FAB-DFM, FAB-FLEX and FAB-PANEL already run at layout.
 | FAB-GOLDEN | | | yes | every net in the golden netlist is complete |
 | FAB-PACKAGE | | | yes | the fab package on disk is whole, and was written from the board and its fab settings as they are now |
 | FAB-ERC | | | yes | KiCad's electrical rules check passes, with every net's other end drawn |
-| SRC-LIVE | | | yes | every part to be bought is in stock at JLCPCB right now; for a NextPCB or PCBWay board, only that each part has an MPN |
+| SRC-LIVE | | | yes | every part to be bought is in stock at JLCPCB right now; for a house buying by MPN, each part has an MPN and, with `MOUSER_API_KEY` set, Mouser lists it |
 | HARNESS-SYNC | | | yes | the rules kforge generated into CLAUDE.md and mise.toml are this version's |
 
 SRC-LIVE checks stock, never price. It asks JLCPCB's parts search by
