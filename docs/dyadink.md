@@ -6,7 +6,7 @@ both halves. The hinge cable carries power and signals between them.
 
 | | Rev A | Rev B |
 | --- | --- | --- |
-| KiCad sources | [Assembled pair](https://github.com/acornelissen/dyad.ink/tree/rev-a.2/hardware) | [Reviewed pair](https://github.com/acornelissen/dyad.ink/tree/cf1b707180e9b4553b334dbe7aeab834f09ec891/hardware) |
+| KiCad sources | [Assembled pair](https://github.com/acornelissen/dyad.ink/tree/rev-a.2/hardware) | [Reviewed pair](https://github.com/acornelissen/dyad.ink/tree/e23fa2764805a1258f46f20eb6aee0a52614d93e/hardware) |
 | Main J6 to Half B J1 | 24 contacts, 1 mates with 24 | 30 contacts, 1 mates with 30 |
 | Panel reset | Shared | Independent |
 | Evidence | Assembled reader | Layout checks and a quote |
@@ -59,8 +59,8 @@ boards=$(mktemp -d)
 export KFORGE_DYADINK_A="$boards/rev-a"
 export KFORGE_DYADINK_B="$boards/rev-b"
 git clone --filter=blob:none --no-checkout https://github.com/acornelissen/dyad.ink.git "$KFORGE_DYADINK_B"
-git -C "$KFORGE_DYADINK_B" checkout --detach cf1b707180e9b4553b334dbe7aeab834f09ec891
-git -C "$KFORGE_DYADINK_B" worktree add --detach "$KFORGE_DYADINK_A" 54d39072555bed518f5aac4d77cb3924d2a73ef0
+git -C "$KFORGE_DYADINK_B" checkout --detach e23fa2764805a1258f46f20eb6aee0a52614d93e
+git -C "$KFORGE_DYADINK_B" worktree add --detach "$KFORGE_DYADINK_A" d0ff17498f1e4e66699a370ca17a191b35d2fca9
 mise exec -- uv run --locked pytest -q tests/test_dyadink_corpus.py
 ```
 

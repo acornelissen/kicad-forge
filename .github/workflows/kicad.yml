@@ -177,7 +177,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: acornelissen/dyad.ink
-          ref: cf1b707180e9b4553b334dbe7aeab834f09ec891
+          ref: e23fa2764805a1258f46f20eb6aee0a52614d93e
           path: boards/rev-b
           persist-credentials: false
           sparse-checkout: |

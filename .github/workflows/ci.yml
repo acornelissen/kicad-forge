@@ -47,7 +47,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: acornelissen/dyad.ink
-          ref: 54d39072555bed518f5aac4d77cb3924d2a73ef0
+          ref: d0ff17498f1e4e66699a370ca17a191b35d2fca9
           path: boards/rev-a
           sparse-checkout: hardware
           persist-credentials: false
@@ -55,7 +55,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: acornelissen/dyad.ink
-          ref: cf1b707180e9b4553b334dbe7aeab834f09ec891
+          ref: e23fa2764805a1258f46f20eb6aee0a52614d93e
           path: boards/rev-b
           sparse-checkout: |
             hardware
