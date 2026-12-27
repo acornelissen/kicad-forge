@@ -46,6 +46,7 @@ from pathlib import Path
 from kforge import ForgeError
 from kforge.board.package import (
     ARTIFACTS,
+    ASSEMBLY,
     MANIFEST,
     MARKER,
     changes,
@@ -78,6 +79,67 @@ STIFFENER_NAME = "Stiffener"
 VENDORS = ("JLCPCB", "PCBWay", "NextPCB")
 
 
+@dataclass(frozen=True)
+class AssemblySummary:
+    """What the factory is asked to assemble, read from the parts that are
+    fitted and placed, so an order form can be filled from it."""
+
+    smt_front: int
+    smt_back: int
+    tht_parts: tuple[str, ...]  # refs of fitted, placed parts with a plated hole
+    tht_joints: int  # plated holes on those parts
+    # (ref, plated holes) of parts that are not fitted: hand wiring or
+    # mechanical, not factory assembly.
+    hand_wired: tuple[tuple[str, int], ...]
+
+    def lines(self) -> list[str]:
+        if self.tht_parts:
+            tht = (
+                f"{len(self.tht_parts)} part{'s' * (len(self.tht_parts) != 1)}, "
+                f"{self.tht_joints} joint{'s' * (self.tht_joints != 1)} "
+                f"({', '.join(self.tht_parts)})"
+            )
+        else:
+            tht = "none to order"
+        out = [
+            f"SMT parts: {self.smt_front} front, {self.smt_back} back",
+            f"through-hole assembly: {tht}",
+        ]
+        if self.hand_wired:
+            holes = sum(n for _, n in self.hand_wired)
+            groups = ", ".join(f"{ref} ({n})" for ref, n in self.hand_wired)
+            out.append(
+                f"plated holes on no fitted part: {holes} in {groups}; "
+                "hand-wired or mechanical, not factory assembly"
+            )
+        return out
+
+
+def assembly_summary(design: Design) -> AssemblySummary:
+    """Count what the factory assembles. A part is assembled when it is in
+    the BOM, not DNP, placed (not excluded from the position file) and has
+    pads. It is through-hole when any pad is a plated drilled one, the rule
+    pcbway_bom_rows uses for Type. Plated holes on any other part are
+    listed apart. Vias are not holes here, and unplated (NPTH) holes are
+    left out: they carry no joint either way."""
+    front = back = joints = 0
+    tht: list[str] = []
+    hand: list[tuple[str, int]] = []
+    for p in sorted(design.parts.values(), key=lambda p: p.ref):
+        plated = sum(1 for land in p.lands if land.pad_type == "thru_hole")
+        if p.in_bom and not p.dnp and p.lands and not p.exclude_from_pos:
+            if plated:
+                tht.append(p.ref)
+                joints += plated
+            elif p.side == "B":
+                back += 1
+            else:
+                front += 1
+        elif plated:
+            hand.append((p.ref, plated))
+    return AssemblySummary(front, back, tuple(tht), joints, tuple(hand))
+
+
 @dataclass
 class FabReport:
     out: Path
@@ -87,6 +149,7 @@ class FabReport:
     vendor: str = "JLCPCB"
     drills: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)  # what the package lacks
+    assembly: AssemblySummary | None = None
 
 
 def package_vendor(house: str | None) -> str:
@@ -707,6 +770,7 @@ def export_fab(
     checked_rows("bom.csv", bom)
     checked_rows("cpl.csv", cpl)
     notes += unplaced_notes(design)
+    assembly = assembly_summary(design)
     layers = plot_layers(design, cfg)
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -761,6 +825,9 @@ def export_fab(
                 _write_csv(staged / f"{name}.csv", rows)
             if rows and vendor == "NextPCB":
                 _write_xlsx(staged / f"{name}.xlsx", rows, name.upper())
+        (staged / ASSEMBLY).write_text(
+            "# Assembly\n\n" + "".join(f"- {line}\n" for line in assembly.lines())
+        )
         moved = changes(before, record(repo, pcb, house), pcb.name)
         if moved:
             raise ForgeError(
@@ -772,5 +839,5 @@ def export_fab(
         _replace(out, staged, pcb, before)
     return FabReport(
         out=out, layers=layers, bom_lines=len(bom), placed=len(cpl),
-        vendor=vendor, drills=drills, notes=notes,
+        vendor=vendor, drills=drills, notes=notes, assembly=assembly,
     )  # fmt: skip

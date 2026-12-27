@@ -18,7 +18,8 @@ case.
   A power board had nine plated holes in four wire groups, all for hand
   wiring after delivery. An order summary based on drills alone asked for
   factory through-hole assembly even though every placed part was SMT.
-  Apply DNP and placement filters before counting joints. Check each
+  Apply DNP and placement filters before counting joints (`board fab`'s
+  assembly block does, and lists the other holes as hand-wired). Check each
   board's via treatment separately when a project has several PCBs.
 
 - **`kicad-cli sch export bom --group-by` writes ranges.** A grouped line's

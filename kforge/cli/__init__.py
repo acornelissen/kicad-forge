@@ -2273,6 +2273,10 @@ def _cmd_board_fab(args: argparse.Namespace) -> int:
     )
     for note in report.notes:
         print(f"  {note}")
+    if report.assembly:
+        print("assembly:")
+        for line in report.assembly.lines():
+            print(f"  {line}")
     return 0
 
 

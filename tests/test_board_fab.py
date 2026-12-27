@@ -175,7 +175,14 @@ def test_export_fab_plots_every_layer_and_writes_bom_and_cpl(tmp_path):
     out = tmp_path / "out"
     manifest = json.loads((out / "kforge.package.json").read_text())
     assert manifest["board_sha256"] == digest(pcb)
-    assert set(manifest["files"]) == {"gerbers.zip", "bom.csv", "cpl.csv"}
+    assert set(manifest["files"]) == {
+        "gerbers.zip",
+        "bom.csv",
+        "cpl.csv",
+        "assembly.md",
+    }
+    assert "through-hole assembly:" in (out / "assembly.md").read_text()
+    assert report.assembly is not None
     assert manifest["files"]["gerbers.zip"] == digest(out / "gerbers.zip")
     ctx = Context(repo=tmp_path, pcb=pcb)
     assert FabPackage().run(ctx).status == "pass"
@@ -1006,5 +1013,72 @@ def test_a_package_written_again_keeps_files_that_are_not_its_own(
     export_fab(pcb, out, tmp_path)
     assert (out / "order.txt").read_text() == "order 1234"
     record = json.loads((out / "kforge.package.json").read_text())
-    assert set(record["files"]) == {"gerbers.zip"}
+    assert set(record["files"]) == {"gerbers.zip", "assembly.md"}
     assert record["fab"]["vendor"] == "JLCPCB"
+
+
+def _thru(n):
+    return tuple(
+        Land(str(i + 1), i * 2.54, 0, 1.7, 1.7, "circle", "thru_hole", 1.0)
+        for i in range(n)
+    )
+
+
+def test_wire_groups_outside_the_bom_are_not_through_hole_assembly():
+    from kforge.board.fab import assembly_summary
+
+    wires = [
+        _part(f"W{i}", in_bom=False, exclude_from_pos=True, lands=_thru(n))
+        for i, n in enumerate((3, 2, 2, 2), start=1)
+    ]
+    summary = assembly_summary(_design(_part("R1"), _part("R2"), *wires))
+    assert summary.tht_parts == ()
+    assert summary.hand_wired == (("W1", 3), ("W2", 2), ("W3", 2), ("W4", 2))
+    lines = summary.lines()
+    assert "through-hole assembly: none to order" in lines
+    assert any("9 in W1 (3), W2 (2)" in line and "hand-wired" in line for line in lines)
+
+
+def test_a_fitted_connector_counts_its_plated_pads_as_joints():
+    from kforge.board.fab import assembly_summary
+
+    summary = assembly_summary(
+        _design(_part("R1"), _part("J1", lands=_thru(4)), _part("J2", lands=_thru(2)))
+    )
+    assert summary.tht_parts == ("J1", "J2")
+    assert summary.tht_joints == 6
+    assert summary.hand_wired == ()
+    assert "through-hole assembly: 2 parts, 6 joints (J1, J2)" in summary.lines()
+
+
+def test_a_dnp_or_unplaced_through_hole_part_is_not_assembled():
+    from kforge.board.fab import assembly_summary
+
+    summary = assembly_summary(
+        _design(
+            _part("J1", dnp=True, lands=_thru(3)),
+            _part("J2", exclude_from_pos=True, lands=_thru(2)),
+        )
+    )
+    assert summary.tht_parts == ()
+    assert summary.tht_joints == 0
+    assert summary.hand_wired == (("J1", 3), ("J2", 2))
+
+
+def test_smt_parts_are_counted_per_side_and_unplated_holes_are_ignored():
+    from kforge.board.fab import assembly_summary
+
+    npth = (Land("1", 0, 0, 2, 2, "circle", "np_thru_hole", 2.0),)
+    summary = assembly_summary(
+        _design(
+            _part("R1"),
+            _part("R2"),
+            _part("R3", side="B"),
+            _part("R4", dnp=True),
+            _part("H1", in_bom=False, lands=npth),
+            _part("U1", lands=PAD + npth),
+        )
+    )
+    assert (summary.smt_front, summary.smt_back) == (3, 1)
+    assert summary.hand_wired == ()
+    assert summary.lines()[0] == "SMT parts: 3 front, 1 back"

@@ -12,6 +12,13 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge board fab` prints an assembly block and writes it to
+  `assembly.md` in the package.** SMT parts per side, the factory
+  through-hole parts with their joint count, and the plated holes on no
+  fitted part, as `through-hole assembly: none` or `3 parts, 14 joints
+  (J1, J2, SW1)`. Only parts in the BOM, not DNP and placed count; plated
+  holes for hand wiring no longer read as through-hole assembly. Unplated
+  holes and vias are left out.
 - **`kforge facts verify-rotation --record` records a part that fits its
   footprint at no angle.** When the paired lands disagree, or both
   symbols name anode and cathode but no pairing of the pads fits, it

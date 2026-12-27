@@ -15,6 +15,10 @@ reflection (checked to the micron against KiCad's own pads). No JLCPCB order
 has confirmed the bottom angle yet, so check bottom parts in its assembly
 preview. PCBWay's covers both sides at KiCad's own angle, exactly
 as `kicad-cli pcb export pos` writes it, and its BOM is one line per MPN.
+`board fab` also prints, and writes to `assembly.md`, an assembly block for
+the order form: SMT parts per side, factory through-hole parts and joints
+(`through-hole assembly: none` when every plated hole is on a part outside
+the BOM, DNP or unplaced), and those hand-wired holes listed apart.
 NextPCB's (`fab = "nextpcb"`) has the same BOM under NextPCB's column names,
 also as bom.xlsx and cpl.xlsx; a part with no Manufacturer field takes its
 maker from LCSC when LCSC's part number for its code is its MPN, and any

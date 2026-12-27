@@ -41,7 +41,10 @@ MARKER = "gerbers.zip"
 # Every file `board fab` writes into a package. Any one of them, or the
 # manifest, makes a folder a package: one with its gerbers deleted is still
 # one, and an incomplete one.
-ARTIFACTS = (MARKER, "bom.csv", "cpl.csv", "bom.xlsx", "cpl.xlsx")
+# The order summary `board fab` writes, named so that no other folder's
+# README makes a package.
+ASSEMBLY = "assembly.md"
+ARTIFACTS = (MARKER, "bom.csv", "cpl.csv", "bom.xlsx", "cpl.xlsx", ASSEMBLY)
 # What a fab upload is made of. A file of these kinds in a package that its
 # record does not list, a CPL from another house or a loose plot, would go
 # up with it.
