@@ -359,3 +359,57 @@ def test_cli_names_each_sheet_it_removed(tmp_path, capsys):
     main(["sch", "render", "--netlist", str(edited), "--out", str(out), "--no-verify"])
     said = capsys.readouterr().out
     assert f"removed {out / 'power.kicad_sch'}" in said
+
+
+# --- --check: are the committed sheets what the circuit draws now?
+
+
+def _check(netlist, out, capsys):
+    from kforge.cli import main
+
+    code = main(
+        ["sch", "render", "--netlist", str(netlist), "--out", str(out), "--check"]
+    )
+    return code, capsys.readouterr().out
+
+
+@pytest.mark.kicad
+def test_check_passes_sheets_a_render_would_leave_as_they_are(tmp_path, capsys):
+    out = tmp_path / "out"
+    render(FIX / "hier.net", out)
+    before = {p.name: p.read_bytes() for p in out.iterdir()}
+    code, said = _check(FIX / "hier.net", out, capsys)
+    assert code == 0 and "PASS" in said
+    assert {p.name: p.read_bytes() for p in out.iterdir()} == before
+
+
+@pytest.mark.kicad
+def test_check_fails_a_sheet_that_differs_in_any_byte_and_writes_nothing(
+    tmp_path, capsys
+):
+    """Maintainer's decision, 2026-12-28: a sheet whose SKiDL Line fields
+    alone are stale fails too. MRBP's root sheet named parts.py:211 for five
+    days after a comment moved the line to 212."""
+    out = tmp_path / "out"
+    render(FIX / "hier.net", out)
+    root = out / "hier.kicad_sch"
+    edited = root.read_text().replace("(at ", "(at  ", 1)
+    root.write_text(edited)
+    code, said = _check(FIX / "hier.net", out, capsys)
+    assert code == 1 and "FAIL" in said
+    assert f"{root}: not what the circuit draws now" in said
+    assert root.read_text() == edited
+
+
+@pytest.mark.kicad
+def test_check_names_a_missing_sheet_and_one_the_circuit_dropped(tmp_path, capsys):
+    out = tmp_path / "out"
+    render(FIX / "hier.net", out)
+    (out / "hier.kicad_sch").unlink()
+    edited = _renamed_power_sheet(tmp_path)
+    code, said = _check(edited, out, capsys)
+    assert code == 1
+    assert f"{out / 'hier.kicad_sch'}: missing" in said
+    assert f"{out / 'supply.kicad_sch'}: missing" in said
+    assert f"{out / 'power.kicad_sch'}: the circuit no longer has this sheet" in said
+    assert (out / "power.kicad_sch").is_file()  # named, not deleted

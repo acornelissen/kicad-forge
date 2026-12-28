@@ -12,6 +12,14 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`kforge sch render --check`.** Renders the circuit in memory and
+  compares it with the sheets in `--out`, writing nothing: it exits 1 and
+  names each sheet that differs in any byte, is missing, or is one the
+  circuit no longer has. A comment added to a SKiDL module shifts every
+  `SKiDL Line` field below it, so a board's sheets can go stale with no
+  change to its circuit; this catches that in a check task or CI. `kforge
+  new` writes a `capture:check` mise task that runs it.
+
 ## 0.8.0 (2026-12-28)
 
 SRC-LIVE asks DigiKey as well as Mouser for a house buying by MPN, and a

@@ -41,6 +41,15 @@ netlist drew and this one does not, and names each. It never deletes a
 hand-drawn sheet, or one drawn from a different netlist. A `power:PWR_FLAG` part is drawn as a flag and left
 out of the round trip; any other power symbol is refused.
 
+Add `--check` to the same command to ask whether the committed sheets
+are still what the circuit draws, without writing anything: it exits 1
+and names each sheet that differs in any byte, is missing, or is one the
+circuit no longer has. Any difference fails, even one in the `SKiDL
+Line` fields alone: a comment added to a module moves the line numbers,
+and the sheets go stale with no change to the circuit (MRBP's root sheet
+did, for five days). Put it in the repo's check task or CI; `kforge new`
+writes it as `mise run capture:check`.
+
 ## Schematic text editing
 
 Allowed, and validated by SCH-SUBUNIT. The one rule: parent is

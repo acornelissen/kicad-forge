@@ -26,6 +26,10 @@ kforge doctor
 description = "Run the SKiDL circuit and draw the schematic from it"
 run = "kforge sch render --circuit circuits/board.py --out . --name qwiic-power"
 
+[tasks."capture:check"]
+description = "Fail if the schematic is not what the circuit draws now; writes nothing"
+run = "kforge sch render --circuit circuits/board.py --out . --name qwiic-power --check"
+
 [tasks.board]
 description = "Build or update the board from the schematic, outline and placements"
 run = [

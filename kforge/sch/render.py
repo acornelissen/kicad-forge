@@ -590,6 +590,37 @@ class Rendered:
     removed: tuple[Path, ...] = ()
 
 
+@dataclass(frozen=True)
+class Sheets:
+    """What a render writes, before it is written: each sheet's text by
+    file name. The text does not depend on the folder it goes to."""
+
+    sheets: dict[str, str]
+    root: str  # the root sheet's file name
+    source: str  # the netlist's own name for itself, as each sheet records it
+
+
+def draw(
+    netlist_path: Path,
+    sym_libs: dict[str, Path] | None = None,
+    name: str | None = None,
+) -> Sheets:
+    """Draw the netlist as sheets, in memory. Raises ForgeError on input it
+    cannot draw faithfully."""
+    netlist = load_netlist_file(Path(netlist_path))
+    stem = name or Path(netlist_path).stem
+    libs = SymbolLibraries(extra=sym_libs)
+    syms = _load_symbols(netlist, libs)
+    _check_nodes(netlist, syms)
+    plan = _plan_nets(netlist)
+    sheets = _sheets(netlist, stem)
+    texts = {
+        s.file: _render_sheet(s, netlist, syms, plan, sheets, stem, netlist.source)
+        for s in sheets.values()
+    }
+    return Sheets(sheets=texts, root=sheets["/"].file, source=netlist.source)
+
+
 def render(
     netlist_path: Path,
     out_dir: Path,
@@ -602,27 +633,35 @@ def render(
     Raises ForgeError, before writing or deleting anything, on input it
     cannot draw faithfully.
     """
-    netlist = load_netlist_file(Path(netlist_path))
-    stem = name or Path(netlist_path).stem
-    libs = SymbolLibraries(extra=sym_libs)
-    syms = _load_symbols(netlist, libs)
-    _check_nodes(netlist, syms)
-    plan = _plan_nets(netlist)
-    sheets = _sheets(netlist, stem)
-    texts = {
-        s.file: _render_sheet(s, netlist, syms, plan, sheets, stem, netlist.source)
-        for s in sheets.values()
-    }
+    drawing = draw(netlist_path, sym_libs=sym_libs, name=name)
     out_dir = Path(out_dir)
-    for file in texts:
+    for file in drawing.sheets:
         _refuse_to_clobber(out_dir / file)
-    stale = _stale_sheets(out_dir, set(texts), netlist.source)
+    stale = _stale_sheets(out_dir, set(drawing.sheets), drawing.source)
     out_dir.mkdir(parents=True, exist_ok=True)
-    for file, text in texts.items():
+    for file, text in drawing.sheets.items():
         (out_dir / file).write_text(text)
     for sheet in stale:
         sheet.unlink()
-    return Rendered(root=out_dir / sheets["/"].file, removed=tuple(stale))
+    return Rendered(root=out_dir / drawing.root, removed=tuple(stale))
+
+
+def out_of_date(drawing: Sheets, out_dir: Path) -> list[str]:
+    """How the sheets in out_dir differ from `drawing`, one line per sheet:
+    one missing, one whose text differs in any byte, and one an earlier
+    render of this netlist drew that the circuit no longer has. Empty means
+    a render would leave out_dir as it is. Reads only; changes nothing."""
+    out_dir = Path(out_dir)
+    said = []
+    for file, text in sorted(drawing.sheets.items()):
+        path = out_dir / file
+        if not path.is_file():
+            said.append(f"{path}: missing")
+        elif path.read_bytes() != text.encode():
+            said.append(f"{path}: not what the circuit draws now")
+    for path in _stale_sheets(out_dir, set(drawing.sheets), drawing.source):
+        said.append(f"{path}: the circuit no longer has this sheet")
+    return said
 
 
 # "forge" is what sheets drawn before the command was renamed carry.

@@ -2550,6 +2550,8 @@ def _render(args: argparse.Namespace, netlist: Path) -> int:
     from kforge.sch.render import render, verify
     from kforge.sch.symbols import parse_sym_lib_args
 
+    if args.check:
+        return _render_check(args, netlist)
     drawn = render(
         netlist,
         Path(args.out),
@@ -2570,6 +2572,24 @@ def _render(args: argparse.Namespace, netlist: Path) -> int:
         print("FAIL  the drawn schematic is not connected like the netlist")
         return 1
     print("PASS  kicad-cli's netlist of the drawing matches the input")
+    return 0
+
+
+def _render_check(args: argparse.Namespace, netlist: Path) -> int:
+    from kforge.sch.render import draw, out_of_date
+    from kforge.sch.symbols import parse_sym_lib_args
+
+    drawing = draw(netlist, sym_libs=parse_sym_lib_args(args.sym_lib), name=args.name)
+    problems = out_of_date(drawing, Path(args.out))
+    for p in problems:
+        print(f"        {p}")
+    if problems:
+        print(
+            f"FAIL  the sheets in {args.out} are not what the circuit draws; "
+            "run the same command without --check to re-render them"
+        )
+        return 1
+    print(f"PASS  the sheets in {args.out} are what the circuit draws")
     return 0
 
 
@@ -2708,6 +2728,13 @@ def _add_sch_subcommand(subparsers) -> None:
     render.add_argument("--name", help="root sheet name (default: netlist stem)")
     render.add_argument(
         "--no-verify", action="store_true", help="skip the kicad-cli round trip"
+    )
+    render.add_argument(
+        "--check",
+        action="store_true",
+        help="write nothing: exit 1 and name each sheet in --out that differs"
+        " in any byte from what the circuit draws now, is missing, or is one"
+        " the circuit no longer has",
     )
     render.set_defaults(func=_cmd_sch_render, _parser=render)
 
