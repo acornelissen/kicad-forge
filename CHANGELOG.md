@@ -12,6 +12,11 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.8.1 (2026-12-28)
+
+A patch release: no gate's verdict changes. `kforge sch render --check`
+says whether a board's committed sheets are still what its circuit draws.
+
 - **`kforge sch render --check`.** Renders the circuit in memory and
   compares it with the sheets in `--out`, writing nothing: it exits 1 and
   names each sheet that differs in any byte, is missing, or is one the
