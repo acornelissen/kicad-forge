@@ -1,5 +1,5 @@
 {
-  "kforge": "0.6.0",
+  "kforge": "0.7.0",
   "board": "../qwiic-power.kicad_pcb",
   "board_sha256": "3b0c4073b931d79e51afa82e2e3e332a4d5787361ad36221544649efadab70ce",
   "fab": {

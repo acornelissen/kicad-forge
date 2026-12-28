@@ -12,6 +12,14 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.7.0 (2026-12-28)
+
+SRC-LIVE now checks a board's parts more deeply, so it can refuse a
+board 0.6.0 passed: a house buying by MPN has each part looked up at
+Mouser when `MOUSER_API_KEY` is set, and `build_qty` checks LCSC stock
+against the order rather than for any stock at all. FAB-DFM's same-net
+check no longer fails the gap between two pads of one part.
+
 - **SRC-LIVE checks Mouser for houses that buy by MPN.** With your Mouser
   Search API key in `MOUSER_API_KEY`, a NextPCB, PCBWay or other MPN-buying
   board fails SRC-LIVE on any MPN Mouser does not list under the board's
