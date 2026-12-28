@@ -145,6 +145,10 @@ commands already do what they say.
   teardrop block and the meta version), even when only a footprint field
   changed. Check `git status` after a script and restore the project file
   unless you meant to change it.
+- **`ZONE.GetLayerName()` can name the wrong layer.** On KiCad 10 it said
+  F.Cu for a pour on In2.Cu alone, which made a gap on F.Cu look filled.
+  Ask the board instead: `board.GetLayerName(zone.GetLayer())`, or
+  `zone.GetLayerSet().Seq()` for a pour on several layers.
 
 ### KiCad in CI (`ghcr.io/kicad/kicad`)
 
