@@ -12,6 +12,14 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.8.0 (2026-12-28)
+
+SRC-LIVE asks DigiKey as well as Mouser for a house buying by MPN, and a
+part listed at either passes, so a board 0.7.0 failed for a part Mouser
+does not carry can pass. A part now fails as obsolete only when every
+distributor listing it says so, and the evidence names the distributor
+beside each shelf and lifecycle stage.
+
 - **SRC-LIVE asks DigiKey as well as Mouser.** With your DigiKey API
   application's credentials in `DIGIKEY_CLIENT_ID` and
   `DIGIKEY_CLIENT_SECRET`, an MPN-buying board's parts are looked up in
