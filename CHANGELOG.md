@@ -12,6 +12,21 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **SRC-LIVE asks DigiKey as well as Mouser.** With your DigiKey API
+  application's credentials in `DIGIKEY_CLIENT_ID` and
+  `DIGIKEY_CLIENT_SECRET`, an MPN-buying board's parts are looked up in
+  DigiKey's Product Information API (v4) too. Every distributor with
+  credentials set is asked, and a part listed under the board's
+  manufacturer at any of them passes, so a board 0.7.0 failed for a part
+  Mouser does not carry can pass. `obsolete:<MPN>` now fails only when
+  every distributor listing the part says Obsolete; one that still sells
+  it leaves the other's Obsolete in the evidence. A distributor that
+  cannot be asked leaves unchecked only the parts the others do not
+  settle. The credentials and the token they buy are read from the
+  environment only, kept in memory, and kept out of every message. The
+  evidence now names the distributor beside each shelf and lifecycle
+  stage ("lifecycle, not failed: X (Mouser: End of Life)").
+
 ## 0.7.0 (2026-12-28)
 
 SRC-LIVE now checks a board's parts more deeply, so it can refuse a

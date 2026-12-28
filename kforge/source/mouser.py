@@ -35,11 +35,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass
 
 from kforge.source.jlcpcb import SourceError
+from kforge.source.listing import Listing
 from kforge.source.reply import not_json, shown
 
+NAME = "Mouser"
 KEY_ENV = "MOUSER_API_KEY"
 API = "https://api.mouser.com/api/v1/search/partnumber"
 BATCH = 10  # part numbers Mouser takes in one search
@@ -52,15 +53,6 @@ _BACKOFF_S = 1.0
 # Takes the request body, returns the reply text. The default sends it to
 # Mouser with the key; tests pass their own and never see a key.
 Fetch = Callable[[bytes], str]
-
-
-@dataclass(frozen=True)
-class MouserPart:
-    mpn: str  # ManufacturerPartNumber
-    manufacturer: str
-    stock: int | None  # None: Mouser's reply gave no number we could read
-    mouser_pn: str = ""
-    lifecycle: str = ""
 
 
 def api_key() -> str | None:
@@ -160,14 +152,14 @@ def _parts(text: str, key: str) -> list[dict]:
     return [p for p in results.get("Parts") or [] if isinstance(p, dict)]
 
 
-def search(mpns: list[str], *, fetch: Fetch, key: str = "") -> list[MouserPart]:
+def search(mpns: list[str], *, fetch: Fetch, key: str = "") -> list[Listing]:
     """Every part Mouser lists under any of `mpns`, matched exactly, asked
     BATCH at a time. Each MPN must be searchable(). `key` is only used to
     keep it out of error text."""
     for mpn in mpns:
         if not searchable(mpn):
             raise ValueError(f"not a part number Mouser can search: {mpn!r}")
-    found: list[MouserPart] = []
+    found: list[Listing] = []
     for i in range(0, len(mpns), BATCH):
         body = json.dumps(
             {
@@ -182,11 +174,12 @@ def search(mpns: list[str], *, fetch: Fetch, key: str = "") -> list[MouserPart]:
             if not isinstance(mpn, str) or not mpn:
                 continue
             found.append(
-                MouserPart(
+                Listing(
+                    distributor=NAME,
                     mpn=mpn,
                     manufacturer=str(p.get("Manufacturer") or ""),
                     stock=_stock(p),
-                    mouser_pn=str(p.get("MouserPartNumber") or ""),
+                    distributor_pn=str(p.get("MouserPartNumber") or ""),
                     lifecycle=str(p.get("LifecycleStatus") or ""),
                 )
             )

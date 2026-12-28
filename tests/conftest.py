@@ -12,10 +12,11 @@ from kforge import ForgeError
 
 
 @pytest.fixture(autouse=True)
-def _no_mouser_key(monkeypatch):
-    """No test reaches Mouser with a key from the developer's shell: a test
-    that wants one sets it, or injects a fetch."""
-    monkeypatch.delenv("MOUSER_API_KEY", raising=False)
+def _no_distributor_keys(monkeypatch):
+    """No test reaches Mouser or DigiKey with credentials from the
+    developer's shell: a test that wants them sets them, or injects a fetch."""
+    for name in ("MOUSER_API_KEY", "DIGIKEY_CLIENT_ID", "DIGIKEY_CLIENT_SECRET"):
+        monkeypatch.delenv(name, raising=False)
 
 
 # The reference boards live in their own repos. Point these at checkouts to

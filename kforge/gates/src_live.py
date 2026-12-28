@@ -15,20 +15,25 @@ The house decides where stock is checked. JLCPCB buys
 from LCSC, so LCSC stock is the stock that matters. NextPCB and PCBWay buy
 by MPN from global distributors: a NextPCB board failed here on a JST
 connector at 0 in LCSC while Farnell, TME and Mouser held thousands. For
-those houses the gate checks every part has an MPN to be bought by, and,
-when MOUSER_API_KEY holds the user's Mouser Search API key, that Mouser
-lists each MPN under the board's manufacturer (kforge.source.mouser). A
-part Mouser does not list fails. A part Mouser lists with none on the shelf
-is named in the evidence but does not fail: such a house buys from many
-distributors, and one empty shelf does not say the part cannot be had
-(maintainer's decision, 2026-12-27). A part Mouser lists only as Obsolete
-fails; End of Life and Not Recommended for New Designs are named in the
-evidence, as such a part can still be bought (same date).
+those houses the gate checks every part has an MPN to be bought by, and
+asks each distributor whose credentials are set: Mouser with
+MOUSER_API_KEY (kforge.source.mouser), DigiKey with DIGIKEY_CLIENT_ID and
+DIGIKEY_CLIENT_SECRET (kforge.source.digikey). A part listed under the
+board's manufacturer at any of them passes, as such a house buys from
+whoever has it; a part none lists fails (maintainer's decisions,
+2026-12-27 and 2026-12-28). A part listed with none on the shelf is named
+in the evidence but does not fail: one empty shelf does not say the part
+cannot be had. A part every distributor lists only as Obsolete fails; End
+of Life, Not Recommended for New Designs, Last Time Buy, and Obsolete at
+one distributor while another sells it, are named in the evidence, as
+such a part can still be bought. A distributor that cannot be asked
+leaves unchecked each part the others do not settle.
 With [board] build_qty, stock is judged for that many boards: a JLCPCB
 part fails when LCSC holds fewer than build_qty times the parts that
-carry it, and a Mouser shelf that short is named in the evidence, as an
-empty one is (maintainer's decision, 2026-12-28). Without a key the evidence says stock
-was not checked - never a pass that reads as one.
+carry it, and a part whose fullest distributor shelf is that short is
+named in the evidence, as an empty one is (maintainer's decision,
+2026-12-28). Without credentials the evidence says stock was not
+checked - never a pass that reads as one.
 A board that names no house is checked at LCSC, as kforge's packages
 default to JLCPCB.
 """
@@ -36,19 +41,23 @@ default to JLCPCB.
 from __future__ import annotations
 
 import datetime
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 
 from kforge import ForgeError
 from kforge.facts import load_fab_profile
 from kforge.facts.identity import load_makers, mpn_key, same_maker
 from kforge.gates.base import UNCHECKED_KEY, Context, Finding, finish, na
-from kforge.source import mouser
+from kforge.source import digikey, mouser
 from kforge.source.jlcpcb import SourceError, stock
+from kforge.source.listing import Listing
 
 FETCH_KEY = "fetch"  # ctx.extra(FETCH_KEY): injectable jlcpcb.stock() fetch, test seam
 # ctx.extra(MOUSER_FETCH_KEY): an injectable mouser.Fetch, test seam; it
 # stands in for both the key and the network.
 MOUSER_FETCH_KEY = "mouser_fetch"
+DIGIKEY_FETCH_KEY = "digikey_fetch"  # likewise, a digikey.Fetch
 
 _MAX_WORKERS = 8
 BUILD_KEY = "build_qty"  # [board] build_qty: boards in the next order
@@ -56,7 +65,7 @@ BUILD_KEY = "build_qty"  # [board] build_qty: boards in the next order
 
 class SrcLive:
     id = "SRC-LIVE"
-    what = "every part to be bought is in stock for the build at JLCPCB, or listed at Mouser for a house buying by MPN"
+    what = "every part to be bought is in stock for the build at JLCPCB, or at a distributor for a house buying by MPN"
     stages = frozenset({"fab"})
     origin = "IS31FL3741A: 93 units to 85 in two days"
 
@@ -145,55 +154,73 @@ class SrcLive:
         ]
         mpns = len({p.mpn for p in bought if p.mpn})
         head = f"{mpns} MPN(s) for {profile.name}, {len(no_mpn)} part(s) with none; "
-        fetch = ctx.extra(MOUSER_FETCH_KEY)
-        key = ""
-        if fetch is None:
-            key = mouser.api_key() or ""
-            if not key:
-                evidence = head + (
-                    f"stock not checked: {profile.name} buys from global distributors; "
-                    f"set {mouser.KEY_ENV} to check each MPN at Mouser"
-                )
-                return finish(self, ctx, findings, evidence)
-            fetch = mouser.http_fetch(key)
-        more, said = self._at_mouser(
-            ctx, [p for p in bought if p.mpn], fetch, key, build
+        sources = _distributors(ctx)
+        if not sources:
+            evidence = head + (
+                f"stock not checked: {profile.name} buys from global distributors; "
+                f"set {mouser.KEY_ENV}, or {digikey.ID_ENV} and {digikey.SECRET_ENV}, "
+                "to check each MPN"
+            )
+            return finish(self, ctx, findings, evidence)
+        more, said = self._at_distributors(
+            ctx, [p for p in bought if p.mpn], sources, build
         )
         return finish(self, ctx, findings + more, head + said)
 
-    def _at_mouser(self, ctx: Context, parts, fetch, key: str, build: int | None):
-        # One question per MPN, however many parts carry it; the makers a
-        # board names for it are each checked.
+    def _at_distributors(self, ctx: Context, parts, sources, build: int | None):
+        # One question per MPN at each distributor, however many parts carry
+        # it; the makers a board names for it are each checked. A part listed
+        # under its maker at any distributor can be bought (maintainer's
+        # decision, 2026-12-28).
         by_mpn: dict[str, list] = {}
         for p in parts:
             by_mpn.setdefault(p.mpn, []).append(p)
-        askable = sorted(m for m in by_mpn if mouser.searchable(m))
-        findings = [
-            Finding(
-                key=f"{UNCHECKED_KEY}:{mpn}",
-                detail=f"{mpn}: Mouser cannot be asked for this part number "
-                f"({mouser.MIN_LEN} to {mouser.MAX_LEN} characters, no '|')",
-            )
-            for mpn in sorted(set(by_mpn) - set(askable))
-        ]
-        listed: dict[str, list[mouser.MouserPart]] = {}
-        try:
-            for hit in mouser.search(askable, fetch=fetch, key=key):
+        listed: dict[str, list[Listing]] = {}
+        asked: dict[str, set[str]] = {}  # MPN -> the distributors that answered
+        down: dict[str, str] = {}  # distributor -> why it could not be asked
+        for source in sources:
+            askable = sorted(m for m in by_mpn if source.searchable(m))
+            try:
+                hits = source.search(askable)
+            except SourceError as e:
+                down[source.name] = str(e)
+                continue
+            for hit in hits:
                 listed.setdefault(mpn_key(hit.mpn), []).append(hit)
-        except SourceError as e:
+            for mpn in askable:
+                asked.setdefault(mpn, set()).add(source.name)
+        names = " and ".join(s.name for s in sources)
+        findings = []
+        if len(down) == len(sources):
             # Not an answer about any part: each is unchecked, so an accept
-            # for "Mouser does not list it" cannot cover "never asked".
+            # for "not listed" cannot cover "never asked".
+            why = "; ".join(f"{n}: {e}" for n, e in down.items())
             findings += [
                 Finding(
                     key=f"{UNCHECKED_KEY}:{mpn}",
-                    detail=f"{mpn}: could not check Mouser: {e}",
+                    detail=f"{mpn}: could not check {names}: {why}",
                 )
-                for mpn in askable
+                for mpn in sorted(by_mpn)
             ]
-            return findings, f"Mouser could not be asked: {e}"
+            return findings, f"{names} could not be asked: {why}"
         makers = load_makers(ctx.repo)
         empty, unknown, aging, short = [], [], [], []
-        for mpn in askable:
+        checked = 0
+        for mpn in sorted(by_mpn):
+            if mpn not in asked:
+                findings.append(
+                    Finding(
+                        key=f"{UNCHECKED_KEY}:{mpn}",
+                        detail=f"{mpn}: no distributor could be asked for it"
+                        + (
+                            f" ({', '.join(f'{n}: {e}' for n, e in down.items())})"
+                            if down
+                            else " (not a part number they take)"
+                        ),
+                    )
+                )
+                continue
+            checked += 1
             hits = listed.get(mpn_key(mpn), [])
             # Parts that name one maker two ways ("TI", "Texas Instruments")
             # are one question, so the MPN gets one finding at most.
@@ -214,20 +241,39 @@ class SrcLive:
                 ]
                 if not ours:
                     missing += group
-                elif all(_obsolete(h) for h in ours):
+                elif all(h.obsolete for h in ours):
                     dead += group
                 else:
-                    live = [h for h in ours if not _obsolete(h)]
+                    live = [h for h in ours if not h.obsolete]
                     counts += [h.stock for h in live]
-                    stages |= {h.lifecycle for h in live if _aging(h)}
+                    stages |= {
+                        f"{h.distributor}: {h.lifecycle}" for h in live if h.aging
+                    }
+                    # A distributor whose every listing is Obsolete, while
+                    # another still sells it: shown, not failed.
+                    for d in {h.distributor for h in ours}:
+                        if all(h.obsolete for h in ours if h.distributor == d):
+                            stages.add(f"{d}: Obsolete")
+            if (missing or dead) and down:
+                # The distributor that could not be asked may list it.
+                findings.append(
+                    Finding(
+                        key=f"{UNCHECKED_KEY}:{mpn}",
+                        detail=f"{mpn}: not settled, as "
+                        + "; ".join(
+                            f"{n} could not be asked: {e}" for n, e in down.items()
+                        ),
+                    )
+                )
+                continue
             if missing:
                 refs = ", ".join(sorted(p.ref for p in missing))
-                others = sorted({h.manufacturer for h in hits})
+                others = sorted({f"{h.manufacturer} at {h.distributor}" for h in hits})
                 why = (
-                    f"Mouser lists it only from {', '.join(others)}; if that is the same "
+                    f"listed only from {', '.join(others)}; if that is the same "
                     "maker, add the name to kforge.facts/manufacturers.toml"
                     if others
-                    else "Mouser does not list it"
+                    else f"{_neither(asked[mpn])} lists it"
                 )
                 findings.append(Finding(key=mpn, detail=f"{mpn} ({refs}): {why}"))
             elif dead:
@@ -235,7 +281,8 @@ class SrcLive:
                 findings.append(
                     Finding(
                         key=f"obsolete:{mpn}",
-                        detail=f"{mpn} ({refs}): Mouser lists it as Obsolete",
+                        detail=f"{mpn} ({refs}): every listing is Obsolete "
+                        f"({', '.join(sorted({h.distributor for h in hits if h.obsolete}))})",
                     )
                 )
             if missing or dead:
@@ -252,19 +299,72 @@ class SrcLive:
                 if most < need:
                     short.append(f"{mpn} ({most} of {need})")
         now = datetime.datetime.now(tz=datetime.UTC)
-        said = f"{len(askable)} MPN(s) checked at Mouser at {now:%Y-%m-%d %H:%M} UTC"
+        up = " and ".join(s.name for s in sources if s.name not in down)
+        said = f"{checked} MPN(s) checked at {up} at {now:%Y-%m-%d %H:%M} UTC"
+        for name, e in down.items():
+            said += f"; {name} could not be asked: {e}"
         if empty:
-            said += f"; none on Mouser's shelf, not failed: {', '.join(empty)}"
+            said += f"; none on the shelf at {up}, not failed: {', '.join(empty)}"
         if unknown:
-            said += f"; stock unreadable in Mouser's reply: {', '.join(unknown)}"
+            said += f"; stock unreadable in the reply: {', '.join(unknown)}"
         if short:
             said += (
-                f"; short of a build of {build} at Mouser, not failed: "
-                f"{', '.join(short)}"
+                f"; short of a build of {build} at {up}, not failed: {', '.join(short)}"
             )
         if aging:
-            said += f"; lifecycle at Mouser, not failed: {', '.join(aging)}"
+            said += f"; lifecycle, not failed: {', '.join(aging)}"
         return findings, said + "; " + _depth_said(build)
+
+
+@dataclass(frozen=True)
+class _Distributor:
+    name: str
+    searchable: Callable[[str], bool]
+    search: Callable[[list[str]], list[Listing]]
+
+
+def _distributors(ctx: Context) -> list[_Distributor]:
+    """Every distributor SRC-LIVE can ask: those whose credentials are set
+    (maintainer's decision, 2026-12-28). A test that injects a fetch gets
+    only the distributors it injected, whatever the environment holds."""
+    m_fetch = ctx.extra(MOUSER_FETCH_KEY)
+    d_fetch = ctx.extra(DIGIKEY_FETCH_KEY)
+    m_key, d_secrets = "", ()
+    if m_fetch is None and d_fetch is None:
+        m_key = mouser.api_key() or ""
+        if m_key:
+            m_fetch = mouser.http_fetch(m_key)
+        creds = digikey.credentials()
+        if creds:
+            d_fetch = digikey.http_fetch(*creds)
+            d_secrets = creds
+    found = []
+    if m_fetch is not None:
+        found.append(
+            _Distributor(
+                mouser.NAME,
+                mouser.searchable,
+                lambda mpns, f=m_fetch: mouser.search(mpns, fetch=f, key=m_key),
+            )
+        )
+    if d_fetch is not None:
+        found.append(
+            _Distributor(
+                digikey.NAME,
+                digikey.searchable,
+                lambda mpns, f=d_fetch: digikey.search(
+                    mpns, fetch=f, secrets=d_secrets
+                ),
+            )
+        )
+    return found
+
+
+def _neither(names: set[str]) -> str:
+    ordered = sorted(names)
+    if len(ordered) == 1:
+        return f"{ordered[0]} does not"
+    return "neither " + " nor ".join(ordered)
 
 
 def _build_qty(value: object) -> int | None:
@@ -285,14 +385,3 @@ def _depth_said(build: int | None) -> str:
             f"stock judged as any at all: set [board] {BUILD_KEY} to check for a build"
         )
     return f"stock judged for a build of {build}"
-
-
-def _obsolete(hit: mouser.MouserPart) -> bool:
-    return hit.lifecycle.strip().lower() == "obsolete"
-
-
-def _aging(hit: mouser.MouserPart) -> bool:
-    # Mouser also says "New Product" and "New at Mouser"; those are no
-    # warning. End of Life and Not Recommended for New Designs are.
-    stage = hit.lifecycle.strip().lower()
-    return bool(stage) and not stage.startswith("new") and stage != "obsolete"

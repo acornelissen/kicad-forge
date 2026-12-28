@@ -233,7 +233,9 @@ def test_none_on_mousers_shelf_is_named_but_does_not_fail(tmp_path):
         ),
     )
     assert r.status == "pass"
-    assert "none on Mouser's shelf, not failed: SM03B-SRSS-TB(LF)(SN)" in r.evidence
+    assert (
+        "none on the shelf at Mouser, not failed: SM03B-SRSS-TB(LF)(SN)" in r.evidence
+    )
 
 
 def test_an_obsolete_part_fails_and_end_of_life_is_named(tmp_path):
@@ -249,7 +251,7 @@ def test_an_obsolete_part_fails_and_end_of_life_is_named(tmp_path):
     )
     assert [f.key for f in r.findings] == ["obsolete:SM03B-SRSS-TB(LF)(SN)"]
     assert "J1" in r.findings[0].detail and "Obsolete" in r.findings[0].detail
-    assert "lifecycle at Mouser, not failed: TPS63802DLAR (End of Life)" in r.evidence
+    assert "lifecycle, not failed: TPS63802DLAR (Mouser: End of Life)" in r.evidence
     assert "unreadable" not in r.evidence
 
 
