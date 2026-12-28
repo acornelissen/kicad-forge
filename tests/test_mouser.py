@@ -68,10 +68,11 @@ class _catalogue:
         return _reply(*[p for p in self.parts if p["ManufacturerPartNumber"] in wanted])
 
 
-def _run(tmp_path, fetch, fab="nextpcb"):
+def _run(tmp_path, fetch, fab="nextpcb", build=None):
     pcb = tmp_path / "b.kicad_pcb"
     pcb.write_text(PCB)
-    (tmp_path / "kforge.toml").write_text(f'[board]\nfab = "{fab}"\n')
+    extra = f"build_qty = {build}\n" if build else ""
+    (tmp_path / "kforge.toml").write_text(f'[board]\nfab = "{fab}"\n{extra}')
 
     def lcsc(url, body):
         raise AssertionError("an MPN-sourcing house must not query LCSC")
@@ -319,3 +320,20 @@ def test_an_oversized_reply_is_refused(monkeypatch):
     )
     with pytest.raises(SourceError, match="over"):
         mouser.http_fetch("k")(b"{}")
+
+
+def test_a_mouser_shelf_short_of_the_build_is_named_but_does_not_fail(tmp_path):
+    """Maintainer's decision, 2026-12-28: as an empty Mouser shelf, a short
+    one is shown, not failed. U1 and U2 share TPS63802DLAR: 20 boards need 40."""
+    r = _run(
+        tmp_path,
+        _catalogue(
+            _part("SM03B-SRSS-TB(LF)(SN)", "JST", in_stock="500"),
+            _part("TPS63802DLAR", "Texas Instruments", in_stock="39"),
+        ),
+        build=20,
+    )
+    assert r.status == "pass", r.findings
+    assert "short of a build of 20 at Mouser, not failed: TPS63802DLAR (39 of 40)" in (
+        r.evidence
+    )

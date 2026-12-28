@@ -1,6 +1,8 @@
 import json
 import time
 
+import pytest
+
 from kforge.gates.base import Context
 from kforge.gates.src_live import FETCH_KEY, SrcLive
 
@@ -332,3 +334,49 @@ def test_an_unfitted_part_needs_no_rotation_fact(tmp_path):
     pcb.write_text(UNFITTED)
     covered, missing = rotation_coverage(load_pcb(pcb))
     assert "U1" not in covered and "U1" not in missing
+
+
+# Stock depth (7xx.30). Maintainer's decision, 2026-12-28: with [board]
+# build_qty, a part fails when the shelf holds fewer than the build needs.
+
+
+def _build(tmp_path, stock_by_code, qty=None, fab=None):
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(PCB)
+    lines = ["[board]"]
+    if fab is not None:
+        lines.append(f'fab = "{fab}"')
+    if qty is not None:
+        lines.append(f"build_qty = {qty}")
+    (tmp_path / "kforge.toml").write_text("\n".join(lines) + "\n")
+    fetch = _fetch_factory(stock_by_code)
+    return SrcLive().run(Context(repo=tmp_path, pcb=pcb, extras={FETCH_KEY: fetch}))
+
+
+def test_a_shelf_short_of_the_build_fails(tmp_path):
+    """R1 and R2 share C25804: a build of 50 needs 100 of it."""
+    r = _build(tmp_path, {"C25804": 99, "C404": 50}, qty=50)
+    assert [f.key for f in r.findings] == ["C25804"]
+    detail = r.findings[0].detail
+    for said in ("99 in stock", "100", "build of 50", "R1, R2"):
+        assert said in detail, said
+    assert "for a build of 50" in r.evidence
+
+
+def test_a_shelf_that_covers_the_build_passes(tmp_path):
+    r = _build(tmp_path, {"C25804": 100, "C404": 50}, qty=50)
+    assert r.status == "pass", r.findings
+
+
+def test_without_a_build_qty_any_stock_passes_and_the_evidence_says_so(tmp_path):
+    r = _build(tmp_path, {"C25804": 1, "C404": 1})
+    assert r.status == "pass", r.findings
+    assert "build_qty" in r.evidence
+
+
+@pytest.mark.parametrize("value", ["0", "-3", "2.5", '"50"', "true"])
+def test_a_build_qty_that_is_not_a_count_is_refused(tmp_path, value):
+    from kforge import ForgeError
+
+    with pytest.raises(ForgeError, match="build_qty"):
+        _build(tmp_path, {"C25804": 1, "C404": 1}, qty=value)

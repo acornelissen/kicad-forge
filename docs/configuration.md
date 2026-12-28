@@ -131,6 +131,7 @@ These keys go under `[board]`, or under `[boards.<name>]` for one board.
 | `plane_layers` | PCB-PLANE | The layers that are planes, such as `["In1.Cu"]`. |
 | `cap_distance_mm` | PCB-PLACE | How far a datasheet capacitor may sit from the pin it serves. Default 3.0. |
 | `via_mask_margin_mm` | PCB-VIAPAD | The least solder mask, in mm above zero, a tented via keeps on each face between its drill rim and the nearest mask opening: a pad's aperture with its mask margin, a shape or zone on F.Mask or B.Mask, an untented via. Ask the fab what web it holds. Unset, or on a board whose setup declares its vias plugged and capped, the thinnest web on each face is reported and not judged. |
+| `build_qty` | SRC-LIVE | How many boards the next order builds. A JLCPCB part fails when LCSC holds fewer than this many times the parts that carry it; for a house buying by MPN, a Mouser shelf that short is named in the evidence. Unset, any stock at all passes. |
 | `silkscreen` | `kforge board fab` | The sides that carry ink, `["F"]`, `["B"]` or both. Default both. |
 | `stackup.layers`, `stackup.thickness_mm` | FAB-STACKUP | What the order form will say. The board must match. |
 | `stackup.layup` | FAB-STACKUP, FAB-IMPEDANCE | The fab house's named layup, such as `"JLC04161H-7628"`. The board is checked against it gap by gap, and each KiCad tuning profile's widths against the house calculator's rows for it. |

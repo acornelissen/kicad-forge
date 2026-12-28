@@ -23,7 +23,11 @@ is named in the evidence but does not fail: such a house buys from many
 distributors, and one empty shelf does not say the part cannot be had
 (maintainer's decision, 2026-12-27). A part Mouser lists only as Obsolete
 fails; End of Life and Not Recommended for New Designs are named in the
-evidence, as such a part can still be bought (same date). Without a key the evidence says stock
+evidence, as such a part can still be bought (same date).
+With [board] build_qty, stock is judged for that many boards: a JLCPCB
+part fails when LCSC holds fewer than build_qty times the parts that
+carry it, and a Mouser shelf that short is named in the evidence, as an
+empty one is (maintainer's decision, 2026-12-28). Without a key the evidence says stock
 was not checked - never a pass that reads as one.
 A board that names no house is checked at LCSC, as kforge's packages
 default to JLCPCB.
@@ -34,6 +38,7 @@ from __future__ import annotations
 import datetime
 from concurrent.futures import ThreadPoolExecutor
 
+from kforge import ForgeError
 from kforge.facts import load_fab_profile
 from kforge.facts.identity import load_makers, mpn_key, same_maker
 from kforge.gates.base import UNCHECKED_KEY, Context, Finding, finish, na
@@ -46,11 +51,12 @@ FETCH_KEY = "fetch"  # ctx.extra(FETCH_KEY): injectable jlcpcb.stock() fetch, te
 MOUSER_FETCH_KEY = "mouser_fetch"
 
 _MAX_WORKERS = 8
+BUILD_KEY = "build_qty"  # [board] build_qty: boards in the next order
 
 
 class SrcLive:
     id = "SRC-LIVE"
-    what = "every part to be bought is in stock at JLCPCB right now, or for a house buying by MPN, listed at Mouser"
+    what = "every part to be bought is in stock for the build at JLCPCB, or listed at Mouser for a house buying by MPN"
     stages = frozenset({"fab"})
     origin = "IS31FL3741A: 93 units to 85 in two days"
 
@@ -59,16 +65,22 @@ class SrcLive:
             return na(self, "no pcb")
 
         design = ctx.load_pcb()
-        house = ctx.board_config().get("fab")
+        config = ctx.board_config()
+        build = _build_qty(config.get(BUILD_KEY))
+        house = config.get("fab")
         profile = load_fab_profile(house) if house else None
         if profile is not None and profile.parts_by == "mpn":
-            return self._by_mpn(ctx, design, profile)
+            return self._by_mpn(ctx, design, profile, build)
 
         # What the house will buy: in the BOM and fitted. board fab leaves a
         # do-not-populate part out of the BOM, so its stock is nobody's worry.
         bought = {ref: p for ref, p in design.parts.items() if p.in_bom and not p.dnp}
         no_lcsc = sorted(ref for ref, p in bought.items() if not p.lcsc)
         lcscs = sorted({p.lcsc for p in bought.values() if p.lcsc})
+        refs_of: dict[str, list[str]] = {}
+        for ref, p in bought.items():
+            if p.lcsc:
+                refs_of.setdefault(p.lcsc, []).append(ref)
 
         fetch = ctx.extra(FETCH_KEY)
 
@@ -86,6 +98,15 @@ class SrcLive:
                 return Finding(key=lcsc, detail=f"{lcsc}: not in JLCPCB catalogue")
             if s.stock == 0:
                 return Finding(key=lcsc, detail=f"{lcsc}: 0 in stock")
+            if build is not None:
+                refs = sorted(refs_of[lcsc])
+                need = build * len(refs)
+                if s.stock < need:
+                    return Finding(
+                        key=lcsc,
+                        detail=f"{lcsc}: {s.stock} in stock, and a build of {build} "
+                        f"needs {need} ({', '.join(refs)})",
+                    )
             return None
 
         if lcscs:
@@ -108,11 +129,11 @@ class SrcLive:
         now = datetime.datetime.now(tz=datetime.UTC)
         evidence = (
             f"{n} parts checked live at {now:%Y-%m-%d %H:%M} UTC, "
-            f"{len(no_lcsc)} with no LCSC number"
+            f"{len(no_lcsc)} with no LCSC number; " + _depth_said(build)
         )
         return finish(self, ctx, findings, evidence)
 
-    def _by_mpn(self, ctx: Context, design, profile):
+    def _by_mpn(self, ctx: Context, design, profile, build: int | None):
         bought = [p for p in design.parts.values() if p.in_bom and not p.dnp]
         no_mpn = sorted(p.ref for p in bought if not p.mpn)
         findings = [
@@ -135,10 +156,12 @@ class SrcLive:
                 )
                 return finish(self, ctx, findings, evidence)
             fetch = mouser.http_fetch(key)
-        more, said = self._at_mouser(ctx, [p for p in bought if p.mpn], fetch, key)
+        more, said = self._at_mouser(
+            ctx, [p for p in bought if p.mpn], fetch, key, build
+        )
         return finish(self, ctx, findings + more, head + said)
 
-    def _at_mouser(self, ctx: Context, parts, fetch, key: str):
+    def _at_mouser(self, ctx: Context, parts, fetch, key: str, build: int | None):
         # One question per MPN, however many parts carry it; the makers a
         # board names for it are each checked.
         by_mpn: dict[str, list] = {}
@@ -169,7 +192,7 @@ class SrcLive:
             ]
             return findings, f"Mouser could not be asked: {e}"
         makers = load_makers(ctx.repo)
-        empty, unknown, aging = [], [], []
+        empty, unknown, aging, short = [], [], [], []
         for mpn in askable:
             hits = listed.get(mpn_key(mpn), [])
             # Parts that name one maker two ways ("TI", "Texas Instruments")
@@ -223,15 +246,45 @@ class SrcLive:
                 unknown.append(mpn)
             elif not any(counts):
                 empty.append(mpn)
+            elif build is not None:
+                most = max(c for c in counts if c is not None)
+                need = build * len(by_mpn[mpn])
+                if most < need:
+                    short.append(f"{mpn} ({most} of {need})")
         now = datetime.datetime.now(tz=datetime.UTC)
         said = f"{len(askable)} MPN(s) checked at Mouser at {now:%Y-%m-%d %H:%M} UTC"
         if empty:
             said += f"; none on Mouser's shelf, not failed: {', '.join(empty)}"
         if unknown:
             said += f"; stock unreadable in Mouser's reply: {', '.join(unknown)}"
+        if short:
+            said += (
+                f"; short of a build of {build} at Mouser, not failed: "
+                f"{', '.join(short)}"
+            )
         if aging:
             said += f"; lifecycle at Mouser, not failed: {', '.join(aging)}"
-        return findings, said
+        return findings, said + "; " + _depth_said(build)
+
+
+def _build_qty(value: object) -> int | None:
+    """kforge.toml's build_qty, or None when it is not set."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ForgeError(
+            f"kforge.toml's {BUILD_KEY} is {value!r}; it is how many boards the "
+            "next order builds, a whole number from 1"
+        )
+    return value
+
+
+def _depth_said(build: int | None) -> str:
+    if build is None:
+        return (
+            f"stock judged as any at all: set [board] {BUILD_KEY} to check for a build"
+        )
+    return f"stock judged for a build of {build}"
 
 
 def _obsolete(hit: mouser.MouserPart) -> bool:

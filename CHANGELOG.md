@@ -22,6 +22,12 @@ sync` and then the gates.
   The key is read from the environment only, sent in-process rather than
   through curl so no process list shows it, and kept out of every message.
   Without a key the gate says, as before, that stock was not checked.
+- **SRC-LIVE checks stock against the build.** Set `build_qty` under
+  `[board]` in kforge.toml, and a JLCPCB part fails when LCSC holds fewer
+  than that many times the parts that carry it, not only when it holds
+  none. For a house buying by MPN, a Mouser shelf that short is named in
+  the evidence. Without `build_qty`, the evidence says stock was judged
+  as any at all.
 - **FAB-DFM no longer calls a part's own pad gap a same-net slot.** Two
   tracks onto adjacent pads of one net on a fine-pitch part, joined beyond
   the pads, failed as a `same_net_gap` across the 0.2 mm between the pads
