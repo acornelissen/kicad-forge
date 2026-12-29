@@ -119,6 +119,10 @@
         "status": "pass",
         "findings": []
       },
+      "FAB-TABS": {
+        "status": "na",
+        "findings": []
+      },
       "FAB-FIDUCIAL": {
         "status": "pass",
         "findings": []
@@ -339,6 +343,10 @@
       },
       "FAB-PANEL": {
         "status": "pass",
+        "findings": []
+      },
+      "FAB-TABS": {
+        "status": "na",
         "findings": []
       },
       "FAB-FIDUCIAL": {

@@ -32,6 +32,7 @@ def all_gates() -> list:
     from kforge.gates.fab_panel import FabPanel
     from kforge.gates.fab_rot import FabRot
     from kforge.gates.fab_stackup import FabStackup
+    from kforge.gates.fab_tabs import FabTabs
     from kforge.gates.fp_klc import FpKlc
     from kforge.gates.harness_sync import HarnessSync
     from kforge.gates.pcb_ampacity import PcbAmpacity
@@ -89,6 +90,7 @@ def all_gates() -> list:
         FabFlex(),
         FabLayers(),
         FabPanel(),
+        FabTabs(),
         FabFiducial(),
         FabRot(),
         FabStackup(),

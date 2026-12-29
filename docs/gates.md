@@ -78,7 +78,7 @@ gate is n/a looked at nothing and is not shippable.
 
 The stages overlap. Layout runs the schematic gates again, and fab runs
 almost everything. SYM-KLC is the one exception: it runs at sch only.
-FAB-DFM, FAB-FLEX and FAB-PANEL already run at layout.
+FAB-DFM, FAB-FLEX, FAB-PANEL and FAB-TABS already run at layout.
 
 | Gate | sch | layout | fab | Checks that |
 | --- | :-: | :-: | :-: | --- |
@@ -110,6 +110,7 @@ FAB-DFM, FAB-FLEX and FAB-PANEL already run at layout.
 | FAB-DFM | | yes | yes | the board is inside what its fab house says it can make |
 | FAB-FLEX | | yes | yes | a flex board draws and declares its stiffener and keeps to the one copper layer it orders |
 | FAB-PANEL | | yes | yes | nothing sits in the band along the edge that depaneling needs |
+| FAB-TABS | | yes | yes | each snap-off tab with mouse bites is as wide as the fab house asks |
 | FAB-LAYERS | | | yes | each gerber export names its layers, whatever a KiCad session has enabled |
 | FAB-FIDUCIAL | | | yes | each side with assembled SMD parts has three fiducials |
 | FAB-ROT | | | yes | every part to be placed has a measured rotation for the placement file |

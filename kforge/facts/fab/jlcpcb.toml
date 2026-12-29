@@ -57,6 +57,21 @@ min_clearance_mm = 0.15
 value = 0.25
 source = "https://jlcpcb.com/capabilities/pcb-capabilities, Traces table, 'Same-net track spacing': 0.25mm (read 2026-12-26)"
 
+# Snap-off tabs with mouse bites (FAB-TABS). The page: "The minimum width of
+# breakaway tab is 4mm. For breakaway with mouse-bites, the minimum width is
+# 5mm." The holes are only recommended, so nothing fails on them.
+[mouse_bites]
+min_tab_width_mm = 5.0
+advice = "JLCPCB recommends holes of 0.5 to 0.8 mm, and its pages disagree on how far apart (0.2 to 0.3 mm on the capabilities page, 0.35 to 0.4 mm and at least 0.3 on its mouse-bite guide)"
+source = "https://jlcpcb.com/capabilities/pcb-capabilities, Outline table, 'Mouse bites Panel' (read 2026-12-29)"
+
+[mouse_bite_spacing_mm]
+status = "open"
+question = """The capabilities page says "Recommended distance between the \
+two mouse-bites is 0.2-0.3mm"; https://jlcpcb.com/blog/mouse-bite-panelization-guide \
+says "The distance from hole edge to hole edge should be 0.35-0.4 mm" and at \
+least 0.3 mm (both read 2026-12-29). No spacing satisfies both."""
+
 # Cost cliffs: published or quoted figures a board can go past, at a price.
 # FAB-DFM refuses a board past one unless the finding is accepted, because
 # the price only shows on the order page after upload.

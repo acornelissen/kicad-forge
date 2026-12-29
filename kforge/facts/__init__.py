@@ -1011,6 +1011,17 @@ class SourcedLimit:
 
 
 @dataclass(frozen=True)
+class MouseBites:
+    """What a house asks of a snap-off tab with a row of holes to break it
+    along. Only the width is a limit; `advice` is what the house recommends
+    for the holes, in words, printed beside the measured figures."""
+
+    min_tab_width_mm: float
+    advice: str
+    source: str
+
+
+@dataclass(frozen=True)
 class FabProfile:
     name: str
     source: str
@@ -1046,6 +1057,9 @@ class FabProfile:
     # The least gap between two tracks of one net (FAB-DFM), or None for a
     # house that publishes none.
     min_same_net_spacing: SourcedLimit | None = None
+    # Snap-off tabs (FAB-TABS), or None for a house whose figures are not
+    # recorded.
+    mouse_bites: MouseBites | None = None
 
     def layup(self, name: str) -> Layup | None:
         return next((lay for lay in self.layups if lay.name == name), None)
@@ -1140,6 +1154,7 @@ def _fab_profile(
         ),
         layups=_layups(data, name),
         min_same_net_spacing=_sourced_limit(data, "min_same_net_spacing_mm", name),
+        mouse_bites=_mouse_bites(data, name),
         cost_cliffs=tuple(
             CostCliff(
                 key=c["key"],
@@ -1172,6 +1187,25 @@ def _sourced_limit(data: dict, key: str, name: str) -> SourcedLimit | None:
     ):
         raise ForgeError(f"{name}: [{key}] needs a positive value in mm and its source")
     return SourcedLimit(float(value), source)
+
+
+def _mouse_bites(data: dict, name: str) -> MouseBites | None:
+    """The [mouse_bites] table, or None when the house has none."""
+    table = data.get("mouse_bites")
+    if table is None:
+        return None
+    if not isinstance(table, dict):
+        raise ForgeError(f"{name}: mouse_bites must be a table")
+    width = table.get("min_tab_width_mm")
+    if isinstance(width, bool) or not isinstance(width, (int, float)) or not width > 0:
+        raise ForgeError(f"{name}: [mouse_bites] needs a positive min_tab_width_mm")
+    words = {}
+    for key in ("advice", "source"):
+        text = table.get(key)
+        if not isinstance(text, str) or not text.strip():
+            raise ForgeError(f"{name}: [mouse_bites] needs its {key}")
+        words[key] = text
+    return MouseBites(float(width), words["advice"], words["source"])
 
 
 def _layups(data: dict, name: str) -> tuple[Layup, ...]:

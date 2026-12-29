@@ -12,6 +12,18 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **FAB-TABS: a snap-off tab is as wide as the fab house asks.** JLCPCB
+  wants a tab with mouse bites at least 5 mm wide. dyad.ink Rev B's rails
+  and ICARUS's coupon panel were drawn on 3 mm tabs, and no gate looked.
+  This one, at layout and fab, finds each row of small unplated holes that
+  sits on a neck of board and measures the neck off Edge.Cuts. Only the
+  width can fail; the holes' size and spacing are printed, since JLCPCB
+  only recommends them and its pages disagree on the spacing. It is n/a on
+  a board with no such tab, or at a house whose figure is not recorded
+  (only `jlcpcb` has one so far). Rails drawn only while the Gerbers are
+  plotted are not in the board file: run the gate on the plotted copy with
+  `--pcb`. This can fail a panel that passed.
+
 ## 0.9.0 (2026-12-29)
 
 A new gate, PCB-CUTOUT, and two fixes that can fail a board 0.8.2 passed:

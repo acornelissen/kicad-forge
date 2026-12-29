@@ -43,6 +43,7 @@ then, and each now has a check of its own:
 | 2026-10-09 | Neither board had fiducials, though main carries a 0.4 mm-pitch DSBGA | NextPCB's DFM, at the quote | FAB-FIDUCIAL: a side with assembled SMD parts needs three |
 | 2026-10-17 | C35 sat in front of the microSD socket's opening | Review | PCB-MATING: a socket, connector or receptacle keeps parts out of its path |
 | 2026-10-17 | Two side switches' knobs stood 0.10 mm past an edge the panel V-cuts | Review | FAB-PANEL: a courtyard past the board edge is a finding |
+| 2026-12-29 | Rev B's snap-off rails hung on 3 mm tabs, under JLCPCB's 5 mm for a tab with mouse bites | Review | FAB-TABS: a tab narrower than the house's minimum fails |
 
 Rev B has not been ordered;
 [its order review](https://github.com/acornelissen/dyad.ink/blob/main/docs/rev-b-order.md)

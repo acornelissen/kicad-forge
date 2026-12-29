@@ -44,7 +44,7 @@ real work, and kforge runs each one headless so an agent can drive it.
 | [mise](https://mise.jdx.dev/) and [uv](https://docs.astral.sh/uv/) | Tool versions and tasks. `kforge harness sync` writes a mise task for each gate stage (`mise run kforge:gate-fab`), and one per board when a repo has several. |
 
 Some jobs kforge leaves to others on purpose.
-[KiKit](https://github.com/yaqwsx/KiKit) panelizes; FAB-PANEL only checks
+[KiKit](https://github.com/yaqwsx/KiKit) panelizes; FAB-PANEL and FAB-TABS only check
 that a board is ready for it.
 [easyeda2kicad](https://github.com/uPesy/easyeda2kicad.py) imports parts.
 

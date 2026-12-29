@@ -407,3 +407,8 @@ override them.
   table and row, and the day it was read). FAB-DFM measures it on the
   copper; a house without one has the check skipped, and the gate's
   evidence says so. Only `jlcpcb` carries one so far
+- `[mouse_bites]`, for snap-off tabs with a row of holes, is a
+  `min_tab_width_mm` with its own `source`, and `advice`: what the house
+  recommends for the holes, in words. FAB-TABS fails a narrower tab and
+  prints the advice beside the holes it measured. Only `jlcpcb` carries
+  one so far

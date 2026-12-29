@@ -133,6 +133,13 @@ case.
   it holds pads and courtyards that far in. It cannot know which edges the
   fab will put rails on: before approving, find them in the working
   Gerbers and check the parts along those edges.
+- **A tab with mouse bites has a least width.** JLCPCB asks for 5 mm (4 mm
+  without holes). dyad.ink Rev B's rails and ICARUS's coupon panel were
+  both drawn at 3 mm, and KiCad's own MouseBites_5x0.50mm_P1.00mm_Tab3.0mm
+  footprint is named for a 3 mm tab too. FAB-TABS measures each tab at its
+  narrowest, but only on the board it is given: when a script adds the
+  rails just for plotting, run `kforge gate --stage fab --pcb` on that
+  copy as well.
 - **A card or plug needs its path kept clear.** dyad.ink main was ordered
   with an 0603 in front of its microSD socket. The card rides about
   0.62 mm above the board over the tail row, so the part blocked it, and

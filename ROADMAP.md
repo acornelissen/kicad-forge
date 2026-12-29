@@ -85,6 +85,6 @@ half from schematic to fab that is proven today.
 
 - Live in-editor features such as search or DRC as you type. kforge is
   a batch CLI that approves or refuses.
-- Panelization itself. FAB-PANEL checks readiness; existing tools do
-  the panelizing well.
+- Panelization itself. FAB-PANEL checks readiness and FAB-TABS a
+  panel's snap-off tabs; existing tools do the panelizing well.
 - IPC-2581 and ODB++ export fidelity, which KiCad now handles upstream.
