@@ -157,3 +157,18 @@ before routing a board.
   old net name (LED) finds nothing there. List the tracks by position before
   the sync, delete both names after it, refill, then run the layout gate.
   The rest of the route is untouched; no re-route needed for a removal.
+- **The 0.25 mm plane pour starves a dense board** (2026-12-29, a 4-layer
+  board with 0.10 mm tracks). `board sync --zone` pours at 0.25 mm clearance
+  and 0.25 mm minimum width, so nothing filled between tracks routed at
+  0.10 mm: a QFN-60's exposed pad had ground copper in 24% of the ring round
+  it. A heat model put that pad 118 C over ambient at 0.59 W; re-poured at
+  0.10 mm and joined solidly it was about 81 C, while nine vias in the pad
+  were worth about 4 C. Set the zone's clearance, minimum width and relief
+  after the sync, and look at the ring round each exposed pad, not only at
+  its via count.
+- **A router that breaks ties by input order needs its input sorted**
+  (2026-12-29). KiCad saves tracks in the order of their random UUIDs, so two
+  builds of one board gave a home-made grid router the same copper in a
+  different order, and different routes: one closed, one did not. Sort tracks
+  and vias by content before routing, and check a shuffled input gives the
+  same result.
