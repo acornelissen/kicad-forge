@@ -28,6 +28,7 @@ USB-C wanted reliefs for its shell's side bumps and at the inner corners,
 and a plain notch passed every gate (PCB-CUTOUT). The fact can say so:
 
     cutout_frame = ["A1", "B1"]   # two pads, by number
+    cutout_land = { span_mm = 6.4, pads_mm = [[0.6, 1.0], [0.6, 1.0]] }
     [[cutout]]
     what = "notch"
     rect = [0.0, 1.2, 10.2, 4.95]  # centre u, v and size along u, v
@@ -40,6 +41,13 @@ midway between their centres and u runs from the first to the second; v is
 at right angles, positive the way KiCad's y runs when u points along its x.
 A footprint from any library whose pads are numbered as the datasheet
 numbers them places the cut-out the same.
+
+A pad's centre moves when its land is trimmed: dyad.ink's USB-C signal
+pads, cut back 0.10 mm to stand off the notch for JLCPCB's ordinary
+process, would have moved the whole cut-out with them. So the fact is
+bound to the land it was measured on: cutout_land gives the frame pads'
+spacing and each one's size along u and v, and PCB-CUTOUT refuses a
+footprint whose frame pads differ. Such a board needs a fact of its own.
 """
 
 from __future__ import annotations
@@ -65,6 +73,7 @@ _KEYS = IDENTITY_KEYS | {
     "source",
     "verified_on",
     "cutout_frame",
+    "cutout_land",
     "cutout",
 }
 
@@ -93,6 +102,10 @@ class BodyFact:
     path: Path | None = None
     cutout_frame: tuple[str, str] | None = None
     cutout: tuple[CutoutShape, ...] = ()
+    # The land the cut-out was measured on: the frame pads' centre spacing
+    # and each pad's size along u and v.
+    cutout_span_mm: float = 0.0
+    cutout_pads_mm: tuple[tuple[float, float], tuple[float, float]] | None = None
 
 
 def _height(data: dict, key: str, where: str, default: float | None = None) -> float:
@@ -125,6 +138,7 @@ def read_body_fact(path: Path, makers: Makers | None = None) -> BodyFact:
     if above == 0:
         raise ForgeError(f"{where}: height_above_mm must be more than 0")
     frame, shapes = _cutout(data, where)
+    span, pads = _cutout_land(data, where) if frame else (0.0, None)
     return BodyFact(
         ident=ident,
         height_above_mm=above,
@@ -134,7 +148,38 @@ def read_body_fact(path: Path, makers: Makers | None = None) -> BodyFact:
         path=path,
         cutout_frame=frame,
         cutout=shapes,
+        cutout_span_mm=span,
+        cutout_pads_mm=pads,
     )
+
+
+def _cutout_land(
+    data: dict, where: str
+) -> tuple[float, tuple[tuple[float, float], tuple[float, float]]]:
+    land = data.get("cutout_land")
+    usage = (
+        "cutout_land = { span_mm = <centre to centre>, pads_mm = "
+        "[[<along u>, <along v>], [<along u>, <along v>]] }, the frame pads as "
+        "measured"
+    )
+    if not isinstance(land, dict) or set(land) != {"span_mm", "pads_mm"}:
+        raise ForgeError(f"{where}: cutout_frame needs {usage}")
+    span, pads = land["span_mm"], land["pads_mm"]
+
+    def length(x) -> bool:
+        return not isinstance(x, bool) and isinstance(x, (int, float)) and x > 0
+
+    if (
+        not length(span)
+        or not isinstance(pads, list)
+        or len(pads) != 2
+        or not all(
+            isinstance(p, list) and len(p) == 2 and all(map(length, p)) for p in pads
+        )
+    ):
+        raise ForgeError(f"{where}: {usage}")
+    a, b = ((float(p[0]), float(p[1])) for p in pads)
+    return float(span), (a, b)
 
 
 def _cutout(

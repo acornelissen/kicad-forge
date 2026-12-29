@@ -1,0 +1,33 @@
+manufacturer = "SHOU HAN"
+mpn = "TYPE-C 16PFS 2JCB0.8-H7.45 IPX8"
+lcsc = "C3020051"
+height_above_mm = 3.26
+height_below_mm = 1.00
+source = "SHOU HAN TYPE-C 16PFS 2JCB0.8-H7.45 IPX8 drawing, rev A0 (2021-10-27), p.1: side view for the heights, a fit envelope including the 4.26 ring centred on the 3.86 nose, board-side faces taken flush at the rear 0.80 lead datum; RECOMMEND P.C.B LAYOUT (+/-0.05) for the cut-out: the 10.20 x 4.95 notch, the 0.65 side reliefs (10.95 across, 1.80 from the edge), and the 0.50 inner-corner circles, drawn but not dimensioned, read from the PDF's vectors"
+verified_on = "2026-12-29"
+
+# Placed from the signal pads A1B12 and B1A12 of the land measured on
+# (dyad.ink Rev B main, pads 0.60 x 1.00 at y -2.15 of the EasyEDA land);
+# +v points at the board's edge and the plug.
+cutout_frame = ["A1B12", "B1A12"]
+cutout_land = { span_mm = 6.40, pads_mm = [[0.60, 1.00], [0.60, 1.00]] }
+
+[[cutout]]
+what = "notch"
+rect = [0.0, 2.975, 10.20, 4.95]
+
+[[cutout]]
+what = "side relief"
+circle = [-5.15, 3.65, 0.65]
+
+[[cutout]]
+what = "side relief"
+circle = [5.15, 3.65, 0.65]
+
+[[cutout]]
+what = "inner-corner relief"
+circle = [-4.85, 0.50, 0.50]
+
+[[cutout]]
+what = "inner-corner relief"
+circle = [4.85, 0.50, 0.50]

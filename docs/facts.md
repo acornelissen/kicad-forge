@@ -310,7 +310,10 @@ in case or punctuation are refused at load.
   PCB-CUTOUT compares with Edge.Cuts. `cutout_frame` names two pads by
   number; the origin is midway between their centres, u runs from the
   first to the second, and v is at right angles, positive the way KiCad's
-  y runs when u points along its x. Each `[[cutout]]` is a `rect = [u, v,
+  y runs when u points along its x. `cutout_land = { span_mm, pads_mm }`
+  records those two pads as measured, their spacing and each one's size
+  along u and v: a land drawn differently (a pad trimmed, say) is refused,
+  since the cut-out was placed from pad centres that have moved. Each `[[cutout]]` is a `rect = [u, v,
   size_u, size_v]` (its centre and size) or a `circle = [u, v, diameter]`,
   with an optional `what` ("notch", "side relief") the finding names. The
   shapes are a union. Board left inside any of them fails; a larger notch

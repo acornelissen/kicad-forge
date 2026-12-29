@@ -25,6 +25,7 @@ height_below_mm = 1.0
 source = "Acme USB-MID drawing, p.2"
 verified_on = "2026-12-29"
 cutout_frame = ["A1", "B1"]
+cutout_land = {{ span_mm = 4.0, pads_mm = [[0.3, 0.8], [0.3, 0.8]] }}
 {cutout}
 """
 
@@ -51,11 +52,12 @@ def _notched(x0=10.0, x1=20.0, depth=5.0):
     )
 
 
-def _part(rotation=0.0, side="F", pads=(("A1", -2, 0), ("B1", 2, 0))):
-    """U1 at (15, 1). Rotated, its pads turn with it."""
+def _part(rotation=0.0, side="F", pads=(("A1", -2, 0), ("B1", 2, 0)), long=0.8):
+    """U1 at (15, 1). Rotated, its pads turn with it: a board file stores a
+    pad's angle as its footprint's plus its own."""
     lands = tuple(
-        Land(n, x if side == "F" else -x, y, 0.3, 0.8, "rect", pad_type="smd",
-             net="VBUS", layers=(f"{side}.Cu",))
+        Land(n, x if side == "F" else -x, y, 0.3, long, "rect", pad_type="smd",
+             net="VBUS", layers=(f"{side}.Cu",), rotation_deg=rotation)
         for n, x, y in pads
     )  # fmt: skip
     return Part(ref="U1", mpn="USB-MID", manufacturer="Acme", x_mm=15.0, y_mm=1.0,
@@ -89,7 +91,7 @@ def test_a_notch_narrower_than_the_drawing_fails(tmp_path):
     (f,) = result.findings
     assert f.key == "U1:cutout1"
     assert "its notch, 10 x 5 mm, and the board's edge runs through it" in f.detail
-    assert "Acme USB-MID drawing, p.2" in f.detail
+    assert result.notes == ["U1's cut-out: Acme USB-MID drawing, p.2"]
     assert f.at == ((15.0, 2.5),)
 
 
@@ -174,4 +176,33 @@ def test_a_cut_out_needs_two_different_pads(tmp_path):
     path = tmp_path / "Acme__USB-MID.toml"
     path.write_text(FACT.replace('["A1", "B1"]', '["A1", "A1"]').format(cutout=NOTCH))
     with pytest.raises(ForgeError, match="two different pads"):
+        read_body_fact(path)
+
+
+def test_a_land_drawn_differently_from_the_one_measured_is_a_refusal(tmp_path):
+    """dyad.ink trimmed its USB-C's signal pads 0.10 mm to stand off the
+    notch for JLCPCB's ordinary process; their centres moved, and a cut-out
+    placed from them would have moved too."""
+    result = _run(tmp_path, _notched(), part=_part(long=0.7))
+    (f,) = result.findings
+    assert f.key == "unchecked:U1:cutout"
+    assert "drawn differently (4.000 mm apart, A1 0.300 x 0.700 mm" in f.detail
+    assert "measured on (4.000 mm apart, A1 0.300 x 0.800 mm" in f.detail
+    assert result.status == "fail"
+
+
+def test_frame_pads_further_apart_are_drawn_differently(tmp_path):
+    part = _part(pads=(("A1", -2.05, 0), ("B1", 2.05, 0)))
+    assert (
+        _run(tmp_path, _notched(), part=part).findings[0].key == "unchecked:U1:cutout"
+    )
+
+
+def test_a_cut_out_needs_the_land_it_was_measured_on(tmp_path):
+    path = tmp_path / "Acme__USB-MID.toml"
+    text = FACT.replace(
+        "cutout_land = {{ span_mm = 4.0, pads_mm = [[0.3, 0.8], [0.3, 0.8]] }}\n", ""
+    )
+    path.write_text(text.format(cutout=NOTCH))
+    with pytest.raises(ForgeError, match="cutout_frame needs cutout_land"):
         read_body_fact(path)

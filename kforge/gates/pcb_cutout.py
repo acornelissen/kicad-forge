@@ -34,11 +34,18 @@ TOLERANCE_MM = 0.01
 Point = tuple[float, float]
 
 
+# How far the placed land's frame pads may differ from the land the
+# cut-out was measured on: float noise, not a trimmed pad.
+LAND_TOLERANCE_MM = 0.01
+
+
 def _frame(part: Part, fact: BodyFact) -> tuple[Point, Point, Point] | str:
     """The origin and the u and v unit vectors of the fact's pad frame, in
-    the footprint's own coordinates, or why they cannot be found."""
-    assert fact.cutout_frame is not None
-    centres = []
+    the footprint's own coordinates, or why they cannot be found: a pad
+    missing, or the land drawn differently from the one the cut-out was
+    measured on."""
+    assert fact.cutout_frame is not None and fact.cutout_pads_mm is not None
+    pads = []
     for number in fact.cutout_frame:
         lands = [l for l in part.lands if l.number == number and has_copper(l)]
         if len(lands) != 1:
@@ -46,17 +53,51 @@ def _frame(part: Part, fact: BodyFact) -> tuple[Point, Point, Point] | str:
                 f"its footprint has {len(lands) or 'no'} pad(s) numbered "
                 f"{number!r}, and the cut-out is placed from exactly one"
             )
-        centres.append((lands[0].x_mm, lands[0].y_mm))
-    (x1, y1), (x2, y2) = centres
+        pads.append(lands[0])
+    (x1, y1), (x2, y2) = ((l.x_mm, l.y_mm) for l in pads)
     length = math.hypot(x2 - x1, y2 - y1)
     if length == 0:
         return (
             f"pads {fact.cutout_frame[0]} and {fact.cutout_frame[1]} lie on each other"
         )
     ux, uy = (x2 - x1) / length, (y2 - y1) / length
+    sizes = [_along(part, land, ux, uy) for land in pads]
+    off = max(
+        abs(length - fact.cutout_span_mm),
+        *(
+            abs(got - want)
+            for size, sized in zip(sizes, fact.cutout_pads_mm, strict=True)
+            for got, want in zip(size, sized, strict=True)
+        ),
+    )
+    drawn = [f"{length:.3f} mm apart"] + [
+        f"{land.number} {a:.3f} x {b:.3f} mm"
+        for land, (a, b) in zip(pads, sizes, strict=True)
+    ]
+    measured = [f"{fact.cutout_span_mm:.3f} mm apart"] + [
+        f"{n} {a:.3f} x {b:.3f} mm"
+        for n, (a, b) in zip(fact.cutout_frame, fact.cutout_pads_mm, strict=True)
+    ]
+    if off > LAND_TOLERANCE_MM:
+        return (
+            f"its frame pads are drawn differently ({', '.join(drawn)}) from the "
+            f"land the cut-out was measured on ({', '.join(measured)}), so where "
+            "the cut-out falls on this land is not known. Measure it on this land "
+            "and give the board its own body fact in kforge.facts/bodies"
+        )
     # A back-side footprint is stored mirrored, so v turns the other way.
     vx, vy = (-uy, ux) if part.side != "B" else (uy, -ux)
     return ((x1 + x2) / 2, (y1 + y2) / 2), (ux, uy), (vx, vy)
+
+
+def _along(part: Part, land, ux: float, uy: float) -> tuple[float, float]:
+    """A pad's size along the frame's u and v, for a frame square to the
+    footprint's axes."""
+    own = (land.rotation_deg - (part.rotation_deg or 0.0)) % 180
+    w, h = land.size_x_mm, land.size_y_mm
+    if abs(own - 90) < 1:
+        w, h = h, w
+    return (w, h) if abs(ux) >= abs(uy) else (h, w)
 
 
 def _place(part: Part, frame, u: float, v: float) -> Point:
@@ -195,6 +236,7 @@ class PcbCutout:
                 f"{', '.join(p.ref for p, _ in placed)} cannot be compared with it",
             )
         shapes = 0
+        sources: list[str] = []
         for part, fact in placed:
             frame = _frame(part, fact)
             if isinstance(frame, str):
@@ -214,13 +256,16 @@ class PcbCutout:
                 if why is None:
                     continue
                 at = _place(part, frame, shape.u_mm, shape.v_mm)
+                drawing = f"{part.ref}'s cut-out: {fact.source}"
+                if drawing not in sources:
+                    sources.append(drawing)
                 findings.append(
                     Finding(
                         key=f"{part.ref}:cutout{i}",
                         detail=(
                             f"{part.ref} ({fact.ident.label}) needs the board cut "
                             f"away for its {shape.what}, {_size(shape)}, and {why}. "
-                            f"Cut Edge.Cuts to the drawing ({fact.source})"
+                            "Cut Edge.Cuts to the drawing"
                         ),
                         at=(at,),
                     )
@@ -231,4 +276,5 @@ class PcbCutout:
             findings,
             f"{shapes} cut-out shape(s) of {len(placed)} part(s) compared with "
             "Edge.Cuts",
+            notes=sources,
         )

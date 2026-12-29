@@ -16,9 +16,13 @@ sync` and then the gates.
   dyad.ink Rev B main's mid-mount USB-C notch left out the drawing's side
   and corner reliefs, and every gate passed it. A body fact can now carry
   the part's required cut-out, rects and circles placed from two of its
-  pads (`cutout_frame`, `[[cutout]]`), and this gate, at layout and fab,
-  fails when board is left inside any of them. It needs no 3D model, and
-  is n/a on a board with no part whose fact asks for a cut-out.
+  pads (`cutout_frame`, `cutout_land`, `[[cutout]]`), and this gate, at
+  layout and fab, fails when board is left inside any of them. The fact is
+  bound to the land it was measured on: a footprint whose frame pads are
+  drawn differently is refused. It needs no 3D model, and is n/a on a
+  board with no part whose fact asks for a cut-out. The SHOU HAN
+  TYPE-C 16PFS 2JCB0.8-H7.45 IPX8 (C3020051) body fact ships with its
+  cut-out.
 
 - **PCB-PLACE sees an exposed pad drawn as a grid of sub-pads.**
   ESP32-S3-WROOM-1U's ground pad is nine pads numbered 41, none marked as
