@@ -305,6 +305,16 @@ in case or punctuation are refused at load.
 - `source`: the datasheet or drawing, its revision, the page and the view,
   for example `TI BQ25180 datasheet SLUSE99C, p.52, YBG0008-C01 package
   outline: 0.5 MAX`
+- `cutout_frame` and `[[cutout]]`, for a part that sits down into the
+  board: the board cut-out its drawing asks for, reliefs included, which
+  PCB-CUTOUT compares with Edge.Cuts. `cutout_frame` names two pads by
+  number; the origin is midway between their centres, u runs from the
+  first to the second, and v is at right angles, positive the way KiCad's
+  y runs when u points along its x. Each `[[cutout]]` is a `rect = [u, v,
+  size_u, size_v]` (its centre and size) or a `circle = [u, v, diameter]`,
+  with an optional `what` ("notch", "side relief") the finding names. The
+  shapes are a union. Board left inside any of them fails; a larger notch
+  passes. Put the page with the cut-out drawing in `source`
 
 ### Plugs
 

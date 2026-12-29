@@ -136,6 +136,9 @@ before sourcing a part, trusting a footprint or deriving a rotation.
   undimensioned features to 0.001 mm once scaled on a printed dimension.
   Reliefs this small are under JLCPCB's 1.0 mm non-plated slot and need
   drilling: say so in the order remark (dyad.ink Rev B, 2026-12-29).
+  Write the drawing's cut-out into the part's body fact (`cutout_frame`,
+  `[[cutout]]`, docs/facts.md) and PCB-CUTOUT fails a board that leaves
+  any of it uncut.
 - **An EasyEDA 3D model can sit at the wrong height.** A mid-mount USB-C
   (SHOU HAN TYPE-C 16P CB0.8 073, C2906289) came out of `kforge board step`
   0.7 mm deeper than its drawing: 0.79 mm past the board's far face, which

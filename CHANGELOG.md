@@ -12,6 +12,14 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **PCB-CUTOUT: the board is cut away wherever a part's drawing says.**
+  dyad.ink Rev B main's mid-mount USB-C notch left out the drawing's side
+  and corner reliefs, and every gate passed it. A body fact can now carry
+  the part's required cut-out, rects and circles placed from two of its
+  pads (`cutout_frame`, `[[cutout]]`), and this gate, at layout and fab,
+  fails when board is left inside any of them. It needs no 3D model, and
+  is n/a on a board with no part whose fact asks for a cut-out.
+
 - **PCB-PLACE sees an exposed pad drawn as a grid of sub-pads.**
   ESP32-S3-WROOM-1U's ground pad is nine pads numbered 41, none marked as
   a heatsink pad and each too small to be taken for one, so the gate did

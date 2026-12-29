@@ -99,6 +99,7 @@ FAB-DFM, FAB-FLEX and FAB-PANEL already run at layout.
 | PCB-LIB | | yes | yes | each footprint on the board still matches the library it came from |
 | PCB-MATING | | yes | yes | every part a card, cable or plug goes into keeps other parts out of its path |
 | PCB-BODY | | yes | yes | every part's 3D body stays inside its courtyard |
+| PCB-CUTOUT | | yes | yes | the board is cut away wherever a part's drawing needs it cut, reliefs included |
 | PCB-PARITY | | yes | yes | the board has the parts, footprints and nets its schematic says |
 | PCB-PLACE | | yes | yes | each datasheet capacitor is within reach of the pin it serves, and each exposed pad and pour island has a via |
 | PCB-PLANE | | yes | yes | a layer declared a plane carries only its pour, and its net's vias land in it |
