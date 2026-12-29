@@ -57,6 +57,15 @@ before sourcing a part, trusting a footprint or deriving a rotation.
 - JLCPCB and LCSC search pages are JS-rendered; WebFetch gets only the nav.
   `https://jlcpcb.com/partdetail/<Maker>-<Part>/<Cxxxx>` is server-rendered
   and fetchable for one known part.
+- **A part JLCPCB can buy is not a part JLCPCB can fit.** Seiko's CPH3225A
+  supercap (C6048128) was in JLCPCB's parts library but not its assembly
+  catalogue. SRC-LIVE failed it, the finding was accepted because global
+  sourcing would order it, and JLCPCB took the pre-order, then cancelled and
+  refunded it: it could not assemble the part. The order waited and the
+  board lost its clock backup (dyad.ink Rev B, 2026-12-29). Before accepting
+  that finding, get JLCPCB to confirm it can assemble the part, and choose
+  the fallback (another part, hand soldering, or leaving it off) while the
+  layout can still change.
 
 ## Footprints and land patterns
 
