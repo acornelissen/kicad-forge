@@ -169,6 +169,13 @@ case.
   pin; KiCad's KMR2 land numbers them 1,1,2,2 and has no ground pad. It reports NO GOOD
   FIT at any angle though the contacts land correctly at 0 with a 0.36 mm origin offset.
   Compare `component_pads()` by hand before believing "wrong part" (2026-11-08).
+- **Two numbered pads fit both ways round, with no residual.**
+  A side switch (C139802) has two terminals and two mounting tabs. The project
+  footprint left the tabs unnumbered, so `verify-rotation` fitted the terminals
+  alone, gave 0 with a 0.0 mm residual, and the button would have been soldered
+  facing into the board. FAB-ROT passed. JLCPCB's preview showed it (2026-12-29);
+  the angle is 180. Where a part has pads the fit did not use, compare those by
+  hand, and look at every edge part in the preview before paying.
 - **A switch's bussed terminals don't each need a via.** A 4-pad tact switch numbered 1,1,2,2 is
   joined inside. Setting the footprint's `SetDuplicatePadNumbersAreJumpers(True)` makes KiCad's
   connectivity and DRC accept one route per pair, which took a stuck via out of a KMR2 pad
