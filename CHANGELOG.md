@@ -12,6 +12,14 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.9.0 (2026-12-29)
+
+A new gate, PCB-CUTOUT, and two fixes that can fail a board 0.8.2 passed:
+PCB-PLACE now sees an exposed pad drawn as sub-pads, and a
+`[boards.<name>]` table whose folder name two boards share is refused
+instead of silently dropped. After upgrading, run `kforge harness sync`
+and the gates.
+
 - **PCB-CUTOUT: the board is cut away wherever a part's drawing says.**
   dyad.ink Rev B main's mid-mount USB-C notch left out the drawing's side
   and corner reliefs, and every gate passed it. A body fact can now carry
