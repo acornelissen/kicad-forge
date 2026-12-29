@@ -94,7 +94,11 @@ finding.
 
 The folder's bare name also works, as long as no other board in the
 repo has it. If two boards share a folder name, an accept written with
-that name applies to neither, and the gate warns about it.
+that name applies to neither, and the gate warns about it; a
+`[boards.<name>]` table written with it is refused, since the board
+would otherwise take `[board]`'s settings, fab house included, without a
+word. A folder git ignores is not a board: a build or a release
+unpacked inside the repo does not make its boards' names shared.
 
 ## `[nets.NAME]`
 

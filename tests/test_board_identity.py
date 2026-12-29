@@ -11,8 +11,11 @@ bare folder name still answers, for what is already written down, as long
 as only one board in the repo has it.
 """
 
+import subprocess
+
 import pytest
 
+from kforge import ForgeError
 from kforge.cli import main
 from kforge.config import board_config, board_names
 from kforge.gates.overrides import Override, for_board, load_overrides
@@ -63,9 +66,38 @@ def test_settings_are_found_by_path_and_by_a_unique_bare_name(tmp_path):
     )
     assert board_config(tmp_path, board_names(tmp_path, a))["fab"] == "pcbway"
     assert board_config(tmp_path, board_names(tmp_path, flex))["fab"] == "jlcpcb-flex"
-    # "v1" is two boards here, so [boards.v1] is neither's.
-    b = tmp_path / "Product B/v1/b.kicad_pcb"
-    assert board_config(tmp_path, board_names(tmp_path, b))["fab"] == "jlcpcb"
+
+
+def test_a_table_named_by_a_shared_folder_name_is_refused_not_dropped(tmp_path):
+    """dyad.ink, 2026-12-29: a copy of hardware/main made "main" two boards,
+    [boards.main] stopped matching, and the board fell back to [board]'s fab
+    house without a word. A table that can no longer say which board it is
+    for is refused, for the board it would have applied to."""
+    b = _board(tmp_path, "Product B/v1")
+    _board(tmp_path, "Product A/v1")
+    flex = _board(tmp_path, "hinge-flex")
+    (tmp_path / "kforge.toml").write_text(
+        '[board]\nfab = "nextpcb"\n'
+        '[boards.v1]\nfab = "jlcpcb"\n'
+        '[boards.hinge-flex]\nfab = "jlcpcb-flex"\n'
+    )
+    with pytest.raises(ForgeError, match=r"\[boards\.v1\].*2 boards.*Product B/v1"):
+        board_config(tmp_path, board_names(tmp_path, b))
+    assert board_config(tmp_path, board_names(tmp_path, flex))["fab"] == "jlcpcb-flex"
+
+
+def _git(repo, *args):
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+
+def test_a_git_ignored_copy_of_a_board_does_not_make_its_name_shared(tmp_path):
+    """dyad.ink's publish extracts the release into an ignored folder inside
+    the repo; that copy is not a board of the repo."""
+    _git(tmp_path, "init", "-q")
+    (tmp_path / ".gitignore").write_text("hardware/releases/\n")
+    pcb = _board(tmp_path, "hardware/main")
+    _board(tmp_path, "hardware/releases/tmp/hardware/main")
+    assert board_names(tmp_path, pcb) == ("hardware/main", "main")
 
 
 def _override(board):

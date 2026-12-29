@@ -11,6 +11,7 @@ variables are called, and what they were called before.
 from __future__ import annotations
 
 import os
+import subprocess
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -171,7 +172,30 @@ def _board_folders(repo: Path) -> set[Path]:
             if is_kicad_backup(rel):
                 continue
             folders.add(path.parent)
-    return folders
+    return folders - _git_ignored(repo, folders)
+
+
+def _git_ignored(repo: Path, folders: set[Path]) -> set[Path]:
+    """The folders git ignores: a build or a release unpacked inside the
+    repo holds copies of its boards, not boards of its own. Outside git, or
+    without it, nothing is ignored."""
+    if not folders:
+        return set()
+    rel = {f.relative_to(repo).as_posix() + "/": f for f in folders if f != repo}
+    try:
+        r = subprocess.run(
+            ["git", "-C", str(repo), "check-ignore", "--stdin", "-z"],
+            input="\0".join(rel),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return set()
+    if r.returncode not in (0, 1):  # 1: none ignored; 128: not a repo
+        return set()
+    return {rel[p] for p in r.stdout.split("\0") if p in rel}
 
 
 def shared_board_names(repo: Path) -> dict[str, int]:
@@ -223,8 +247,30 @@ def board_config(repo: Path, board: str | tuple[str, ...]) -> dict:
     tables = cfg.get("boards", {})
     # The first of the board's names that has a table, its path before its
     # bare folder name (board_names).
-    own = next((tables[n] for n in names if n and n in tables), {})
-    return {**cfg.get("board", {}), **own}
+    own = next((tables[n] for n in names if n and n in tables), None)
+    if own is None:
+        _refuse_a_shared_table(repo, names, tables)
+    return {**cfg.get("board", {}), **(own or {})}
+
+
+def _refuse_a_shared_table(repo: Path, names: tuple[str, ...], tables: dict) -> None:
+    """A [boards.<name>] table written with this board's folder name stops
+    matching once another board has that folder name too, and the board
+    would quietly take [board]'s settings, its fab house among them."""
+    bare = {Path(n).name for n in names if n and n != "."}
+    dead = bare & set(tables)
+    if not dead:
+        return
+    shared = shared_board_names(repo)
+    clash = sorted(dead & set(shared))
+    if clash:
+        name = clash[0]
+        path = f'[boards."{names[0]}"]'
+        raise ForgeError(
+            f"{CONFIG}: [boards.{name}] names a folder {shared[name]} boards "
+            "here share, so it applies to none of them; name the table by the "
+            f"board's path, such as {path}, or move the other copy out of the repo"
+        )
 
 
 def board_table(repo: Path, board: tuple[str, ...]) -> str:

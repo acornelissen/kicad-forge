@@ -12,6 +12,13 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **A second copy of a board no longer drops its settings silently.** A
+  copy of `hardware/main` anywhere in the repo made `main` a name two
+  boards share, so `[boards.main]` stopped applying and the board fell
+  back to `[board]`'s fab house with no message. Folders git ignores are
+  no longer counted as boards, and a `[boards.<name>]` table whose folder
+  name several boards share is refused, with the path to name it by.
+
 ## 0.8.2 (2026-12-29)
 
 A patch release: no gate's verdict changes. The root sheet's title
