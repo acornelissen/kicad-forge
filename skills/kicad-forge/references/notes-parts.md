@@ -124,6 +124,18 @@ before sourcing a part, trusting a footprint or deriving a rotation.
   accepts that form since kicad-forge 0467e1b.
 - Derive custom footprints from the datasheet. FAB-LAND checks recorded land
   facts, but only for parts someone has measured.
+- **A mid-mount part's notch is more than its width and depth.** SHOU HAN
+  TYPE-C 16PFS 2JCB0.8-H7.45 (C3020051) prints 10.20 x 4.95 for its board
+  notch, and draws four reliefs besides: a 0.65 half-round in each side for
+  the shell's bumps (10.80 across, 0.40 into the board) and a 0.50 circle at
+  each inner corner. A board with the plain rectangle passed every fab gate
+  and earlier reviews, and the connector could not have seated. Put
+  what reaches into the board in the part's 3D model, not only its envelope,
+  and intersect that model with the board: that check fails on the old notch.
+  A maker's PDF is often vector, so `pymupdf`'s `get_drawings()` gives
+  undimensioned features to 0.001 mm once scaled on a printed dimension.
+  Reliefs this small are under JLCPCB's 1.0 mm non-plated slot and need
+  drilling: say so in the order remark (dyad.ink Rev B, 2026-12-29).
 - **An EasyEDA 3D model can sit at the wrong height.** A mid-mount USB-C
   (SHOU HAN TYPE-C 16P CB0.8 073, C2906289) came out of `kforge board step`
   0.7 mm deeper than its drawing: 0.79 mm past the board's far face, which
