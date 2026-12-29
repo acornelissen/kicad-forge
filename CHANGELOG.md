@@ -12,6 +12,11 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.8.2 (2026-12-29)
+
+A patch release: no gate's verdict changes. The root sheet's title
+follows `--name`.
+
 - **The root sheet is titled by `--name`.** `kforge sch render` took the
   root sheet's title from the netlist's file name, so an entry file named
   other than its board (`icarus_board.py` for the board `icarus`) put its
@@ -19,6 +24,9 @@ sync` and then the gates.
   root sheet's file name already did. A board whose `--name` matches its
   netlist's name re-renders byte for byte; `kforge sch render --check`
   fails any other until it is re-rendered.
+- **Field note: a mid-mount connector's board notch.** The parts notes
+  say to cut the reliefs the maker's drawing shows around the notch, not
+  only its width and depth, and how to read them from a vector PDF.
 
 ## 0.8.1 (2026-12-28)
 
