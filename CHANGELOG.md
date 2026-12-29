@@ -12,6 +12,14 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **PCB-PLACE sees an exposed pad drawn as a grid of sub-pads.**
+  ESP32-S3-WROOM-1U's ground pad is nine pads numbered 41, none marked as
+  a heatsink pad and each too small to be taken for one, so the gate did
+  not ask it for a via. Copper pads that share a number and a net and lie
+  packed together are now judged as one pad, the box around them, and a
+  via in a gap between them is in it. This can fail a board that passed:
+  dyad.ink Rev B main did, until it gained the vias.
+
 - **A second copy of a board no longer drops its settings silently.** A
   copy of `hardware/main` anywhere in the repo made `main` a name two
   boards share, so `[boards.main]` stopped applying and the board fell

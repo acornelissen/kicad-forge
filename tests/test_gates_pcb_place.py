@@ -752,3 +752,76 @@ def test_a_part_of_a_few_pads_has_no_exposed_pad_to_guess_at(tmp_path):
     # pads are too few to call one of them the exposed pad.
     design = _poured([_unmarked(pins=3)], [_via(18, 18)], [GROUND])
     assert _board_only(tmp_path, design).status == "pass"
+
+
+def _module(gnd_numbers=("41",) * 9):
+    """A WROOM-style module at (10, 10): 40 edge pads and, under it, its
+    exposed pad drawn as a 3 x 3 grid of 0.9 mm pads at 1.4 mm pitch that
+    share one number (Espressif ESP32-S3-WROOM-1U datasheet v1.8, p46)."""
+    edge = tuple(
+        Land(str(i + 1), -8.75 if i < 20 else 8.75, -9.0 + (i % 20) * 0.9,
+             1.5, 0.9, "rect", pad_type="smd", net="GND" if i == 0 else f"S{i}")
+        for i in range(40)
+    )  # fmt: skip
+    grid = tuple(
+        Land(n, -1.4 + 1.4 * (k % 3), -1.4 + 1.4 * (k // 3), 0.9, 0.9, "rect",
+             pad_type="smd", net="GND")
+        for k, n in enumerate(gnd_numbers)
+    )  # fmt: skip
+    return Part(ref="U1", x_mm=10.0, y_mm=10.0, rotation_deg=0.0, side="F",
+                lands=(*edge, *grid))  # fmt: skip
+
+
+def test_an_exposed_pad_split_into_sub_pads_is_one_exposed_pad(tmp_path):
+    """dyad.ink Rev B main: the module's ground pad, nine pads numbered 41,
+    had its nearest ground via 7.5 mm away and the gate did not see it."""
+    result = _board_only(tmp_path, _poured([_module()], [_via(18, 18)], [GROUND]))
+    assert [f.key for f in result.findings] == ["U1:41:no-via"]
+    assert "1 exposed pad(s), each to have a via in it" in result.evidence
+
+
+def test_a_via_between_the_sub_pads_meets_it(tmp_path):
+    # Espressif puts the vias in the gaps between the sub-pads.
+    design = _poured([_module()], [_via(10.7, 10.7)], [GROUND])
+    assert _board_only(tmp_path, design).status == "pass"
+
+
+def test_pads_that_share_a_number_but_lie_apart_are_not_an_exposed_pad(tmp_path):
+    part = _module(gnd_numbers=())
+    apart = Part(ref="U1", x_mm=10.0, y_mm=10.0, rotation_deg=0.0, side="F",
+                 lands=(*part.lands,
+                        Land("41", -8.75, 9.0, 1.5, 0.9, "rect", pad_type="smd", net="GND"),
+                        Land("41", 8.75, 9.0, 1.5, 0.9, "rect", pad_type="smd", net="GND")))  # fmt: skip
+    design = _poured([apart], [_via(18, 18)], [GROUND])
+    assert _board_only(tmp_path, design).status == "pass"
+
+
+def test_a_connectors_two_mounting_pads_are_not_an_exposed_pad(tmp_path):
+    """An FPC connector's MP pads share a number and ground, and their box
+    is central and half full; they stand 4.5 mm apart, not packed."""
+    pins = tuple(
+        Land(str(i + 1), -2.25 + 0.5 * i, -1.5, 0.3, 1.0, "rect", pad_type="smd",
+             net=f"S{i}")
+        for i in range(10)
+    )  # fmt: skip
+    mp = tuple(
+        Land("MP", x, 0.5, 2.3, 3.1, "rect", pad_type="smd", net="GND")
+        for x in (-3.42, 3.42)
+    )
+    part = Part(ref="J2", x_mm=10.0, y_mm=10.0, rotation_deg=0.0, side="F",
+                lands=(*pins, *mp))  # fmt: skip
+    design = _poured([part], [_via(18, 18)], [GROUND])
+    assert _board_only(tmp_path, design).status == "pass"
+
+
+def test_paste_windows_that_share_a_number_are_not_pads(tmp_path):
+    part = _module(gnd_numbers=())
+    paste = tuple(
+        Land("", -1.4 + 1.4 * (k % 3), -1.4 + 1.4 * (k // 3), 0.9, 0.9, "rect",
+             pad_type="smd", layers=("F.Paste",))
+        for k in range(9)
+    )  # fmt: skip
+    windows = Part(ref="U1", x_mm=10.0, y_mm=10.0, rotation_deg=0.0, side="F",
+                   lands=(*part.lands, *paste))  # fmt: skip
+    design = _poured([windows], [_via(18, 18)], [GROUND])
+    assert _board_only(tmp_path, design).status == "pass"
