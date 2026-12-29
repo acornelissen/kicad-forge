@@ -69,13 +69,19 @@
         "status": "pass",
         "findings": []
       },
+      "PCB-CUTOUT": {
+        "status": "na",
+        "findings": []
+      },
       "PCB-PARITY": {
         "status": "pass",
         "findings": []
       },
       "PCB-PLACE": {
-        "status": "pass",
-        "findings": []
+        "status": "fail",
+        "findings": [
+          "U1:41:no-via"
+        ]
       },
       "PCB-PLANE": {
         "status": "pass",
@@ -283,6 +289,10 @@
       },
       "PCB-BODY": {
         "status": "pass",
+        "findings": []
+      },
+      "PCB-CUTOUT": {
+        "status": "na",
         "findings": []
       },
       "PCB-PARITY": {
