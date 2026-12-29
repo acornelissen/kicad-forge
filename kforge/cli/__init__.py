@@ -2725,7 +2725,9 @@ def _add_sch_subcommand(subparsers) -> None:
         metavar="NAME=PATH",
         help="project symbol library, repeatable; wins over a system library",
     )
-    render.add_argument("--name", help="root sheet name (default: netlist stem)")
+    render.add_argument(
+        "--name", help="root sheet's file name and title (default: netlist stem)"
+    )
     render.add_argument(
         "--no-verify", action="store_true", help="skip the kicad-cli round trip"
     )

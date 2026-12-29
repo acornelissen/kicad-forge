@@ -525,7 +525,7 @@ def _render_sheet(
         body += blk.emit(dx, dy)
     used = {syms[r].lib_id: syms[r].node for r in refs}
     title = w.title_block(
-        sheet.name if sheet.parent else Path(source).stem,
+        sheet.name if sheet.parent else project,
         [
             f"Drawn by kforge sch render from {source}",
             "Generated: change the netlist and re-render, not this sheet",

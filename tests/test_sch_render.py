@@ -19,7 +19,7 @@ from kforge.gates.sch_subunit import SchSubunit
 from kforge.kicad import export_netlist, kicad_cli
 from kforge.sch.netlist import compare, load_netlist_file
 from kforge.sch.overlap import outside_frame, overlaps
-from kforge.sch.render import render
+from kforge.sch.render import draw, render
 
 FIX = Path(__file__).parent / "fixtures" / "render"
 
@@ -413,3 +413,11 @@ def test_check_names_a_missing_sheet_and_one_the_circuit_dropped(tmp_path, capsy
     assert f"{out / 'supply.kicad_sch'}: missing" in said
     assert f"{out / 'power.kicad_sch'}: the circuit no longer has this sheet" in said
     assert (out / "power.kicad_sch").is_file()  # named, not deleted
+
+
+@pytest.mark.kicad
+def test_the_root_sheet_is_titled_by_name_not_by_the_netlist_file(tmp_path):
+    # An entry file names the netlist (icarus_board.py leaves icarus_board.net);
+    # --name is the board's name, so the title follows it.
+    drawing = draw(FIX / "hier.net", name="board")
+    assert '(title "board")' in drawing.sheets[drawing.root]

@@ -12,6 +12,14 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **The root sheet is titled by `--name`.** `kforge sch render` took the
+  root sheet's title from the netlist's file name, so an entry file named
+  other than its board (`icarus_board.py` for the board `icarus`) put its
+  own name in the title block. The title now follows `--name`, as the
+  root sheet's file name already did. A board whose `--name` matches its
+  netlist's name re-renders byte for byte; `kforge sch render --check`
+  fails any other until it is re-rendered.
+
 ## 0.8.1 (2026-12-28)
 
 A patch release: no gate's verdict changes. `kforge sch render --check`
