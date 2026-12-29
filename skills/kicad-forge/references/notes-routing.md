@@ -172,3 +172,10 @@ before routing a board.
   different order, and different routes: one closed, one did not. Sort tracks
   and vias by content before routing, and check a shuffled input gives the
   same result.
+- **A router does not know which capacitor belongs to which pin**
+  (2026-12-29, ICARUS Rev B). It joins a net's pads in whatever order is
+  cheapest, so a DRC-clean board had a boost's output capacitor 4.5 mm and
+  two vias from its pin, and an nRF52's decoupling grounds about 20 mm from
+  its exposed pad. PCB-PLACE passed both: it measures a straight line, on the
+  supply side only. Lay each such link, supply and ground, as fixed copper
+  before routing, and measure pin to capacitor through the real copper after.
