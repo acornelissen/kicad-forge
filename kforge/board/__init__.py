@@ -360,6 +360,13 @@ def sync(
     unknown = sorted(set(no_model or []) - set(nl.components))
     if unknown:
         raise ForgeError(f"--no-model names parts the netlist does not have: {unknown}")
+    pour = pour or PourConfig()
+    unknown = sorted(set(pour.nets) - {net.name for net in nl.nets})
+    if unknown:
+        raise ForgeError(
+            f"{POUR}: nets names {', '.join(unknown)}, which the netlist does not "
+            "have; settings for one board go under [boards.<name>.pour]"
+        )
     libs = footprint_libraries(pcb)
     components: list[dict[str, Any]] = []
     for ref, c in sorted(nl.components.items()):
@@ -397,13 +404,6 @@ def sync(
         raise ForgeError(f"placements name parts the netlist does not have: {unknown}")
     for c in components:
         c["no_model"] = c["ref"] in set(no_model or [])
-    pour = pour or PourConfig()
-    unknown = sorted(set(pour.nets) - {net.name for net in nl.nets})
-    if unknown:
-        raise ForgeError(
-            f"{POUR}: nets names {', '.join(unknown)}, which the netlist does not "
-            "have; settings for one board go under [boards.<name>.pour]"
-        )
     pads: dict[str, dict[str, str]] = {}
     # unconnected-(...) nets included: KiCad's parity check expects a free
     # pin to carry its own.
