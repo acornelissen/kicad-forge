@@ -13,6 +13,8 @@ board and kforge.toml as they are now:
   - written from another state of the board, of the files it reads (the
     KiCad project, the repo's rotation facts) or of kforge.toml's settings
     for it: write it again;
+  - its JLCPCB placement file puts a part where this kforge does not: a
+    rotation kforge ships was corrected since;
   - a file in it changed or went missing since it was written;
   - written for another house than kforge.toml names: the fab gates
     checked the board against kforge.toml's house, not that one;

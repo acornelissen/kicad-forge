@@ -28,6 +28,14 @@ sync` and then the gates.
   name drawn differently no longer takes the fact: FAB-ROT asks for a
   measurement on it.
 
+- **FAB-PACKAGE fails a package placed by a rotation kforge has since
+  corrected.** It noticed a change to the repo's own rotation facts, not to
+  the ones kforge ships. A package 0.9.0 wrote with the Cherry MX switch
+  C49234237 at 180 passed under 0.10.0, which has it at 0. The gate now
+  compares a JLCPCB package's placements with where this kforge puts each
+  part, and names those that differ. This can fail a package that passed:
+  write it again, or accept it as the record of an order already placed.
+
 ## 0.10.0 (2026-12-30)
 
 A new gate, FAB-TABS, and a corrected rotation: the Cherry MX switch

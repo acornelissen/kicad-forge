@@ -477,3 +477,76 @@ def test_the_version_warning_is_printed_as_a_warning(tmp_path, capsys):
     assert "warning: the package in fab was written by kforge 0.1.0" in (
         capsys.readouterr().out
     )
+
+
+def _switch_repo(tmp_path, rotation, x="-3.1750"):
+    """A board with the Cherry MX switch, whose shipped rotation was 180
+    until 0.10.0, and a package that places it at `rotation`."""
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(
+        "(kicad_pcb (version 20241229) (footprint "
+        '"Button_Switch_Keyboard:SW_Cherry_MX_1.00u_PCB" (layer "F.Cu") (at 0 0)\n'
+        ' (property "Reference" "SW3") (property "LCSC" "C49234237")\n'
+        ' (pad "1" thru_hole circle (at 0 0) (size 2.2 2.2) (drill 1.5) (layers "*.Cu"))\n'
+        ' (pad "2" thru_hole circle (at -6.35 2.54) (size 2.2 2.2) (drill 1.5)'
+        ' (layers "*.Cu"))\n'
+        + "".join(
+            f' (pad "" np_thru_hole circle (at {hole} 5.08) (size {d} {d})'
+            f' (drill {d}) (layers "*.Cu" "*.Mask"))\n'
+            for hole, d in ((-7.62, 1.7), (-2.54, 4), (2.54, 1.7))
+        )
+        + "))"
+    )
+    folder = tmp_path / "fab"
+    folder.mkdir()
+    cpl = folder / "cpl.csv"
+    cpl.write_text(
+        f"Designator,Mid X,Mid Y,Layer,Rotation\nSW3,{x},-1.2700,Top,{rotation}\n"
+    )
+    write_manifest(folder, pcb, [cpl], repo=tmp_path)
+    return pcb, cpl
+
+
+def test_a_package_placed_by_a_rotation_kforge_has_since_corrected_is_stale(tmp_path):
+    """The board, the settings and the repo's own facts are all as they
+    were; the fact that changed is one kforge ships. 0.9.0 placed this
+    switch half a turn round, and its package passed under 0.10.0."""
+    pcb, _ = _switch_repo(tmp_path, 180)
+    (f,) = _run(tmp_path, pcb).findings
+    assert f.key == "stale:fab"
+    assert "SW3 at 180, now 0" in f.detail
+
+
+def test_a_package_placed_as_kforge_places_it_now_passes(tmp_path):
+    pcb, _ = _switch_repo(tmp_path, "0.0000")  # however the angle is written
+    assert _run(tmp_path, pcb).status == "pass"
+
+
+def test_a_package_placed_by_another_origin_is_stale(tmp_path):
+    pcb, _ = _switch_repo(tmp_path, 0, x="0.0000")
+    (f,) = _run(tmp_path, pcb).findings
+    assert "SW3 at (0, -1.27), now (-3.175, -1.27)" in f.detail
+
+
+def test_a_package_that_misses_a_part_kforge_now_places_is_stale(tmp_path):
+    pcb, cpl = _switch_repo(tmp_path, 0)
+    cpl.write_text("Designator,Mid X,Mid Y,Layer,Rotation\nR1,1,1,Top,0\n")
+    write_manifest(cpl.parent, pcb, [cpl], repo=tmp_path)
+    (f,) = _run(tmp_path, pcb).findings
+    assert "R1 is no longer placed" in f.detail and "SW3 is not in it" in f.detail
+
+
+def test_a_placement_file_kforge_could_no_longer_write_is_not_current(tmp_path):
+    """The part's fact no longer holds on its footprint: nothing says where
+    the part goes, so the package cannot be called this board's."""
+    pcb, cpl = _switch_repo(tmp_path, 0)
+    pcb.write_text(pcb.read_text().replace("(at -6.35 2.54)", "(at 6.35 2.54)"))
+    write_manifest(cpl.parent, pcb, [cpl], repo=tmp_path)
+    (f,) = _run(tmp_path, pcb).findings
+    assert f.key == "stale:fab" and "SW3" in f.detail
+
+
+def test_another_houses_placements_owe_nothing_to_the_rotation_facts(tmp_path):
+    (tmp_path / "kforge.toml").write_text('[board]\nfab = "pcbway"\n')
+    pcb, _ = _switch_repo(tmp_path, 180, x="0.0000")
+    assert _run(tmp_path, pcb).status == "pass"
