@@ -23,23 +23,25 @@ def _land(number, x, y, w, h, layers=COPPER, pad_type="smd"):
                 shape="rect", layers=layers, pad_type=pad_type)  # fmt: skip
 
 
-def _reply(pads):
-    """An EasyEDA reply with these (number, x, y, w, h) pads, y up, in mm."""
+def _reply(pads, holes=()):
+    """An EasyEDA reply with these (number, x, y, w, h) pads and (x, y, r)
+    holes, y up, in mm."""
     u = 1 / 0.254
     shape = [
         f"PAD~RECT~{x * u}~{-y * u}~{w * u}~{h * u}~1~~{n}~0" for n, x, y, w, h in pads
     ]
+    shape += [f"HOLE~{x * u}~{-y * u}~{r * u}~gge1~0" for x, y, r in holes]
     text = json.dumps(
         {"success": True, "result": {"packageDetail": {"dataStr": {"shape": shape}}}}
     )
     return lambda url: text
 
 
-def _verify(lands, pads, lcsc="C139802"):
+def _verify(lands, pads, lcsc="C139802", holes=()):
     part = Part(ref="X1", lcsc=lcsc, footprint="icarus:X", x_mm=5.0, y_mm=5.0,
                 rotation_deg=0.0, lands=tuple(lands))  # fmt: skip
     d = Design(source=Path("x"), kind="pcb", parts={"X1": part})
-    return run_verify_rotation(d, "X1", fetch=_reply(pads))
+    return run_verify_rotation(d, "X1", fetch=_reply(pads, holes))
 
 
 # C139802, an Alps SKSL side switch: two terminals and two mounting tabs.
@@ -123,6 +125,57 @@ def test_a_custom_tab_is_met_anywhere_on_its_copper():
     lands = _switch_lands()[:2]
     lands += [tab(-2.35 - 0.375, tall, 0.0), tab(2.35 - 0.375, long, 90.0)]
     assert _verify(lands, SWITCH).match.correction_deg == 0
+
+
+# C49234237, a Cherry MX switch: two pins and a post. EasyEDA numbers the
+# pins the other way round from KiCad and draws the post alone; KiCad's
+# footprint has the two plate-mount pegs' holes as well.
+MX = [("1", -3.17, -1.27, 1.8, 1.8), ("2", 3.17, 1.27, 1.8, 1.8)]
+FP_MX = "Button_Switch_Keyboard:SW_Cherry_MX_1.00u_PCB"
+MX_POST = ((0.63, -3.81, 2.0),)
+
+
+def _mx_lands(*holes, numbers=("1", "2")):
+    pins = [_land(numbers[0], 0, 0, 2.2, 2.2, ("*.Cu", "*.Mask"), "thru_hole"),
+            _land(numbers[1], -6.35, -2.54, 2.2, 2.2, ("*.Cu", "*.Mask"), "thru_hole")]  # fmt: skip
+    return pins + [_land("", x, y, d, d, ("*.Cu", "*.Mask"), "np_thru_hole")
+                   for x, y, d in holes]  # fmt: skip
+
+
+MX_HOLES = ((-2.54, -5.08, 4.0), (-7.62, -5.08, 1.7), (2.54, -5.08, 1.7))
+
+
+def test_a_post_with_no_hole_under_it_refuses_the_angle():
+    """The shipped fact said 180: the pins fit there by number within 0.005
+    mm, and the post stands on solid board."""
+    r = _verify(_mx_lands(*MX_HOLES), MX, "C49234237", MX_POST)
+    assert r.match.correction_deg is None
+    assert r.turned_deg == 0
+    assert "EasyEDA's hole at (-3.8" in r.match.note
+    assert "1 and 2" in r.match.note
+
+
+def test_the_shipped_fact_puts_the_post_in_its_hole():
+    """It said 180 from 0.1 to 0.9.0, measured by the pin numbers alone."""
+    from kforge.facts import load_rotations
+
+    fact = must(load_rotations(None).on("C49234237", FP_MX))
+    assert fact.rotation == 0
+    # The post, from EasyEDA's origin, turned 0 and moved with it.
+    x = must(fact.origin_dx_mm) + MX_POST[0][0]
+    y = must(fact.origin_dy_mm) + MX_POST[0][1]
+    assert any(abs(x - hx) < 0.01 and abs(y - hy) < 0.01 for hx, hy, _ in MX_HOLES)
+
+
+def test_a_post_that_meets_its_hole_keeps_the_angle_whatever_else_is_drilled():
+    lands = _mx_lands(*MX_HOLES, numbers=("2", "1"))
+    assert _verify(lands, MX, "C49234237", MX_POST).match.correction_deg == 0
+
+
+def test_holes_only_one_side_draws_say_nothing():
+    """Many libraries leave pegs out: no hole at all is no evidence."""
+    assert _verify(_mx_lands(), MX, "C1", MX_POST).match.correction_deg == 180
+    assert _verify(_mx_lands(*MX_HOLES), MX, "C1").match.correction_deg == 180
 
 
 # C17531353, a Johanson chip antenna: four lands, and copper drawn as pads

@@ -30,6 +30,12 @@ sync` and then the gates.
   the board. Pads left out of the fit are now checked by where they land.
   When one meets no pad, no angle is given or recorded; the message names
   the pads, and the angle at which all of them land if there is one.
+  EasyEDA's locating holes are held to the footprint's the same way.
+- **The shipped rotation for the Cherry MX switch C49234237 is 0, not
+  180.** It had been measured by pin number, and EasyEDA numbers the two
+  pins the other way round from KiCad. At 180 the pins fit and the centre
+  post stands 7.7 mm from its hole. A placement file made with the old
+  fact turns this switch by half a turn: check any package that has one.
 - **`facts verify-rotation` fits a part's lands, not copper drawn under the
   same number.** A chip antenna whose strip is drawn as further pads 1, 2
   and 3 read as `NO GOOD FIT ... wrong part?`. Where a number repeats and

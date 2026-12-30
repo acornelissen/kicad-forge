@@ -98,6 +98,8 @@ class Footprint:
     # (pin number, pin name) from the part's EasyEDA symbol, in the same
     # reply: what says which pad is the anode. Empty when it names none.
     pin_names: tuple[tuple[str, str], ...] = ()
+    # The centres of its unplated holes: a connector's pegs, a switch's post.
+    holes: tuple[tuple[float, float], ...] = ()
 
 
 def component_pads(
@@ -146,6 +148,7 @@ def component_footprint(lcsc: str, *, fetch: Fetch | None = None) -> Footprint:
     pads = []
     dots = []
     sizes = []
+    holes = []
     for line in shape:
         fields = line.split("~")
         if fields[0] == "PAD":
@@ -159,6 +162,10 @@ def component_footprint(lcsc: str, *, fetch: Fetch | None = None) -> Footprint:
             size = _pad_size(fields)
             if size is not None:
                 sizes.append((fields[8], *size))
+        elif fields[0] == "HOLE" and len(fields) > 2:
+            x, y = _number(fields[1]), _number(fields[2])
+            if x is not None and y is not None:
+                holes.append(((x - ox) * _MIL10_TO_MM, -(y - oy) * _MIL10_TO_MM))
         elif fields[0] == "CIRCLE" and len(fields) > 5 and fields[5] in _DOT_LAYERS:
             try:
                 x, y, r = (float(f) for f in fields[1:4])
@@ -166,7 +173,9 @@ def component_footprint(lcsc: str, *, fetch: Fetch | None = None) -> Footprint:
                 continue
             if r * _MIL10_TO_MM <= _MAX_DOT_RADIUS_MM:
                 dots.append(((x - ox) * _MIL10_TO_MM, -(y - oy) * _MIL10_TO_MM))
-    return Footprint(tuple(pads), tuple(dots), tuple(sizes), _pin_names(d))
+    return Footprint(
+        tuple(pads), tuple(dots), tuple(sizes), _pin_names(d), tuple(holes)
+    )
 
 
 # More pins than any symbol has, and longer names than any pin has: a reply

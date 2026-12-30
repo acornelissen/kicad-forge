@@ -177,8 +177,9 @@ case.
   the angle is 180. Since 2026-12-30 `verify-rotation` checks the pads the
   numbers left out by where they land, and gives no angle (`UNPAIRED PADS`) when
   one lands on nothing. Facts recorded before then were not checked this way:
-  measure again any part with tabs, and look at every edge part in the preview
-  before paying.
+  measure again any part with tabs or a locating post, and look at every edge
+  part in the preview before paying. kforge's own fact for the Cherry MX
+  C49234237 was wrong this way until then: 180 by pin number, 0 by its post.
 - **A switch's bussed terminals don't each need a via.** A 4-pad tact switch numbered 1,1,2,2 is
   joined inside. Setting the footprint's `SetDuplicatePadNumbersAreJumpers(True)` makes KiCad's
   connectivity and DRC accept one route per pair, which took a stuck via out of a KMR2 pad

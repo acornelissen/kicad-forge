@@ -18,10 +18,12 @@ from kforge.model.rotation_match import (
     RotationMatch,
     best_fit_rotation,
     board_pads_for_matching,
+    drilled_boxes,
     fact_pads,
     land_boxes,
     land_size_conflict,
     marked_pad,
+    missed_holes,
     origin_by_extent,
     origin_offset,
     pair_pads,
@@ -119,9 +121,11 @@ def _local(part: Part) -> tuple[tuple[str, float, float], ...]:
     return board_pads_for_matching(part)
 
 
-def _name_pads(whose: str, pads: tuple[tuple[str, float, float], ...]) -> str:
+def _name_pads(
+    whose: str, pads: tuple[tuple[str, float, float], ...], unnumbered="unnumbered pad"
+) -> str:
     return ", ".join(
-        f"{whose} {f'pad {n}' if n else 'unnumbered pad'} at ({x:.2f}, {y:.2f})"
+        f"{whose} {f'pad {n}' if n else unnumbered} at ({x:.2f}, {y:.2f})"
         for n, x, y in pads[:4]
     ) + (f" and {len(pads) - 4} more" if len(pads) > 4 else "")
 
@@ -220,14 +224,18 @@ def run_verify_rotation(
                 ),
             )
 
-    # A pad only one side numbers took no part in the fit, and may say the
-    # fit is the wrong way round: see unpaired_pads.
+    # A pad only one side numbers took no part in the fit, nor did a hole,
+    # and either may say the fit is the wrong way round: see unpaired_pads
+    # and missed_holes.
     turned_deg = None
     if match.correction_deg is not None:
         boxes = land_boxes(solder)
         own_number = {k: e for e, k in pairing.renames.items()}
         left = unpaired_pads(boxes, easyeda_pads, match.correction_deg)
-        if left.kicad or left.easyeda:
+        drilled = drilled_boxes(part)
+        holes = tuple(("", x, y) for x, y in easyeda.holes)
+        missed = missed_holes(boxes, easyeda_pads, match.correction_deg, drilled, holes)
+        if left.kicad or left.easyeda or missed:
             theirs_left = tuple(
                 (own_number.get(n, n), x, y) for n, x, y in left.easyeda
             )
@@ -236,19 +244,22 @@ def run_verify_rotation(
                 for text in (
                     _name_pads("EasyEDA's", theirs_left),
                     _name_pads("KiCad's", left.kicad),
+                    _name_pads("EasyEDA's", missed, "hole"),
                 )
                 if text
             )
             note = (
                 f"UNPAIRED PADS: the pads fit at {match.correction_deg} by "
-                f"{paired_by.removeprefix('pad ')}, but these meet no pad on "
-                f"the other footprint there: {named} mm. "
+                f"{paired_by.removeprefix('pad ')}, but these meet nothing "
+                f"on the other footprint there: {named} mm. "
             )
             # Turning a part paired by polarity would reverse it.
             turned = (
                 None
                 if pairing.by_role
-                else turned_fit(boxes, easyeda_pads, match.correction_deg)
+                else turned_fit(
+                    boxes, easyeda_pads, match.correction_deg, drilled, holes
+                )
             )
             if turned is None:
                 note += (
@@ -259,7 +270,7 @@ def run_verify_rotation(
                 turned_deg, swaps = turned
                 pairs = sorted({tuple(sorted(s)) for s in swaps})
                 places = ", ".join(f"{a} and {b}" for a, b in pairs)
-                note += f"At {turned_deg} every pad lands" + (
+                note += f"At {turned_deg} every one lands" + (
                     f", with pads {places} changing places. If the part does not "
                     f"mind that (a switch's two terminals), {turned_deg} is the "
                     "angle: check it and record it by hand"

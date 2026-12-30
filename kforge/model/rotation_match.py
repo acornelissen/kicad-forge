@@ -438,11 +438,16 @@ def _on(pad: Pad, box: Box) -> bool:
 
 
 def _placed(
-    kicad: tuple[Box, ...], easyeda: tuple[Pad, ...], correction_deg: int
+    kicad: tuple[Box, ...],
+    easyeda: tuple[Pad, ...],
+    correction_deg: int,
+    what: tuple[Pad, ...] | None = None,
 ) -> tuple[Pad, ...]:
-    """EasyEDA's pads in KiCad's footprint frame at `correction_deg`."""
+    """EasyEDA's pads, or `what` else it draws, in KiCad's footprint frame
+    once `correction_deg` has put its pads on KiCad's."""
     ox, oy = origin_offset(tuple(k.pad for k in kicad), easyeda, correction_deg)
-    turned = ((n, *_rotate(x, y, correction_deg)) for n, x, y in easyeda)
+    points = easyeda if what is None else what
+    turned = ((n, *_rotate(x, y, correction_deg)) for n, x, y in points)
     return tuple((n, x + ox, y + oy) for n, x, y in turned)
 
 
@@ -465,11 +470,33 @@ def unpaired_pads(
     )
 
 
+def missed_holes(
+    kicad: tuple[Box, ...],
+    easyeda: tuple[Pad, ...],
+    correction_deg: int,
+    drilled: tuple[Box, ...],
+    holes: tuple[Pad, ...],
+) -> tuple[Pad, ...]:
+    """EasyEDA's unplated `holes` that meet none of KiCad's `drilled` holes
+    at `correction_deg`, in KiCad's footprint frame: a peg or a post with
+    board under it. KiCad's footprint may drill more (C49234237, a Cherry
+    MX, has plate-mount pegs EasyEDA leaves out), and one that drills none
+    says nothing."""
+    if not drilled:
+        return ()
+    placed = _placed(kicad, easyeda, correction_deg, holes)
+    return tuple(h for h in placed if not any(_on(h, d) for d in drilled))
+
+
 def turned_fit(
-    kicad: tuple[Box, ...], easyeda: tuple[Pad, ...], correction_deg: int
+    kicad: tuple[Box, ...],
+    easyeda: tuple[Pad, ...],
+    correction_deg: int,
+    drilled: tuple[Box, ...] = (),
+    holes: tuple[Pad, ...] = (),
 ) -> tuple[int, tuple[tuple[str, str], ...]] | None:
-    """The one other angle at which every pad lands on a pad, whatever the
-    numbers say, and the (EasyEDA, KiCad) numbers that then change places;
+    """The one other angle at which every pad lands on a pad and every hole
+    on a hole, whatever the numbers say, and the (EasyEDA, KiCad) numbers that then change places;
     None when no other angle or more than one does."""
     fits = []
     for angle in _CANDIDATES:
@@ -480,6 +507,8 @@ def turned_fit(
         if None in landed.values():
             continue
         if not all(any(_on(e, k) for e in placed) for k in kicad):
+            continue
+        if missed_holes(kicad, easyeda, angle, drilled, holes):
             continue
         common = set(shared_numbers(tuple(k.pad for k in kicad), easyeda))
         swaps = sorted({(e[0], k.number) for e, k in landed.items()
@@ -599,7 +628,26 @@ def land_boxes(part: Part) -> tuple[Box, ...]:
             if pad is not land
         )
 
-    kept = tuple(land for land in copper if not via(land))
+    return _boxes(part, tuple(land for land in copper if not via(land)))
+
+
+def drilled_boxes(part: Part) -> tuple[Box, ...]:
+    """Every hole the part's footprint drills, plated or not, in the same
+    frame; none when it has no unplated one, and so draws no pegs."""
+    if not any(land.pad_type == "np_thru_hole" for land in part.lands):
+        return ()
+    return _boxes(
+        part,
+        tuple(
+            land
+            for land in part.lands
+            if land.pad_type in ("thru_hole", "np_thru_hole")
+        ),
+    )
+
+
+def _boxes(part: Part, kept: tuple[Land, ...]) -> tuple[Box, ...]:
+    turn = part.rotation_deg or 0.0
     up = 1 if part.side == "B" else -1  # as board_pads_for_matching has it
     out = []
     for pad, land in zip(board_pads_for_matching(replace(part, lands=kept)), kept):

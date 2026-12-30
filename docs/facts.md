@@ -252,8 +252,11 @@ left out of the fit meets no pad on the other footprint at the angle the
 numbers gave, `verify-rotation` gives no angle, records nothing and names
 those pads. If turning the part to one other angle lands every pad, it
 says so, with the pad numbers that then change places: record that angle
-with `add-rotation` when the part does not mind the change. Unplated
-holes, paste-only apertures and thermal vias are left out of this. Where
+with `add-rotation` when the part does not mind the change. EasyEDA's
+unplated holes are checked the same way against the footprint's, so a
+switch's post must meet a hole; extra holes in the footprint, or a
+footprint with none, say nothing. Paste-only apertures and thermal vias
+are left out of this. Where
 a footprint gives several pads one number and only some carry paste, those
 are the lands and the rest is drawn copper, which the fit ignores.
 
