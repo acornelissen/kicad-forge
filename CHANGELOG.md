@@ -12,6 +12,17 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.10.0 (2026-12-30)
+
+A new gate, FAB-TABS, and a corrected rotation: the Cherry MX switch
+C49234237 was shipped half a turn round, so check any placement file that
+has one. PCB-ESCAPE and PCB-VIAPAD now see all of a custom pad's copper.
+These and FAB-TABS can fail a board 0.9.0 passed, and an accept for a
+PCB-ESCAPE finding that was false goes stale. Rotations measured before
+this release did not check mounting tabs or locating posts: measure again
+any part that has them. After upgrading, run `kforge harness sync` and the
+gates.
+
 - **FAB-TABS: a snap-off tab is as wide as the fab house asks.** JLCPCB
   wants a tab with mouse bites at least 5 mm wide. dyad.ink Rev B's rails
   and ICARUS's coupon panel were drawn on 3 mm tabs, and no gate looked.
