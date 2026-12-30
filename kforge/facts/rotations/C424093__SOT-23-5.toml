@@ -6,3 +6,13 @@ footprint = "Package_TO_SOT_SMD:SOT-23-5"
 verified_on = "2026-11-08"
 origin_dx_mm = 0.0032
 origin_dy_mm = -0.0
+# 2026-12-30: angle and origin re-measured with kforge facts
+# verify-rotation on KiCad 10.0.9's library footprint, unchanged; these
+# are the pads they hold on.
+pads = [
+    ["1", -1.1375, 0.95],
+    ["2", -1.1375, 0.0],
+    ["3", -1.1375, -0.95],
+    ["4", 1.1375, -0.95],
+    ["5", 1.1375, 0.95],
+]

@@ -22,6 +22,12 @@ sync` and then the gates.
   setting at the next sync, as its other settings already did. `board sync`
   takes `--repo` to find the file.
 
+- **18 more shipped rotation facts name the pads they hold on.** Each was
+  measured again on KiCad's library footprint, mounting tabs and locating
+  holes included, and kept its angle and origin. A footprint of the same
+  name drawn differently no longer takes the fact: FAB-ROT asks for a
+  measurement on it.
+
 ## 0.10.0 (2026-12-30)
 
 A new gate, FAB-TABS, and a corrected rotation: the Cherry MX switch

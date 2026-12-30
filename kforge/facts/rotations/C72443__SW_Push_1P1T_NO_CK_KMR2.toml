@@ -7,3 +7,11 @@ note = "verify-rotation is inconclusive because EasyEDA numbers the four contact
 verified_on = "2026-11-08"
 origin_dx_mm = 0.0
 origin_dy_mm = 0.36
+# 2026-12-30: the four contacts compared by hand again with KiCad 10.0.9's
+# library footprint, unchanged; these are the pads the angle holds on.
+pads = [
+    ["1", -2.05, 0.8],
+    ["1", 2.05, 0.8],
+    ["2", -2.05, -0.8],
+    ["2", 2.05, -0.8],
+]

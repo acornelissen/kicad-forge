@@ -6,3 +6,13 @@ footprint = "Button_Switch_THT:SW_Slide_SPDT_Straight_CK_OS102011MS2Q"
 verified_on = "2026-11-08"
 origin_dx_mm = 2.0001
 origin_dy_mm = 0.0
+# 2026-12-30: angle and origin re-measured with kforge facts
+# verify-rotation on KiCad 10.0.9's library footprint, unchanged; these
+# are the pads they hold on.
+pads = [
+    ["", -2.1, 0.0],
+    ["", 6.1, 0.0],
+    ["1", 0.0, 0.0],
+    ["2", 2.0, 0.0],
+    ["3", 4.0, 0.0],
+]

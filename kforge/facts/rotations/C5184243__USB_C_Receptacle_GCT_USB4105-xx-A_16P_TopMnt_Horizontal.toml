@@ -6,3 +6,30 @@ footprint = "Connector_USB:USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizont
 verified_on = "2026-11-08"
 origin_dx_mm = 0.0001
 origin_dy_mm = 1.3024
+# 2026-12-30: angle and origin re-measured with kforge facts
+# verify-rotation on KiCad 10.0.9's library footprint, unchanged; these
+# are the pads they hold on.
+pads = [
+    ["", -2.89, 2.605],
+    ["", 2.89, 2.605],
+    ["A1", -3.2, 3.68],
+    ["A12", 3.2, 3.68],
+    ["A4", -2.4, 3.68],
+    ["A5", -1.25, 3.68],
+    ["A6", -0.25, 3.68],
+    ["A7", 0.25, 3.68],
+    ["A8", 1.25, 3.68],
+    ["A9", 2.4, 3.68],
+    ["B1", 3.2, 3.68],
+    ["B12", -3.2, 3.68],
+    ["B4", 2.4, 3.68],
+    ["B5", 1.75, 3.68],
+    ["B6", 0.75, 3.68],
+    ["B7", -0.75, 3.68],
+    ["B8", -1.75, 3.68],
+    ["B9", -2.4, 3.68],
+    ["SH", -4.32, -1.075],
+    ["SH", -4.32, 3.105],
+    ["SH", 4.32, -1.075],
+    ["SH", 4.32, 3.105],
+]

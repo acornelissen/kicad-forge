@@ -6,3 +6,17 @@ footprint = "Connector_JST:JST_SH_SM07B-SRSS-TB_1x07-1MP_P1.00mm_Horizontal"
 verified_on = "2026-11-08"
 origin_dx_mm = 0.0
 origin_dy_mm = -0.0875
+# 2026-12-30: angle and origin re-measured with kforge facts
+# verify-rotation on KiCad 10.0.9's library footprint, unchanged; these
+# are the pads they hold on.
+pads = [
+    ["1", -3.0, 2.0],
+    ["2", -2.0, 2.0],
+    ["3", -1.0, 2.0],
+    ["4", 0.0, 2.0],
+    ["5", 1.0, 2.0],
+    ["6", 2.0, 2.0],
+    ["7", 3.0, 2.0],
+    ["MP", -4.3, -1.875],
+    ["MP", 4.3, -1.875],
+]
