@@ -59,10 +59,11 @@ from dataclasses import dataclass
 from kforge.model import Design, Land, Part, Track, Via
 from kforge.model.ampacity import _track_points
 from kforge.model.vias import (
-    _distance_to_land,
-    _on_land,
     absolute_pad_center,
+    box_half_extents,
+    distance_to_land,
     in_pad_frame,
+    on_land,
 )
 from kforge.model.zones import _point_in_ring
 
@@ -250,7 +251,7 @@ class _Copper:
             for land in part.lands:
                 if land.net == net and _land_on(part, land, layer):
                     cx, cy = absolute_pad_center(part, land)
-                    reach = math.hypot(land.size_x_mm, land.size_y_mm) / 2
+                    reach = math.hypot(*box_half_extents(land))
                     self.lands.append((cx, cy, reach, land))
                     self.owners.append(part.ref)
         self.zones = [z for z in design.zones if z.layer == layer and z.net == net]
@@ -310,13 +311,9 @@ class _Copper:
     def _on_land(entry, x: float, y: float, reach: float) -> bool:
         cx, cy, _, land = entry
         dx, dy = in_pad_frame(land, x - cx, y - cy)
-        hw, hh = land.size_x_mm / 2, land.size_y_mm / 2
         if reach == 0.0:
-            return _on_land(dx, dy, hw, hh, land)
-        return (
-            _distance_to_land(dx, dy, hw, hh, land.shape, land.roundrect_rratio)
-            <= reach
-        )
+            return on_land(dx, dy, land)
+        return distance_to_land(dx, dy, land) <= reach
 
     def linked(self, p: _Item, q: _Item, x: float, y: float, r: float) -> bool:
         """Whether tracks p and q are joined by the net's copper inside the

@@ -1,4 +1,5 @@
 import math
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -686,3 +687,63 @@ def test_a_via_inside_a_mask_only_aperture_is_measured_against_it():
     assert vias_in_pads(design) == ()
     (web,) = [w for w in mask_webs(design) if w.face == "B"]
     assert web.margin_mm == pytest.approx(-0.1)
+
+
+# --- custom pads: copper drawn round an anchor
+
+
+def _custom_design(vias, rotation=0.0, mask=True):
+    """dyad.ink's USB-C shell tab, squared off: a 5 um anchor at (20, 20),
+    and 0.9 x 1.4 mm of copper drawn from 0.6 left to 0.3 right of it, 0.7
+    either way in y."""
+    from kforge.model import PadDrawing
+
+    ring = ((-0.6, -0.7), (0.3, -0.7), (0.3, 0.7), (-0.6, 0.7), (-0.6, -0.7))
+    land = replace(
+        _land(0.0, 0.0, 0.005, 0.005, rotation=rotation),
+        shape="custom",
+        pad_type="smd",
+        layers=("F.Cu", "F.Mask") if mask else ("F.Cu",),
+        drawn=(PadDrawing(ring, 0.0, True),),
+    )
+    part = Part(ref="J1", x_mm=20, y_mm=20, rotation_deg=rotation, lands=(land,))
+    return _design({"J1": part}, tuple(vias))
+
+
+def _small_via(x, y):
+    return Via(x_mm=x, y_mm=y, drill_mm=0.2, size_mm=0.4)
+
+
+def test_a_via_in_a_custom_pad_s_drawn_copper_is_in_the_pad():
+    assert vias_in_pads(_custom_design([_small_via(19.6, 20.5)])) == (("J1", "1"),)
+    assert vias_in_pads(_custom_design([_small_via(20.5, 20.5)])) == ()
+    # Turned 90 degrees the tab reaches 0.6 mm down the board, not left.
+    turned = _custom_design([_small_via(20.5, 20.4)], rotation=90.0)
+    assert vias_in_pads(turned) == (("J1", "1"),)
+    assert vias_in_pads(_custom_design([_small_via(20.0, 19.6)], rotation=90.0)) == ()
+
+
+def test_a_ring_reaching_a_custom_pad_s_drawn_copper_touches_it():
+    assert vias_touching_pads(_custom_design([_small_via(20.45, 20)])) == (("J1", "1"),)
+    assert vias_touching_pads(_custom_design([_small_via(20.55, 20)])) == ()
+
+
+def test_a_custom_pad_opens_the_mask_over_all_it_draws():
+    from kforge.model.vias import mask_webs
+
+    via = replace(_small_via(20.6, 20), tented_front=True, tented_back=True)
+    front = next(w for w in mask_webs(_custom_design([via])) if w.face == "F")
+    # 0.6 from the anchor, less 0.3 of copper and the drill's 0.1.
+    assert front.margin_mm == pytest.approx(0.2)
+    bare = _custom_design([via], mask=False)
+    assert next(w for w in mask_webs(bare) if w.face == "F").margin_mm is None
+
+
+def test_a_custom_pad_s_box_holds_all_it_draws():
+    from kforge.model.vias import box_half_extents
+
+    (land,) = _custom_design([]).parts["J1"].lands
+    # The box is centred on the pad's place, so it takes the longer reach.
+    assert box_half_extents(land) == pytest.approx((0.6, 0.7))
+    (turned,) = _custom_design([], rotation=90.0).parts["J1"].lands
+    assert box_half_extents(turned) == pytest.approx((0.7, 0.6))

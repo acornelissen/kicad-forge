@@ -46,6 +46,11 @@ sync` and then the gates.
   another net's drawn copper would not have counted as a wall. A pad under
   its own net's drawn copper now passes; one that such copper seals in now
   fails, which can fail a board that passed.
+- **PCB-VIAPAD measures from all of a custom pad's copper.** It saw only
+  the anchor, 5 um across on dyad.ink's USB-C shell tabs, so a via inside
+  the 0.9 x 1.4 mm tab would have passed. The mask web, the same-net gap
+  check and the router's pads-near-the-edge check now use the whole pad
+  too. This can fail a board that passed.
 - **PCB-BODY measures a rounded corner, not the torus it is cut from.**
   ICARUS Rev B's L1, a 2.0 x 1.6 mm inductor with large fillets, read
   4.06 mm square and failed its courtyard. A toroidal face is now bounded

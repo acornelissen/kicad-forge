@@ -51,7 +51,9 @@ def box_half_extents(land: Land) -> tuple[float, float]:
     angle with its part's already in it, so that angle alone says how the
     pad lies. Exact at 0, 90, 180 and 270, where the box is the pad; at any
     other angle the box is larger than the pad, so a distance measured from
-    it to something else can only come out too small, never too large.
+    it to something else can only come out too small, never too large. It is
+    centred on the pad's place, so a custom pad's reaches as far on both
+    sides as the shapes it draws do on the further one.
 
     An oblique pad once kept its unrotated box: a
     3 x 0.5 mm pad at 45 degrees, crossing the board edge, measured 0.95 mm
@@ -65,6 +67,9 @@ def box_half_extents(land: Land) -> tuple[float, float]:
     # A square angle's sine or cosine is not quite 0 in floating point.
     cos_r, sin_r = round(cos_r, 12), round(sin_r, 12)
     hw, hh = land.size_x_mm / 2, land.size_y_mm / 2
+    for d in land.drawn:
+        hw = max(hw, *(abs(x) + d.width_mm / 2 for x, _ in d.points))
+        hh = max(hh, *(abs(y) + d.width_mm / 2 for _, y in d.points))
     return hw * cos_r + hh * sin_r, hw * sin_r + hh * cos_r
 
 
@@ -115,10 +120,9 @@ def vias_in_pads(design: Design) -> tuple[tuple[str, str], ...]:
             if land.drill_mm or not has_copper(land):
                 continue
             cx, cy = absolute_pad_center(part, land)
-            hw, hh = land.size_x_mm / 2, land.size_y_mm / 2
             for via in design.vias:
                 dx, dy = in_pad_frame(land, via.x_mm - cx, via.y_mm - cy)
-                if _on_land(dx, dy, hw, hh, land):
+                if on_land(dx, dy, land):
                     hits.append((part.ref, land.number))
                     break
     return tuple(hits)
@@ -142,16 +146,27 @@ def _distance_to_box(dx: float, dy: float, hw: float, hh: float, r: float) -> fl
     return max(math.hypot(ax, ay) - r, 0.0)
 
 
-def _distance_to_land(
-    dx: float, dy: float, hw: float, hh: float, shape: str, rratio: float = 0.0
-) -> float:
-    """From a point (dx, dy) off a pad's centre to the pad's copper, 0.0
-    inside it. Every shape is a box with rounded corners (_corner_radius).
+def distance_to_land(dx: float, dy: float, land: Land) -> float:
+    """From a point (dx, dy) off a pad's place, in the pad's own frame, to
+    its copper, 0.0 inside it. Every shape is a box with rounded corners
+    (_corner_radius), and a custom pad is its anchor's box and all it draws.
     A trapezoid or chamfered pad is measured as its box, which can only
-    overstate it. A custom pad is measured as its anchor's box alone, which
-    can understate it: its primitives may reach past the anchor, so its
-    copper, and its mask opening, can be closer than measured."""
-    return _distance_to_box(dx, dy, hw, hh, _corner_radius(hw, hh, shape, rratio))
+    overstate it."""
+    hw, hh = land.size_x_mm / 2, land.size_y_mm / 2
+    r = _corner_radius(hw, hh, land.shape, land.roundrect_rratio)
+    return min(_distance_to_box(dx, dy, hw, hh, r), _distance_to_drawn(dx, dy, land))
+
+
+def _distance_to_drawn(dx: float, dy: float, land: Land) -> float:
+    """The same distance to the shapes a custom pad draws; inf for a pad
+    that draws none."""
+    return min(
+        (
+            _Shape(d.points, d.width_mm, d.filled, "").distance(dx, dy)[0]
+            for d in land.drawn
+        ),
+        default=math.inf,
+    )
 
 
 # A board file holds lengths to the nanometre; float arithmetic on them is
@@ -166,11 +181,12 @@ def _ring_reaches(gap: float, via: Via) -> bool:
     return bool(via.size_mm) and gap <= via.size_mm / 2 + TOUCH_TOLERANCE_MM
 
 
-def _on_land(dx: float, dy: float, hw: float, hh: float, land: Land) -> bool:
+def on_land(dx: float, dy: float, land: Land) -> bool:
     """Whether a point, in the pad's own frame, lies on its copper."""
-    if abs(dx) > hw or abs(dy) > hh:
+    outside = abs(dx) > land.size_x_mm / 2 or abs(dy) > land.size_y_mm / 2
+    if outside and not land.drawn:
         return False
-    return _distance_to_land(dx, dy, hw, hh, land.shape, land.roundrect_rratio) == 0
+    return distance_to_land(dx, dy, land) == 0
 
 
 def vias_touching_pads(design: Design) -> tuple[tuple[str, str], ...]:
@@ -185,17 +201,13 @@ def vias_touching_pads(design: Design) -> tuple[tuple[str, str], ...]:
             if land.drill_mm or not has_copper(land):
                 continue
             cx, cy = absolute_pad_center(part, land)
-            hw, hh = land.size_x_mm / 2, land.size_y_mm / 2
             for via in design.vias:
                 if not via.size_mm:
                     continue
                 dx, dy = in_pad_frame(land, via.x_mm - cx, via.y_mm - cy)
-                if _on_land(dx, dy, hw, hh, land):
+                if on_land(dx, dy, land):
                     continue
-                gap = _distance_to_land(
-                    dx, dy, hw, hh, land.shape, land.roundrect_rratio
-                )
-                if _ring_reaches(gap, via):
+                if _ring_reaches(distance_to_land(dx, dy, land), via):
                     hits.append((part.ref, land.number))
                     break
     return tuple(hits)
@@ -240,12 +252,10 @@ def _on_or_touching(via: Via, part: Part, land: Land) -> bool:
     if land.drill_mm or not has_copper(land):
         return False
     cx, cy = absolute_pad_center(part, land)
-    hw, hh = land.size_x_mm / 2, land.size_y_mm / 2
     dx, dy = in_pad_frame(land, via.x_mm - cx, via.y_mm - cy)
-    if _on_land(dx, dy, hw, hh, land):
+    if on_land(dx, dy, land):
         return True
-    gap = _distance_to_land(dx, dy, hw, hh, land.shape, land.roundrect_rratio)
-    return _ring_reaches(gap, via)
+    return _ring_reaches(distance_to_land(dx, dy, land), via)
 
 
 @dataclass(frozen=True)
@@ -275,14 +285,19 @@ class _Pad:
         self.part, self.land = part, land
         self.cx, self.cy = absolute_pad_center(part, land)
         self.hw, self.hh, self.r = hw + grow, hh + grow, max(r + grow, 0.0)
-        reach = math.hypot(self.hw, self.hh)
+        self.grow = grow
+        bw, bh = box_half_extents(land)
+        reach = max(math.hypot(self.hw, self.hh), math.hypot(bw, bh) + max(grow, 0.0))
         self.box = (self.cx - reach, self.cy - reach, self.cx + reach, self.cy + reach)
         self.what = f"pad {part.ref}:{land.number}"
 
     def distance(self, x: float, y: float) -> tuple[float, tuple[float, float]]:
         dx, dy = in_pad_frame(self.land, x - self.cx, y - self.cy)
         d = _distance_to_box(dx, dy, self.hw, self.hh, self.r)
-        return d, (self.cx, self.cy)
+        # A negative margin is not taken off a point already on the copper:
+        # that can only make the opening look nearer, never further.
+        drawn = max(_distance_to_drawn(dx, dy, self.land) - self.grow, 0.0)
+        return min(d, drawn), (self.cx, self.cy)
 
 
 def _to_segment(
