@@ -17,6 +17,11 @@ before sourcing a part, trusting a footprint or deriving a rotation.
   `<script>window.top.location.href='https://datasheet.lcsc.com/datasheet/pdf/<hash>.pdf?productCode=<C>'</script>`.
   Grep the URL out and fetch it with `curl -L`; 14 of 14 parts came back
   as PDFs that way (MRBP v3).
+- **JLCPCB's own record links the PDF.** `kforge source search <Cxxxxxx>
+  --json` gives `dataManualFileAccessIdUrl`, a signed link good for about 30
+  minutes, on the entry whose `componentCode` matches. It worked for 9 of
+  10 parts on 2026-12-30 (the tenth had no link), among them ones whose
+  LCSC, Nexperia or analog.com link gave curl HTML or nothing.
 - **A real PDF can still be a stub.** LCSC served MAX17048 (C2682616) as a
   1-page "Datasheet temporarily unavailable" PDF, so `file` says PDF and
   the size looks plausible. Check the page count (`mdls -raw -name

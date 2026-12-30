@@ -117,8 +117,13 @@ commands already do what they say.
 - **The zone filler segfaults on a board built in memory.** It reads
   net-class clearances from the project, which only a board loaded from
   disk carries. Save, then pour in a fresh process.
-- **One board per process.** A second `pcbnew.LoadBoard` in the same
-  process returns an opaque `SwigPyObject`, not a `BOARD`.
+- **Take things off with `Delete(item)`, not `Remove(item)`.** `Remove`
+  hands the item to Python, and once Python frees it, later pcbnew calls in
+  that process can return an opaque `SwigPyObject`: a second `LoadBoard`,
+  `FootprintLoad`, a footprint's `GraphicalItems()`. The error shows up far
+  from its cause. If you must use `Remove`, keep the item in a list until
+  the script ends. An earlier note here blamed the second `LoadBoard`; three
+  loads in one process work when nothing was removed (10.0.9, 2026-12-30).
 - **Teardown can segfault** after everything is saved, when the board has
   filled zones. End the script with `os._exit(0)`. It skips Python's
   stdout flush, so `print` output piped to another process is lost and a
