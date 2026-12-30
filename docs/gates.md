@@ -118,7 +118,7 @@ FAB-DFM, FAB-FLEX, FAB-PANEL and FAB-TABS already run at layout.
 | FAB-IMPEDANCE | | yes | yes | each tuning profile's track widths are the fab calculator's for the board's layup |
 | FAB-LAND | | | yes | each part's pads match its measured land pattern, where one is on record |
 | FAB-GOLDEN | | | yes | every net in the golden netlist is complete |
-| FAB-PACKAGE | | | yes | the fab package on disk is whole, and was written from the board and its fab settings as they are now |
+| FAB-PACKAGE | | | yes | each fab package is whole and this board's as it is now, and each JLCPCB placement file puts parts right |
 | FAB-ERC | | | yes | KiCad's electrical rules check passes, with every net's other end drawn |
 | SRC-LIVE | | | yes | every part to be bought is in stock at JLCPCB right now, enough for the build when `build_qty` is set; for a house buying by MPN, each part has an MPN and, a distributor with credentials set (Mouser, DigiKey) lists it, and not every one as Obsolete |
 | HARNESS-SYNC | | | yes | the rules kforge generated into CLAUDE.md and mise.toml are this version's |

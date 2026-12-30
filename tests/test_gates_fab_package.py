@@ -482,6 +482,7 @@ def test_the_version_warning_is_printed_as_a_warning(tmp_path, capsys):
 def _switch_repo(tmp_path, rotation, x="-3.1750"):
     """A board with the Cherry MX switch, whose shipped rotation was 180
     until 0.10.0, and a package that places it at `rotation`."""
+    tmp_path.mkdir(exist_ok=True)
     pcb = tmp_path / "b.kicad_pcb"
     pcb.write_text(
         "(kicad_pcb (version 20241229) (footprint "
@@ -514,7 +515,7 @@ def test_a_package_placed_by_a_rotation_kforge_has_since_corrected_is_stale(tmp_
     pcb, _ = _switch_repo(tmp_path, 180)
     (f,) = _run(tmp_path, pcb).findings
     assert f.key == "stale:fab"
-    assert "SW3 at 180, now 0" in f.detail
+    assert "SW3 at 180 degrees, not 0" in f.detail
 
 
 def test_a_package_placed_as_kforge_places_it_now_passes(tmp_path):
@@ -525,7 +526,7 @@ def test_a_package_placed_as_kforge_places_it_now_passes(tmp_path):
 def test_a_package_placed_by_another_origin_is_stale(tmp_path):
     pcb, _ = _switch_repo(tmp_path, 0, x="0.0000")
     (f,) = _run(tmp_path, pcb).findings
-    assert "SW3 at (0, -1.27), now (-3.175, -1.27)" in f.detail
+    assert "SW3 at (0, -1.27), not (-3.175, -1.27)" in f.detail
 
 
 def test_a_package_that_misses_a_part_kforge_now_places_is_stale(tmp_path):
@@ -533,7 +534,10 @@ def test_a_package_that_misses_a_part_kforge_now_places_is_stale(tmp_path):
     cpl.write_text("Designator,Mid X,Mid Y,Layer,Rotation\nR1,1,1,Top,0\n")
     write_manifest(cpl.parent, pcb, [cpl], repo=tmp_path)
     (f,) = _run(tmp_path, pcb).findings
-    assert "R1 is no longer placed" in f.detail and "SW3 is not in it" in f.detail
+    assert (
+        "R1 is in it and not placed by kforge" in f.detail
+        and "SW3 is not in it" in f.detail
+    )
 
 
 def test_a_placement_file_kforge_could_no_longer_write_is_not_current(tmp_path):
@@ -550,3 +554,124 @@ def test_another_houses_placements_owe_nothing_to_the_rotation_facts(tmp_path):
     (tmp_path / "kforge.toml").write_text('[board]\nfab = "pcbway"\n')
     pcb, _ = _switch_repo(tmp_path, 180, x="0.0000")
     assert _run(tmp_path, pcb).status == "pass"
+
+
+def _other_tools_file(tmp_path, *rows, header="Designator,Mid X,Mid Y,Layer,Rotation"):
+    """The switch's board, and a placement file some other tool wrote."""
+    pcb, cpl = _switch_repo(tmp_path, 0)
+    for f in cpl.parent.iterdir():
+        f.unlink()
+    path = cpl.parent / "Board_CPL_jlcpcb.csv"
+    path.write_text("\n".join([header, *rows]) + "\n")
+    return pcb, path
+
+
+def test_another_tools_placement_file_is_held_to_kforges_placements(tmp_path):
+    """IDEN45's own script wrote T45 v6.2's placements from the footprints'
+    KiCad origins, ten parts off their centres, and every gate passed."""
+    pcb, _ = _other_tools_file(tmp_path, "SW3,0.0000,0.0000,Top,180.0000")
+    (f,) = _run(tmp_path, pcb).findings
+    assert f.key == "placement:fab/Board_CPL_jlcpcb.csv"
+    assert "SW3 at 180 degrees, not 0" in f.detail
+
+
+def test_another_tools_rounding_and_units_are_no_difference(tmp_path):
+    pcb, _ = _other_tools_file(tmp_path, "SW3,-3.18mm,-1.27mm,T,360")
+    result = _run(tmp_path, pcb)
+    assert result.status == "pass"
+    assert result.evidence == "1 placement file(s) by other tools compared"
+
+
+def _resistor_board(tmp_path, *rows):
+    """R1, R2 and R3, chip resistors at (10, -10), (20, -10) and (30, -10)."""
+    pcb = tmp_path / "b.kicad_pcb"
+    parts = "".join(
+        f'(footprint "Resistor_SMD:R_0603_1608Metric" (layer "F.Cu") (at {x} 10)'
+        f' (property "Reference" "{ref}") (property "LCSC" "C1")'
+        ' (pad "1" smd rect (at -0.8 0) (size 0.8 0.9) (layers "F.Cu"))'
+        ' (pad "2" smd rect (at 0.8 0) (size 0.8 0.9) (layers "F.Cu")))'
+        for ref, x in (("R1", 10), ("R2", 20), ("R3", 30))
+    )
+    pcb.write_text(f"(kicad_pcb (version 20241229) {parts})")
+    path = tmp_path / "cpl_other.csv"
+    path.write_text("\n".join(["Designator,Mid X,Mid Y,Layer,Rotation", *rows]) + "\n")
+    return pcb
+
+
+def test_a_chip_resistor_turned_half_round_is_the_same_resistor(tmp_path):
+    pcb = _resistor_board(
+        tmp_path, "R1,10,-10,Top,180", "R2,20,-10,Top,0", "R3,30,-10,Top,0"
+    )
+    assert _run(tmp_path, pcb).status == "pass"
+    pcb = _resistor_board(
+        tmp_path, "R1,10,-10,Top,90", "R2,20,-10,Top,0", "R3,30,-10,Top,0"
+    )
+    (f,) = _run(tmp_path, pcb).findings
+    assert "R1 at 90 degrees, not 0" in f.detail
+
+
+def test_a_file_measured_from_another_origin_is_judged_in_its_own_frame(tmp_path):
+    pcb = _resistor_board(tmp_path, "R1,0,0,Top,0", "R2,10,0,Top,0", "R3,20,0,Top,0")
+    result = _run(tmp_path, pcb)
+    assert result.status == "pass"
+    assert any("another origin, (-10, 10) mm" in n for n in result.notes)
+    pcb = _resistor_board(tmp_path, "R1,0,0,Top,0", "R2,10,0,Top,0", "R3,20,3,Top,0")
+    (f,) = _run(tmp_path, pcb).findings
+    assert "R3 at (20, 3), not (20, 0)" in f.detail and "R1" not in f.detail
+
+
+def test_a_placement_file_that_cannot_be_read_does_not_pass(tmp_path):
+    for row in ("SW3,left,0,Top,0", "SW3,nan,0,Top,0", "SW3,0,0", "SW3,0,0,Side,0"):
+        pcb, _ = _other_tools_file(tmp_path / row.replace(",", "_"), row)
+        (f,) = _run(pcb.parent, pcb).findings
+        assert "cannot be read as a JLCPCB placement file" in f.detail
+
+
+def test_a_placement_file_kforge_has_no_placement_for_cannot_be_accepted(tmp_path):
+    pcb, path = _other_tools_file(tmp_path, "SW3,0,0,Top,0")
+    pcb.write_text(pcb.read_text().replace("C49234237", "C999999999"))
+    key = f"unchecked:fab/{path.name}"
+    (f,) = _run(
+        tmp_path, pcb, [Override("FAB-PACKAGE", key, "why", "2026-12-30")]
+    ).findings
+    assert f.key == key and "no measured rotation" in f.detail
+
+
+def test_only_jlcpcbs_placement_files_under_this_board_are_read(tmp_path):
+    pcb, path = _other_tools_file(
+        tmp_path, "SW3,x,0,0,0", header="Ref,Val,PosX,PosY,Rot"
+    )
+    assert _run(tmp_path, pcb).status == "na"
+    # A folder below with a board of its own is that board's.
+    path.write_text("Designator,Mid X,Mid Y,Layer,Rotation\nSW3,9,9,Top,90\n")
+    (path.parent / "other.kicad_pcb").write_text(BOARD)
+    assert _run(tmp_path, pcb).status == "na"
+    (path.parent / "other.kicad_pcb").unlink()
+    (tmp_path / "kforge.toml").write_text('[board]\nfab = "pcbway"\n')
+    assert _run(tmp_path, pcb).status == "na"
+
+
+def test_a_placement_file_boards_share_is_not_held_to_either(tmp_path):
+    pcb, _ = _other_tools_file(tmp_path, "SW3,-3.175,-1.27,Top,0")
+    (tmp_path / "c.kicad_pcb").write_text(BOARD)
+    (f,) = _run(tmp_path, pcb).findings
+    assert "several boards share this folder" in f.detail
+
+
+def test_the_record_of_a_placed_order_by_another_tool_can_be_accepted(tmp_path):
+    pcb, path = _other_tools_file(tmp_path, "SW3,0,0,Top,180")
+    accept = Override(
+        "FAB-PACKAGE", f"placement:fab/{path.name}", "ordered as rev A", "2026-12-30"
+    )
+    assert _run(tmp_path, pcb, [accept]).status == "pass"
+
+
+def test_a_centre_taken_a_little_differently_is_no_defect(tmp_path):
+    """A SOT-23's middle is 0.1 mm from EasyEDA's origin. Half an 0201's
+    pad is where a part starts to miss."""
+    others = ("R2,20,-10,Top,0", "R3,30,-10,Top,0")
+    pcb = _resistor_board(tmp_path, "R1,10.1,-10,Top,0", *others)
+    assert _run(tmp_path, pcb).status == "pass"
+    pcb = _resistor_board(tmp_path, "R1,10.2,-10,Top,0", *others)
+    (f,) = _run(tmp_path, pcb).findings
+    assert "R1 at (10.2, -10), not (10, -10)" in f.detail

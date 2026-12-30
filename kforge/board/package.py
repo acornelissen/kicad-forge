@@ -29,16 +29,15 @@ is not taken as current.
 
 from __future__ import annotations
 
-import csv
 import hashlib
 import json
-import math
 import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from kforge import ForgeError, __version__
+from kforge.board.placements import package_moved
 from kforge.config import COPIES, board_config, board_names
 from kforge.facts import load_fab_profile, overlay_root
 
@@ -63,9 +62,6 @@ FAB_SETTINGS = (
     "stiffener_material", "stiffener_thickness_mm",
 )  # fmt: skip
 ROTATION_FACTS = "rotation facts"
-# Two placements closer than this are one, however each was written.
-_SAME_MM = 0.001
-_SAME_DEG = 0.01
 _NOT_SOURCE = {".git", ".venv", ".history", "node_modules"}
 _HOUSE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 
@@ -305,57 +301,6 @@ def packages(repo: Path, pcb: Path) -> list[Package]:
     return found
 
 
-def _placed(rows) -> dict[str, tuple[float, float, str, float]]:
-    """JLCPCB placement rows as {designator: (x, y, layer, angle)}."""
-    return {
-        r["Designator"]: (
-            float(r["Mid X"]), float(r["Mid Y"]), r["Layer"], float(r["Rotation"]),
-        )
-        for r in rows
-    }  # fmt: skip
-
-
-def _placements_moved(cpl: Path, pcb: Path, repo: Path) -> str | None:
-    """How a JLCPCB package's placements differ from the ones kforge would
-    write now, or None. With the board and the repo's own facts as they
-    were, only a fact kforge ships, or how kforge writes the file, can have
-    changed: C49234237 was shipped half a turn round until 0.10.0."""
-    from kforge.board.fab import cpl_rows
-    from kforge.model.from_pcb import load_pcb
-
-    try:
-        with cpl.open(newline="", encoding="utf-8") as f:
-            was = _placed(csv.DictReader(f))
-    except (KeyError, TypeError, ValueError, csv.Error):
-        return f"its {cpl.name} cannot be read as a JLCPCB placement file"
-    try:
-        now = _placed(cpl_rows(load_pcb(pcb), repo))
-    except ForgeError as e:
-        return f"kforge could not write its {cpl.name} now: {e}"
-    said = []
-    for ref in sorted(was.keys() | now.keys()):
-        if ref not in now:
-            said.append(f"{ref} is no longer placed")
-            continue
-        if ref not in was:
-            said.append(f"{ref} is not in it")
-            continue
-        (x, y, side, angle), (nx, ny, nside, nangle) = was[ref], now[ref]
-        if math.hypot(x - nx, y - ny) > _SAME_MM:
-            said.append(f"{ref} at ({x:g}, {y:g}), now ({nx:g}, {ny:g})")
-        if side != nside:
-            said.append(f"{ref} on the {side.lower()}, now the {nside.lower()}")
-        if abs((angle - nangle + 180) % 360 - 180) > _SAME_DEG:
-            said.append(f"{ref} at {angle:g}, now {nangle:g}")
-    if not said:
-        return None
-    more = f"; and {len(said) - 6} more" if len(said) > 6 else ""
-    return (
-        f"kforge places parts otherwise than its {cpl.name} does: "
-        f"{'; '.join(said[:6])}{more}"
-    )
-
-
 def _judge(folder: Path, manifest: dict, pcb: Path, now, repo: Path) -> Package:
     """What is wrong with one recorded package of this board, if anything.
     `now(house)` is the record `board fab` would write now for a house."""
@@ -413,7 +358,7 @@ def _judge(folder: Path, manifest: dict, pcb: Path, now, repo: Path) -> Package:
                     ("stale", f"{', '.join(moved)} changed since it was written")
                 )
             elif manifest["fab"]["vendor"] == "JLCPCB" and PLACEMENTS in listed:
-                other = _placements_moved(folder / PLACEMENTS, pcb, repo)
+                other = package_moved(folder / PLACEMENTS, pcb, repo)
                 if other:
                     problems.append(("stale", other))
     if other_house:

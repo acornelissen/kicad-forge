@@ -231,3 +231,18 @@ def test_the_command_records_nothing_and_says_which_angle_lands(
     assert main(record) == 0
     assert main(args) == 2
     assert "(180) is the angle at which every pad lands" in capsys.readouterr().out
+
+
+def test_the_shipped_tactile_switch_lands_all_four_pads():
+    """C221676. EasyEDA numbers its pads 1 to 4 and KiCad's KMR2 footprint
+    has 1 and 2 twice each. Paired by number, two pads fitted midway
+    between KiCad's, and the origin came out 2.05 mm from the centre."""
+    from kforge.facts import load_rotations
+
+    footprint = "Button_Switch_SMD:SW_Push_1P1T_NO_CK_KMR2"
+    fact = must(load_rotations(None).on("C221676", footprint))
+    assert fact.rotation == 0
+    kicad = {(x, y) for _, x, y in must(fact.pads)}
+    dx, dy = must(fact.origin_dx_mm), must(fact.origin_dy_mm)
+    easyeda = [(2.05, 0.8), (2.05, -0.8), (-2.05, 0.8), (-2.05, -0.8)]
+    assert {(round(x + dx, 2), round(y + dy, 2)) for x, y in easyeda} == kicad

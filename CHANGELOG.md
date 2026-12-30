@@ -35,6 +35,15 @@ sync` and then the gates.
   compares a JLCPCB package's placements with where this kforge puts each
   part, and names those that differ. This can fail a package that passed:
   write it again, or accept it as the record of an order already placed.
+- **FAB-PACKAGE reads JLCPCB placement files other tools wrote.** Any CSV
+  under the board's folder with JLCPCB's columns is compared with where
+  kforge places each part, and the parts that differ are named. IDEN45's
+  own script wrote a file with ten parts off their centres, one by 7.5 mm,
+  and every gate passed. Old packages kept beside a board can fail: accept
+  each as the record of its order.
+- **The C&K KMR2 switch C221676 was placed 2.05 mm off centre.** Its
+  rotation fact had the wrong origin in every release up to 0.10.0. If a
+  package `kforge board fab` wrote has this part, write it again.
 
 ## 0.10.0 (2026-12-30)
 

@@ -1,17 +1,13 @@
 lcsc = "C221676"
 rotation = 0
-measured_by = "derive_cpl_rotations.py (IDEN45 scripts/kicad/)"
-residual_mm = 0.0
-note = "SW1/SW2 CK KMR2 tactile; axis confirmed, 180-symmetric [no numeric residual in source: axis-only fit, 180-symmetric]"
-verified_on = "2026-10-04"
-imported_from = "IDEN45's rotation table"
-# 2026-10-04: rotation re-verified with kforge facts verify-rotation, which
-# also measured where EasyEDA's origin sits in this footprint.
+measured_by = "by position: EasyEDA C221676's four pads against the footprint's"
+residual_mm = 0.0001
+note = "C&K KMR2 tactile switch. EasyEDA numbers the pads 1 to 4 and KiCad has 1 and 2 twice each. Both draw them symmetric about the centre, with one contact along each long side, so at 0 all four pads meet and 180 is the same"
+contradicts = "previous fact: origin -2.05, 0. Pads 1 and 2 were paired by number alone, which put EasyEDA's other two on bare board"
+verified_on = "2026-12-30"
 footprint = "Button_Switch_SMD:SW_Push_1P1T_NO_CK_KMR2"
-origin_dx_mm = -2.05
+origin_dx_mm = 0
 origin_dy_mm = 0
-# 2026-12-09: angle and origin re-measured with kforge facts
-# verify-rotation, unchanged; these are the pads they hold on.
 pads = [
     ["1", -2.05, 0.8],
     ["1", 2.05, 0.8],

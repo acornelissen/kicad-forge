@@ -56,6 +56,20 @@ already placed is accepted with that reason, or moved out of the repo's
 board folders. Write the package on order day, after the last change, and
 upload it only when the fab gate has passed since.
 
+A JLCPCB package is also `stale:` when a rotation fact kforge ships was
+corrected after it was written: the finding names each part and both
+placements.
+
+FAB-PACKAGE reads the placement files other tools wrote as well: any CSV
+under the board's folder with the columns Designator, Mid X, Mid Y, Layer
+and Rotation, on a board whose house is JLCPCB. `placement:<file>` names
+each part more than 0.15 mm, or any angle, from where kforge puts it, and
+each part missing or extra. A file measured from another origin is
+compared in its own frame, with a note that its Gerbers must share it.
+Do not assume kforge is the one that is right: look at both drawings
+(`kforge facts verify-rotation REF`), then correct the file or the fact.
+Old packages kept as the record of an order are accepted with that reason.
+
 One folder, one board's package. `board fab` refuses a folder whose
 `kforge.package.json` names another board, or cannot be read, unless
 given `--force`. `kforge next` sends a board alone in its folder to

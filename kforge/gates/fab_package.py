@@ -25,9 +25,16 @@ board and kforge.toml as they are now:
   - no record at all: a package from before kforge kept one, or made by
     hand, which nothing can vouch for.
 
+It also reads the JLCPCB placement files other tools left under the
+board's folder, any CSV with JLCPCB's columns, and names each part one
+places where kforge would not (kforge.board.placements). IDEN45's T45 v6.2
+package came from its own script, with ten parts at their footprints'
+KiCad origins and not their centres, and passed every gate. Such a file
+that is the record of an order already placed is accepted as that.
+
 A folder is a package when it holds the record or any file `board fab`
 writes, so deleting gerbers.zip leaves an incomplete package, not none.
-It is n/a when the board has no package: writing one is `board fab`'s job,
+It is n/a when the board has neither: writing one is `board fab`'s job,
 and this checks only that one which exists is the board's. A package that
 is the record of an order already placed, and is meant to stay as it was
 sent, or a second package kept for another house on purpose, is accepted
@@ -40,13 +47,21 @@ from __future__ import annotations
 import shlex
 
 from kforge import ForgeError, __version__
-from kforge.board.package import packages
-from kforge.gates.base import Context, Finding, finish, na, unchecked
+from kforge.board.package import packages, record
+from kforge.board.placements import judge, other_files, placed_now
+from kforge.gates.base import (
+    UNCHECKED_KEY,
+    Context,
+    Finding,
+    finish,
+    na,
+    unchecked,
+)
 
 
 class FabPackage:
     id = "FAB-PACKAGE"
-    what = "the fab package on disk is whole, and was written from the board and its fab settings as they are now"
+    what = "each fab package is whole and this board's as it is now, and each JLCPCB placement file puts parts right"
     stages = frozenset({"fab"})
     origin = (
         "a package left on disk after the board changed looks like a current "
@@ -58,9 +73,10 @@ class FabPackage:
             return na(self, "no pcb")
         try:
             found = packages(ctx.repo, ctx.pcb)
+            others = self._others(ctx, [p.folder for p in found])
         except (ForgeError, OSError) as e:
             return unchecked(self, f"the fab packages could not be compared: {e}")
-        if not found:
+        if not found and not others:
             return na(self, "no fab package for this board in the repo")
 
         def where(folder):
@@ -142,13 +158,82 @@ class FabPackage:
                         + fab,
                     )
                 )
-        current = sum(1 for p in found if p.state == "current")
+        said = []
+        if found:
+            current = sum(1 for p in found if p.state == "current")
+            said.append(
+                f"{len(found)} package(s) for this board, {current} written from "
+                "it as it is now"
+            )
+        if others:
+            wrong, more = self._judge_others(ctx, others, where, shared)
+            findings += wrong
+            notes += more
+            said.append(f"{len(others)} placement file(s) by other tools compared")
         return finish(
             self,
             ctx,
             findings,
-            f"{len(found)} package(s) for this board, {current} written from it "
-            "as it is now",
+            "; ".join(said),
             notes=notes,
             warnings=warnings,
         )
+
+    def _others(self, ctx: Context, folders: list) -> list:
+        """The placement files other tools wrote for this board. Only
+        JLCPCB places by EasyEDA's footprints, so another house's file,
+        which can have the same columns, is not held to them."""
+        assert ctx.pcb is not None
+        if record(ctx.repo, ctx.pcb)["fab"]["vendor"] != "JLCPCB":
+            return []
+        return other_files(ctx.pcb.resolve(), folders)
+
+    def _judge_others(self, ctx: Context, files: list, where, shared: bool):
+        assert ctx.pcb is not None
+        findings, notes = [], []
+        if shared:
+            # Whose each is cannot be told from the file, and held to the
+            # wrong board every part in it is out of place.
+            names = ", ".join(where(f) for f in files)
+            return [
+                Finding(
+                    key=f"no-record:{where(f)}",
+                    detail=(
+                        f"{names}: several boards share this folder, and a "
+                        "placement file does not say which it is for. Write "
+                        "each board's package with kforge board fab, or keep "
+                        "each board in a folder of its own"
+                    ),
+                )
+                for f in files[:1]
+            ], notes
+        try:
+            now, either_way = placed_now(ctx.pcb, ctx.repo)
+        except ForgeError as e:
+            return [
+                Finding(
+                    key=f"{UNCHECKED_KEY}:{where(f)}",
+                    detail=f"{where(f)} cannot be compared with the board: {e}",
+                )
+                for f in files
+            ], notes
+        for f in files:
+            j = judge(f, now, either_way)
+            if j.problem:
+                findings.append(
+                    Finding(
+                        key=f"placement:{where(f)}",
+                        detail=(
+                            f"{where(f)}: {j.problem}. Correct it, or write the "
+                            "package with kforge board fab; accept it if it is "
+                            "the record of an order already placed"
+                        ),
+                    )
+                )
+            if j.moved:
+                notes.append(
+                    f"{where(f)} is measured from another origin, "
+                    f"({j.moved[0]:g}, {j.moved[1]:g}) mm from the board file's: "
+                    "its Gerbers and drill files must be plotted from the same one"
+                )
+        return findings, notes
