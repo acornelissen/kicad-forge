@@ -1,0 +1,24 @@
+manufacturer = "Nexperia"
+mpn = "74HCT125PW,118"
+lcsc = "C131316"
+source = "Nexperia 74HC125; 74HCT125 datasheet Rev. 8 (22 February 2024)"
+verified_on = "2026-12-30"
+
+# TSSOP14 (SOT402-1), Table 2 on p2: nOE 1, 4, 10, 13; nA 2, 5, 9, 12;
+# nY 3, 6, 8, 11; GND 7; VCC 14. An output may be left open. The datasheet
+# asks for no capacitor by value.
+
+[[require]]
+pins = ["14"]
+connected = true
+why = "VCC, 4.5 to 5.5 V for the 74HCT125: Table 2 p2, Table 5 p3"
+
+[[require]]
+pins = ["7"]
+connected = true
+why = "GND, 0 V: Table 2 p2"
+
+[[require]]
+pins = ["1", "4", "10", "13", "2", "5", "9", "12"]
+connected = true
+why = "output enables and data inputs, each to be between 0 V and VCC, so an unused gate's are tied: Table 2 p2, Table 5 p3"

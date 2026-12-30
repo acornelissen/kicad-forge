@@ -30,7 +30,9 @@ such a part can still be bought. A distributor that cannot be asked
 leaves unchecked each part the others do not settle.
 With [board] build_qty, stock is judged for that many boards: a JLCPCB
 part fails when LCSC holds fewer than build_qty times the parts that
-carry it, and a part whose fullest distributor shelf is that short is
+carry it, or fewer than one board needs when build_qty is not set
+(maintainer's decision, 2026-12-30: T45 6.2 passed with 1 of a
+discontinued LED on the shelf and 4 on the board), and a part whose fullest distributor shelf is that short is
 named in the evidence, as an empty one is (maintainer's decision,
 2026-12-28). Without credentials the evidence says stock was not
 checked - never a pass that reads as one.
@@ -107,15 +109,15 @@ class SrcLive:
                 return Finding(key=lcsc, detail=f"{lcsc}: not in JLCPCB catalogue")
             if s.stock == 0:
                 return Finding(key=lcsc, detail=f"{lcsc}: 0 in stock")
-            if build is not None:
-                refs = sorted(refs_of[lcsc])
-                need = build * len(refs)
-                if s.stock < need:
-                    return Finding(
-                        key=lcsc,
-                        detail=f"{lcsc}: {s.stock} in stock, and a build of {build} "
-                        f"needs {need} ({', '.join(refs)})",
-                    )
+            refs = sorted(refs_of[lcsc])
+            need = (build or 1) * len(refs)
+            if s.stock < need:
+                whose = "one board" if build is None else f"a build of {build}"
+                return Finding(
+                    key=lcsc,
+                    detail=f"{lcsc}: {s.stock} in stock, and {whose} "
+                    f"needs {need} ({', '.join(refs)})",
+                )
             return None
 
         if lcscs:
@@ -138,7 +140,12 @@ class SrcLive:
         now = datetime.datetime.now(tz=datetime.UTC)
         evidence = (
             f"{n} parts checked live at {now:%Y-%m-%d %H:%M} UTC, "
-            f"{len(no_lcsc)} with no LCSC number; " + _depth_said(build)
+            f"{len(no_lcsc)} with no LCSC number; "
+            + (
+                f"stock judged for one board: set [board] {BUILD_KEY} for more"
+                if build is None
+                else _depth_said(build)
+            )
         )
         return finish(self, ctx, findings, evidence)
 

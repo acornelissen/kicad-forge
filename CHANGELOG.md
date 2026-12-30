@@ -12,6 +12,19 @@ sync` and then the gates.
 
 ## Unreleased
 
+This can fail a board 0.11.0 passed: one with a JLCPCB part that has too
+few on the shelf for a single board.
+
+- **SRC-LIVE fails a JLCPCB part with less stock than one board needs.**
+  With no `build_qty` set, any stock above zero passed. T45 6.2 passed with
+  1 left of a discontinued LED it carries 4 of. Set `[board] build_qty` to
+  judge the shelf for more than one board, as before. Nothing changes for a
+  house that buys by MPN.
+
+- **Facts for three parts.** Datasheet requirements for the ADM2587E
+  isolated RS-485 transceiver, the 74HCT125PW buffer and the WS2812B-V6
+  LED, and the LED's rotation.
+
 - **PCB-PLACE no longer reports a pour island as having no via when a via's
   ring overlaps it.** It looked only at the via's centre. On T45 6.2 the
   copper round a pad ended 0.01 mm short of the centre of the via in that

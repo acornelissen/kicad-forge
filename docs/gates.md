@@ -120,14 +120,15 @@ FAB-DFM, FAB-FLEX, FAB-PANEL and FAB-TABS already run at layout.
 | FAB-GOLDEN | | | yes | every net in the golden netlist is complete |
 | FAB-PACKAGE | | | yes | each fab package is whole and this board's as it is now, and each JLCPCB placement file puts parts right |
 | FAB-ERC | | | yes | KiCad's electrical rules check passes, with every net's other end drawn |
-| SRC-LIVE | | | yes | every part to be bought is in stock at JLCPCB right now, enough for the build when `build_qty` is set; for a house buying by MPN, each part has an MPN and, a distributor with credentials set (Mouser, DigiKey) lists it, and not every one as Obsolete |
+| SRC-LIVE | | | yes | every part to be bought is in stock at JLCPCB right now, enough for one board or for `build_qty` of them; for a house buying by MPN, each part has an MPN and, a distributor with credentials set (Mouser, DigiKey) lists it, and not every one as Obsolete |
 | HARNESS-SYNC | | | yes | the rules kforge generated into CLAUDE.md and mise.toml are this version's |
 
 SRC-LIVE checks stock, never price. It asks JLCPCB's parts search by
 LCSC number at gate time, so a part that sold out since you chose it
-fails. A part with no LCSC number fails too. Set `build_qty` under
-`[board]` and a part also fails when the shelf holds fewer than the build
-needs: 2 resistors sharing an LCSC number on a build of 50 need 100.
+fails, as does one with fewer on the shelf than one board needs. A part
+with no LCSC number fails too. Set `build_qty` under `[board]` to judge
+the shelf for that many boards: 2 resistors sharing an LCSC number on a
+build of 50 need 100.
 
 ## Accepting a finding
 

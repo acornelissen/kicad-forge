@@ -1,0 +1,24 @@
+manufacturer = "Worldsemi"
+mpn = "WS2812B-V6"
+lcsc = "C52917433"
+source = "Worldsemi WS2812B-V6 datasheet V1.1 (21 October 2025)"
+verified_on = "2026-12-30"
+
+# 5050 package, PIN Function table on p2: 1 VDD, 2 DOUT, 3 VSS, 4 DIN. The
+# part needs no capacitor or other external component (Features, p1), and
+# DOUT and DIN may be swapped (p2). The last LED of a chain leaves DOUT open.
+
+[[require]]
+pins = ["1"]
+connected = true
+why = "VDD, the power supply: PIN Function p2"
+
+[[require]]
+pins = ["3"]
+connected = true
+why = "VSS, data and power ground: PIN Function p2"
+
+[[require]]
+pins = ["4"]
+connected = true
+why = "DIN, the control data input: PIN Function p2"

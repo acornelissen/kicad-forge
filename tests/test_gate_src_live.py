@@ -368,10 +368,23 @@ def test_a_shelf_that_covers_the_build_passes(tmp_path):
     assert r.status == "pass", r.findings
 
 
-def test_without_a_build_qty_any_stock_passes_and_the_evidence_says_so(tmp_path):
+# Maintainer's decision, 2026-12-30, in place of "any stock passes": with no
+# build_qty the shelf must hold one board's worth. T45 6.2 passed with 1 of a
+# discontinued LED on the shelf and 4 of it on the board.
+
+
+def test_without_a_build_qty_a_shelf_short_of_one_board_fails(tmp_path):
     r = _build(tmp_path, {"C25804": 1, "C404": 1})
+    assert [f.key for f in r.findings] == ["C25804"]
+    assert r.findings[0].detail == (
+        "C25804: 1 in stock, and one board needs 2 (R1, R2)"
+    )
+
+
+def test_without_a_build_qty_one_boards_worth_passes_and_the_evidence_says_so(tmp_path):
+    r = _build(tmp_path, {"C25804": 2, "C404": 1})
     assert r.status == "pass", r.findings
-    assert "build_qty" in r.evidence
+    assert "for one board" in r.evidence and "build_qty" in r.evidence
 
 
 @pytest.mark.parametrize("value", ["0", "-3", "2.5", '"50"', "true"])

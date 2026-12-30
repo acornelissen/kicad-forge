@@ -1,0 +1,14 @@
+lcsc = "C52917433"
+rotation = 0
+measured_by = "kforge facts verify-rotation"
+residual_mm = 0.112
+footprint = "LED_SMD:LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm"
+verified_on = "2026-12-30"
+origin_dx_mm = 0.0
+origin_dy_mm = 0.0
+pads = [
+    ["1", -2.45, 1.65],
+    ["2", -2.45, -1.65],
+    ["3", 2.45, -1.65],
+    ["4", 2.45, 1.65],
+]

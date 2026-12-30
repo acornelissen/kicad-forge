@@ -1,0 +1,69 @@
+manufacturer = "Analog Devices"
+mpn = "ADM2587EBRWZ-REEL7"
+lcsc = "C12081"
+source = "Analog Devices ADM2582E/ADM2587E datasheet Rev. C (June 2011)"
+verified_on = "2026-12-30"
+
+# RW-20 package (20-lead wide SOIC), Table 10 on p7: 2 and 8 VCC; 1, 3, 9
+# and 10 GND1; 4 RxD; 5 RE, active low; 6 DE; 7 TxD; 12 VISOOUT; 19 VISOIN;
+# 11, 14, 16 and 20 GND2; 13 Y, 15 Z, 17 B, 18 A.
+#
+# Not rules, because none of the checks can state them: VISOOUT must reach
+# VISOIN on the board, straight or through a ferrite bead. No rule for RxD,
+# an output, or for Y, Z, A and B, which a receive-only or transmit-only
+# node leaves unused.
+
+[[require]]
+pins = ["2"]
+cap = { min_uf = 0.1, to = "1" }
+why = "VCC: a 0.1 uF decoupling capacitor between pin 2 and pin 1: Table 10 p7"
+
+[[require]]
+pins = ["2"]
+cap = { min_uf = 0.01, to = "1" }
+why = "VCC: a 0.01 uF decoupling capacitor between pin 2 and pin 1: Table 10 p7"
+
+[[require]]
+pins = ["8"]
+cap = { min_uf = 10.0, to = "9" }
+why = "VCC: a 10 uF capacitor between pin 8 and pin 9: Table 10 p7"
+
+[[require]]
+pins = ["8"]
+cap = { min_uf = 0.1, to = "9" }
+why = "VCC: a 0.1 uF decoupling capacitor between pin 8 and pin 9: Table 10 p7"
+
+[[require]]
+pins = ["12"]
+cap = { min_uf = 10.0, to = "11" }
+why = "VISOOUT: a 10 uF reservoir capacitor between pin 12 and pin 11: Table 10 p7"
+
+[[require]]
+pins = ["12"]
+cap = { min_uf = 0.1, to = "11" }
+why = "VISOOUT: a 0.1 uF decoupling capacitor between pin 12 and pin 11: Table 10 p7"
+
+[[require]]
+pins = ["19"]
+cap = { min_uf = 0.1, to = "20" }
+why = "VISOIN: a 0.1 uF decoupling capacitor between pin 19 and pin 20: Table 10 p7"
+
+[[require]]
+pins = ["19"]
+cap = { min_uf = 0.01, to = "20" }
+why = "VISOIN: a 0.01 uF decoupling capacitor between pin 19 and pin 20: Table 10 p7"
+
+[[require]]
+pins = ["1", "3", "9", "10"]
+connected = true
+why = "GND1, the logic side's ground: Table 10 p7"
+
+[[require]]
+pins = ["11", "14", "16", "20"]
+connected = true
+why = "GND2, the bus side's ground: Table 10 p7"
+
+[[require]]
+pins = ["5", "6", "7"]
+connected = true
+why = "RE, DE and TxD are logic inputs that set the receiver, the driver and the data, and need a defined level: Table 10 p7"

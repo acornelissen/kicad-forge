@@ -87,6 +87,9 @@ name = "Texas Instruments"
 name = "Vishay Intertechnology"
 aliases = ["Vishay Intertech", "Vishay Siliconix", "Vishay"]
 
+[Worldsemi]
+name = "Worldsemi"
+
 [Yageo]
 name = "Yageo"
 
