@@ -564,6 +564,10 @@ def _describe(proto, d: dict) -> None:
             pad = bt.Pad()
             any_.Unpack(pad)
             pad.net.name = nets.get(pad.number, "")
+            if pad.number in d["solid"]:
+                pad.pad_stack.zone_settings.zone_connection = (
+                    bt.ZoneConnectionStyle.ZCS_FULL
+                )
             any_.Pack(pad)
         if d["no_model"] and any_.Is(bt.Footprint3DModel.DESCRIPTOR):
             continue
@@ -727,6 +731,7 @@ def _zone(e: dict):
     c = p.copper_settings
     c.net.name = e["net"]
     c.clearance.value_nm = int(e["clearance"])
+    c.min_thickness.value_nm = int(e["min_width"])
     c.connection.zone_connection = (
         bt.ZoneConnectionStyle.ZCS_FULL
         if e["full_pads"]

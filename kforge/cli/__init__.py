@@ -1604,6 +1604,11 @@ def _add_board_subcommand(subparsers) -> None:
         help="leave this part's 3D model out: for a library footprint whose model"
         " its library does not ship; repeatable, pass on every sync",
     )
+    bsync.add_argument(
+        "--repo", default=".",
+        help="board repo, for its kforge.toml: [board.pour] sets how zones and"
+        " pours are filled",
+    )  # fmt: skip
     bsync.add_argument("--copper-layers", type=int, help="for a new board only")
     bsync.add_argument(
         "--thickness", type=float, help="board thickness in mm, new board only"
@@ -2052,8 +2057,13 @@ def _cmd_board_sync(args: argparse.Namespace) -> int:
     import tempfile
 
     from kforge.board import sync
+    from kforge.board.pour import TABLE, pour_config
+    from kforge.config import board_config, board_names
     from kforge.kicad import export_netlist
 
+    repo = Path(args.repo)
+    names = board_names(repo, Path(args.pcb))
+    pour = pour_config(board_config(repo, names).get(TABLE))
     layer_map = {}
     for item in args.layer or ["OUTLINE=Edge.Cuts"]:
         dxf, sep, kicad = item.partition("=")
@@ -2082,6 +2092,7 @@ def _cmd_board_sync(args: argparse.Namespace) -> int:
             parts_keepouts=args.parts_keepout,
             pours=_read_pours([Path(p) for p in args.pours]),
             no_model=args.no_model,
+            pour=pour,
         )
     for label, refs in (
         ("added", report.added),

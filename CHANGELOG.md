@@ -12,6 +12,16 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **`[board.pour]` sets how `board sync` fills its zones.** Clearance,
+  minimum width, thermal gap and spoke were fixed at 0.25 mm. ICARUS Rev B,
+  routed at 0.10 mm, got ground copper in 24% of the ring round a QFN-60's
+  exposed pad and needed a script of its own after every sync. The table
+  sets each for every zone, `[board.pour.nets.NET]` for one net, and `solid`
+  names pads joined whole. Without it nothing changes, except that a kforge
+  zone whose minimum width was changed by hand in KiCad now goes back to the
+  setting at the next sync, as its other settings already did. `board sync`
+  takes `--repo` to find the file.
+
 ## 0.10.0 (2026-12-30)
 
 A new gate, FAB-TABS, and a corrected rotation: the Cherry MX switch

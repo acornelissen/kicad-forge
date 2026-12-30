@@ -148,6 +148,11 @@ def _net(node: Node | None, names: dict[str, str]) -> str | None:
     return name or None
 
 
+def footprint_lands(fp: Node) -> tuple[Land, ...]:
+    """A library footprint's pads, in its own frame and on no net."""
+    return _lands(fp, {})
+
+
 def _lands(fp: Node, names: dict[str, str]) -> tuple[Land, ...]:
     out = []
     for pad in fp.all("pad"):

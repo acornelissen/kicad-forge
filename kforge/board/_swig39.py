@@ -88,6 +88,8 @@ def _describe(board, fp, d):
     fp.SetExcludedFromPosFiles(bool(d["out_of_pos"]))
     nets = dict(d["pads"])
     for pad in fp.Pads():
+        if pad.GetNumber() in d["solid"]:
+            pad.SetLocalZoneConnection(pcbnew.ZONE_CONNECTION_FULL)
         name = nets.get(pad.GetNumber())
         if name:
             net = board.FindNet(name)
@@ -234,6 +236,7 @@ def _add_zone(board, z):
             raise SystemExit("no net " + z["net"] + " for " + z["name"])
         zone.SetNet(net)
         zone.SetLocalClearance(int(z["clearance"]))
+        zone.SetMinThickness(int(z["min_width"]))
         zone.SetThermalReliefGap(int(z["thermal_gap"]))
         zone.SetThermalReliefSpokeWidth(int(z["spoke"]))
     board.Add(zone)

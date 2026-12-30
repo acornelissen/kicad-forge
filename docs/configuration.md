@@ -142,6 +142,43 @@ These keys go under `[board]`, or under `[boards.<name>]` for one board.
 | `panel.edge_keepout_mm` | FAB-PANEL | The band along the edge that depaneling needs kept clear. |
 | `stiffener_layer`, `stiffener_side`, `stiffener_material`, `stiffener_thickness_mm` | FAB-FLEX, `kforge board fab` | A flex board's stiffener: the user layer it is drawn on, the side it is bonded to (`"F"` or `"B"`), and a material and thickness the house lists. |
 
+## `[board.pour]`
+
+`kforge board sync` fills the zones it draws, `--zone` planes and
+`--pours` alike, at 0.25 mm for each setting below. On a board routed
+with finer tracks that leaves no copper between them. Set it here, and
+every sync pours the same way. Every key is optional:
+
+```toml
+[board.pour]
+clearance_mm = 0.1               # to other nets' copper
+min_width_mm = 0.1               # the narrowest strip the fill keeps
+thermal_gap_mm = 0.15            # round a pad joined by spokes
+spoke_mm = 0.2                   # each spoke's width; at least min_width_mm
+solid = ["U1", "J2:3"]           # pads joined whole, not by spokes
+
+[board.pour.nets."+5V"]          # one net's own, over the ones above
+clearance_mm = 0.3
+```
+
+- KiCad keeps the larger of a zone's clearance and the net classes', so
+  `clearance_mm` below the net class's has no effect on its own. Lower the
+  net class too.
+- Keep `clearance_mm` and `min_width_mm` at or above what the fab house
+  can make.
+- In `solid`, a part's name means its exposed pads, found as `via_in_pad`
+  finds them below; `"J2:3"` names one pad. A joined pad is harder to
+  solder and rework by hand.
+- Taking a pad out of `solid` leaves it joined on the board, since that may
+  also be someone's choice in KiCad. `kforge board sync --refresh` reloads
+  the footprints and gives each pad its library's setting.
+- A net or part the netlist does not have is refused. Put settings for one
+  board of several under `[boards.<name>.pour]`, which replaces
+  `[board.pour]` whole.
+
+`board sync` reads `kforge.toml` from the current folder; pass `--repo`
+when it is elsewhere.
+
 ## `[board.grid_route]`
 
 `kforge board route --engine grid --pcb b.kicad_pcb` routes with kforge's

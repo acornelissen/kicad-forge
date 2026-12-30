@@ -163,9 +163,9 @@ before routing a board.
   0.10 mm: a QFN-60's exposed pad had ground copper in 24% of the ring round
   it. A heat model put that pad 118 C over ambient at 0.59 W; re-poured at
   0.10 mm and joined solidly it was about 81 C, while nine vias in the pad
-  were worth about 4 C. Set the zone's clearance, minimum width and relief
-  after the sync, and look at the ring round each exposed pad, not only at
-  its via count.
+  were worth about 4 C. Set `[board.pour]` in kforge.toml (kforge up to
+  0.10.0 has no such table: set the zone after the sync), and look at the
+  ring round each exposed pad, not only at its via count.
 - **A router that breaks ties by input order needs its input sorted**
   (2026-12-29). KiCad saves tracks in the order of their random UUIDs, so two
   builds of one board gave a home-made grid router the same copper in a

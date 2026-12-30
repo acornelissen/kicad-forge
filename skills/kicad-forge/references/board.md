@@ -56,6 +56,13 @@ are named `kforge:...` and replaced on each sync. `--power-layer In1.Cu` types
 a plane layer as power, which the Specctra export marks `(type power)`: without
 it Freerouting routes signals across the planes and cuts them into islands.
 
+`[board.pour]` in kforge.toml sets how both are filled: clearance, minimum
+width, thermal gap and spoke, by net where one differs, and `solid`, the
+pads joined whole. The default is 0.25 mm each: on a board with finer tracks
+set it before the first sync, and see that the net classes' clearance is as
+low, since KiCad keeps the larger. Run the sync from the repo's root, or pass
+`--repo`: from elsewhere it finds no kforge.toml and pours at the default.
+
 `--pours pours.toml` draws a net's copper where the router's tracks fall
 short, such as a battery path: each `[[pour]]` is a `net`, its `layers` and
 an `outline` of points in the outline drawing's frame. It sits above the

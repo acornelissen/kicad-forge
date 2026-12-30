@@ -437,6 +437,73 @@ def test_planes_fill_and_keepouts_block_copper(tmp_path):
 
 
 @pytest.mark.kicad
+def test_pours_are_filled_as_kforge_toml_sets_them(tmp_path):
+    """ICARUS Rev B's 0.10 mm tracks left no room for a 0.25 mm pour, and
+    it needed a script of its own after every sync (2026-12-29). The table
+    sets each zone, a net's own over the rest, and joins named pads whole.
+    A second sync finds nothing to change."""
+    from kforge.board.pour import pour_config
+
+    pcb = tmp_path / "small.kicad_pcb"
+    kw: dict[str, Any] = {
+        "outline": OUTLINE,
+        "layer_map": {"OUTLINE": "Edge.Cuts"},
+        "zones": {"GND": "F.Cu", "+5V": "B.Cu"},
+        "pour": pour_config(
+            {
+                "clearance_mm": 0.1, "min_width_mm": 0.11, "thermal_gap_mm": 0.12,
+                "spoke_mm": 0.2, "solid": ["U1:1"],
+                "nets": {"+5V": {"clearance_mm": 0.3}},
+            }
+        ),
+    }  # fmt: skip
+    sync(SMALL, pcb, **kw)
+    first = pcb.read_bytes()
+    sync(SMALL, pcb, **kw)
+    assert pcb.read_bytes() == first
+    text = pcb.read_text()
+    for net, clearance in (("GND", "0.1"), ("+5V", "0.3")):
+        at = text.index(f'(name "kforge:plane:{net}")')
+        zone = text[at : text.index("(polygon", at)]
+        assert f"(clearance {clearance})" in zone
+        assert "(min_thickness 0.11)" in zone
+        assert "(thermal_gap 0.12)" in zone
+        assert "(thermal_bridge_width 0.2)" in zone
+    assert text.count("(zone_connect 2)") == 1
+    # The reload is what gives the pad back its library's own join.
+    kw["pour"] = None
+    sync(SMALL, pcb, refresh=True, **kw)
+    assert "(zone_connect 2)" not in pcb.read_text()
+
+
+@pytest.mark.kicad
+def test_board_sync_reads_the_boards_own_pour_table(tmp_path, capsys):
+    """[boards.<name>.pour] stands in for [board.pour] on that board."""
+    from kforge.cli import main
+
+    (tmp_path / "main").mkdir()
+    pcb = tmp_path / "main" / "small.kicad_pcb"
+    (tmp_path / "kforge.toml").write_text(
+        "[board.pour]\nclearance_mm = 0.4\n[boards.main.pour]\nclearance_mm = 0.15\n"
+    )
+    args = ["board", "sync", "--netlist", str(SMALL), "--pcb", str(pcb),
+            "--outline", str(OUTLINE), "--zone", "GND=B.Cu",
+            "--repo", str(tmp_path)]  # fmt: skip
+    assert main(args) == 0
+    text = pcb.read_text()
+    assert "(clearance 0.15)" in text[text.index('(name "kforge:plane:GND")') :]
+
+
+def test_a_pour_setting_for_a_net_the_netlist_lacks_is_refused(tmp_path):
+    from kforge.board.pour import pour_config
+
+    pcb = tmp_path / "small.kicad_pcb"
+    with pytest.raises(ForgeError, match="nets names GDN"):
+        sync(SMALL, pcb, pour=pour_config({"nets": {"GDN": {"clearance_mm": 0.1}}}))
+    assert not pcb.exists()
+
+
+@pytest.mark.kicad
 def test_pours_fill_a_drawn_outline_above_the_planes(tmp_path):
     """pours draws a net's copper over an outline of its own, in the
     outline drawing's frame: the battery path's pour between a connector

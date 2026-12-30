@@ -29,10 +29,12 @@ import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from kforge import ForgeError
 from kforge.board.dxf import read_dxf
+from kforge.board.pour import WHERE as POUR
+from kforge.board.pour import PourConfig, solid_pads
 from kforge.board.project import keep_frame, kept_frame
 from kforge.config import env
 from kforge.kicad import library_dir, refill_zones
@@ -298,12 +300,6 @@ def _outline_plan(outline: Path, layer_map: dict[str, str]) -> tuple[list[dict],
     return shapes, max(ys)
 
 
-# Plane pour settings. pcbnew's defaults are 0.5 mm each, coarse for 0.4 mm
-# pitch parts: on dyad.ink's main board they left GND fill joined to tracks
-# by necks under 0.1 mm, and thermals with room for one spoke.
-PLANE_POUR_MM = {"clearance_mm": 0.25, "thermal_gap_mm": 0.25, "spoke_mm": 0.25}
-
-
 def sync(
     netlist: Path,
     pcb: Path,
@@ -320,6 +316,7 @@ def sync(
     parts_keepouts: list[str] | None = None,
     pours: list[dict] | None = None,
     no_model: list[str] | None = None,
+    pour: PourConfig | None = None,
 ) -> SyncReport:
     """Make pcb match netlist: add, replace and remove footprints, set every
     pad's net, redraw the mapped outline layers, and apply placements.
@@ -347,13 +344,16 @@ def sync(
     (KiCad 10.0.9 has none for its own HRO USB-C receptacle). Pass it on
     every sync: a part synced without it again gets its model back only
     when its footprint is reloaded.
+    pour is how zones and pours are filled, and the pads they join whole
+    (kforge.board.pour); None takes kforge's defaults. A pad once joined
+    whole stays so until its footprint is reloaded.
     Raises ForgeError, before writing anything, on a footprint no library
     has or a placement for a part the netlist does not have.
     """
-    for pour in pours or []:
-        if len(pour.get("outline", [])) < 3:
+    for drawn in pours or []:
+        if len(drawn.get("outline", [])) < 3:
             raise ForgeError(
-                f"pour {pour.get('net')!r}: its outline needs at least three points"
+                f"pour {drawn.get('net')!r}: its outline needs at least three points"
             )
     pcb = Path(pcb)
     nl = load_netlist_file(Path(netlist))
@@ -361,7 +361,7 @@ def sync(
     if unknown:
         raise ForgeError(f"--no-model names parts the netlist does not have: {unknown}")
     libs = footprint_libraries(pcb)
-    components = []
+    components: list[dict[str, Any]] = []
     for ref, c in sorted(nl.components.items()):
         if ref.startswith("#") or c.exclude_from_board or not c.footprint:
             continue
@@ -397,6 +397,13 @@ def sync(
         raise ForgeError(f"placements name parts the netlist does not have: {unknown}")
     for c in components:
         c["no_model"] = c["ref"] in set(no_model or [])
+    pour = pour or PourConfig()
+    unknown = sorted(set(pour.nets) - {net.name for net in nl.nets})
+    if unknown:
+        raise ForgeError(
+            f"{POUR}: nets names {', '.join(unknown)}, which the netlist does not "
+            "have; settings for one board go under [boards.<name>.pour]"
+        )
     pads: dict[str, dict[str, str]] = {}
     # unconnected-(...) nets included: KiCad's parity check expects a free
     # pin to carry its own.
@@ -404,6 +411,9 @@ def sync(
         for ref, pin in net.nodes:
             if ref in refs:
                 pads.setdefault(ref, {})[pin] = net.name
+    solid = solid_pads(pour.solid, components, pads)
+    for c in components:
+        c["solid"] = solid.get(c["ref"], ())
     shapes: list[dict] = []
     height = 0.0
     areas: list[dict] = []
@@ -419,7 +429,7 @@ def sync(
                     "net": net,
                     "layer": layer,
                     "box": _box(edge),
-                    **PLANE_POUR_MM,
+                    **pour.of(net),
                 }
             )
         for dxf_layer in keepouts or []:
@@ -444,17 +454,17 @@ def sync(
                         "points": [list(p) for p in _loop_points(loop)],
                     }
                 )
-        for pour in pours or []:
-            pts = [tuple(float(v) for v in p) for p in pour["outline"]]
+        for drawn in pours or []:
+            pts = [tuple(float(v) for v in p) for p in drawn["outline"]]
             xs, ys = [p[0] for p in pts], [p[1] for p in pts]
             areas.append(
                 {
                     "kind": "pour",
-                    "net": pour["net"],
-                    "layer": ",".join(pour["layers"]),
+                    "net": drawn["net"],
+                    "layer": ",".join(drawn["layers"]),
                     "box": (min(xs), min(ys), max(xs), max(ys)),
                     "points": [list(p) for p in pts],
-                    **PLANE_POUR_MM,
+                    **pour.of(drawn["net"]),
                 }
             )
     elif zones or keepouts or parts_keepouts or pours:

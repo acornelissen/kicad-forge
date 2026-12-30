@@ -87,7 +87,8 @@ class Describe:
     reference and value, its fields (hidden, as KiCad's own Update PCB has
     them), the schematic symbol it is (path "" leaves that as it is), its
     exclusions, each pad's net by pad number (a pad not named is on none),
-    and whether it keeps its 3D models."""
+    whether it keeps its 3D models, and the pads, by number, a pour joins
+    whole whatever the zone says (a pad not named is left as it is)."""
 
     ref: str
     value: str
@@ -100,6 +101,7 @@ class Describe:
     out_of_pos: bool
     pads: tuple[tuple[str, str], ...]
     no_model: bool
+    solid: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -174,6 +176,7 @@ class AddZone:
     priority: int = 0
     full_pads: bool = False  # pads joined whole, not by thermal spokes
     clearance: int = 0
+    min_width: int = 0  # the narrowest strip the fill keeps
     thermal_gap: int = 0
     spoke: int = 0
     rule_area: bool = False

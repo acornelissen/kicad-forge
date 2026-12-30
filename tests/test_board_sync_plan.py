@@ -93,7 +93,8 @@ SQUARE = [
 ]
 GND_PLANE = {
     "kind": "plane", "net": "GND", "layer": "In1.Cu", "box": [0, 0, 40, 30],
-    "clearance_mm": 0.25, "thermal_gap_mm": 0.25, "spoke_mm": 0.25,
+    "clearance_mm": 0.25, "min_width_mm": 0.25, "thermal_gap_mm": 0.25,
+    "spoke_mm": 0.25,
 }  # fmt: skip
 
 
@@ -169,7 +170,8 @@ def test_a_new_board_is_made_whole(tmp_path):
         name="kforge:plane:GND", layers=("In1.Cu",),
         points=((20_000_000, 38_000_000), (60_000_000, 38_000_000),
                 (60_000_000, 8_000_000), (20_000_000, 8_000_000)),
-        net="GND", clearance=250_000, thermal_gap=250_000, spoke=250_000,
+        net="GND", clearance=250_000, min_width=250_000, thermal_gap=250_000,
+        spoke=250_000,
     )  # fmt: skip
     assert p.frame == (20_000_000, 38_000_000)
 
@@ -284,6 +286,31 @@ def test_kforges_zones_are_redrawn_when_they_are_not_what_the_sync_asks(tmp_path
     # A zone no longer asked for is taken out.
     p = plan_sync(_plan(tmp_path, [_part(lib, "R1")], areas=[]))
     assert p.zones == [Remove(("a0000000-0000-4000-8000-000000000001",))]
+
+
+def test_a_plane_poured_at_another_minimum_width_is_redrawn(tmp_path):
+    lib = _lib(tmp_path)
+    _board(tmp_path)
+    finer = {**GND_PLANE, "min_width_mm": 0.1}
+    p = plan_sync(_plan(tmp_path, [_part(lib, "R1")], areas=[finer]))
+    redrawn = p.zones[1]
+    assert isinstance(redrawn, AddZone) and redrawn.min_width == 100_000
+
+
+def test_a_pad_to_join_whole_is_set_once_and_never_unset(tmp_path):
+    """A pad joined whole on the board and not named may be someone's own
+    choice in KiCad, so the sync leaves it."""
+    lib = _lib(tmp_path)
+    _board(tmp_path)
+    p = plan_sync(_plan(tmp_path, [_part(lib, "R1", solid=("1",))]))
+    (update,) = p.edits
+    assert isinstance(update, UpdateFootprint) and update.describe.solid == ("1",)
+    at = BOARD.index('(pad "1"')
+    end = BOARD.index("(net", at)
+    joined = BOARD[:end] + "(zone_connect 2) " + BOARD[end:]
+    _board(tmp_path, joined)
+    assert plan_sync(_plan(tmp_path, [_part(lib, "R1", solid=("1",))])).edits == []
+    assert plan_sync(_plan(tmp_path, [_part(lib, "R1")])).edits == []
 
 
 def test_zones_named_under_the_old_prefix_are_still_ours(tmp_path):

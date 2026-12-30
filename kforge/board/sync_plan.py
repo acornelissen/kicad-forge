@@ -39,6 +39,9 @@ from kforge.model.footprint_lib import own_exclusions
 from kforge.model.from_pcb import _copper_layers, _net, _net_names, placement
 from kforge.sexpr import Node, parse_file
 
+# What a pad's (zone_connect ...) says when a zone joins it whole.
+_JOINED_WHOLE = "2"
+
 # A drawing kforge drew is the one the plan asks for when every point is
 # this close: KiCad keeps an arc as its centre and recomputes the point
 # between its ends, a nanometre or two from the one it was given.
@@ -84,6 +87,7 @@ class Footprint:
     attrs: frozenset[str]
     pads: tuple[tuple[str, str], ...]  # (number, net or "")
     has_models: bool
+    solid: tuple[bool, ...] = ()  # of each pad: joined whole by its own setting
     # name -> where the field sits: x, y in the part's own frame (nm), its
     # angle to the part, its layer, whether hidden
     labels: dict[str, tuple[int, int, float, str, bool]] = field(default_factory=dict)
@@ -153,9 +157,11 @@ def _footprint(fp: Node, names: dict[str, str]) -> Footprint:
         n = fp.first(head)
         return n.atom() if n is not None and n.atoms() else ""
 
-    pads = []
+    pads, solid = [], []
     for pad in fp.all("pad"):
         a = pad.atoms()
+        join = pad.first("zone_connect")
+        solid.append(join is not None and join.atoms() == [_JOINED_WHOLE])
         pads.append((a[0] if a else "", _net(pad.first("net"), names) or ""))
     return Footprint(
         uuid=_uuid(fp),
@@ -173,6 +179,7 @@ def _footprint(fp: Node, names: dict[str, str]) -> Footprint:
         attrs=frozenset(attr.atoms()) if attr is not None else frozenset(),
         pads=tuple(pads),
         has_models=fp.first("model") is not None,
+        solid=tuple(solid),
         labels=labels,
     )
 
@@ -240,13 +247,13 @@ _KEEPOUT = {"tracks": "tracks", "vias": "vias", "pads": "pads",
 
 
 def _key(name, layers, points, net="", priority=0, full_pads=False, clearance=0,
-         thermal_gap=0, spoke=0, rule_area=False, forbid=frozenset()) -> tuple:  # fmt: skip
+         min_width=0, thermal_gap=0, spoke=0, rule_area=False, forbid=frozenset()) -> tuple:  # fmt: skip
     """What kforge sets on one of its zones, to compare the board's with
     the plan's. A rule area's copper settings are not kforge's."""
     if rule_area:
-        return (name, layers, points, "", 0, False, 0, 0, 0, True, frozenset(forbid))
+        return (name, layers, points, "", 0, False, 0, 0, 0, 0, True, frozenset(forbid))
     return (name, layers, points, net, priority, full_pads, clearance,
-            thermal_gap, spoke, False, frozenset())  # fmt: skip
+            min_width, thermal_gap, spoke, False, frozenset())  # fmt: skip
 
 
 def _zone_key(zone: Node, copper: tuple[str, ...]) -> tuple:
@@ -286,6 +293,7 @@ def _zone_key(zone: Node, copper: tuple[str, ...]) -> tuple:
         priority=int(pri.atom()) if pri is not None and pri.atoms() else 0,
         full_pads=pads is not None and pads.atoms() == ["yes"],
         clearance=mm(pads, "clearance"),
+        min_width=mm(zone, "min_thickness"),
         thermal_gap=mm(fill, "thermal_gap"),
         spoke=mm(fill, "thermal_bridge_width"),
     )
@@ -293,7 +301,7 @@ def _zone_key(zone: Node, copper: tuple[str, ...]) -> tuple:
 
 def _add_zone_key(z: AddZone, copper: tuple[str, ...]) -> tuple:
     return _key(z.name, _layer_set(z.layers, copper), z.points, z.net, z.priority,
-                z.full_pads, z.clearance, z.thermal_gap, z.spoke, z.rule_area,
+                z.full_pads, z.clearance, z.min_width, z.thermal_gap, z.spoke, z.rule_area,
                 frozenset(z.forbid))  # fmt: skip
 
 
@@ -406,6 +414,7 @@ def _describe(comp: dict, pads: dict[str, str]) -> Describe:
         out_of_pos=bool(own_pos or comp["dnp"] or out_of_bom),
         pads=tuple(sorted(pads.items())),
         no_model=bool(comp.get("no_model")),
+        solid=tuple(comp.get("solid") or ()),
     )
 
 
@@ -438,6 +447,9 @@ def _unchanged(fp: Footprint, d: Describe, place: Place | None) -> bool:
     if any(net != nets.get(number, "") for number, net in fp.pads):
         return False
     if d.no_model and fp.has_models:
+        return False
+    whole = zip(fp.pads, fp.solid, strict=True)
+    if any(number in d.solid and not joined for (number, _), joined in whole):
         return False
     return place is None or _placed(fp, place)
 
@@ -543,6 +555,7 @@ def _zones(plan: dict, origin, copper, nets: set[str]) -> list[AddZone]:
                     priority=1 if a["kind"] == "pour" else 0,
                     full_pads=a["kind"] == "pour",
                     clearance=nm(a["clearance_mm"]),
+                    min_width=nm(a["min_width_mm"]),
                     thermal_gap=nm(a["thermal_gap_mm"]),
                     spoke=nm(a["spoke_mm"]),
                 )
