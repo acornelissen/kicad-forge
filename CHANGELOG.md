@@ -23,6 +23,17 @@ sync` and then the gates.
   (only `jlcpcb` has one so far). Rails drawn only while the Gerbers are
   plotted are not in the board file: run the gate on the plotted copy with
   `--pcb`. This can fail a panel that passed.
+- **`facts verify-rotation` checks the pads the numbers leave out.** It
+  fitted only pads both footprints number. ICARUS Rev B's side switch
+  (C139802) leaves its mounting tabs unnumbered, so the two terminals fitted
+  at 0 with no residual, and the button would have been soldered facing into
+  the board. Pads left out of the fit are now checked by where they land.
+  When one meets no pad, no angle is given or recorded; the message names
+  the pads, and the angle at which all of them land if there is one.
+- **`facts verify-rotation` fits a part's lands, not copper drawn under the
+  same number.** A chip antenna whose strip is drawn as further pads 1, 2
+  and 3 read as `NO GOOD FIT ... wrong part?`. Where a number repeats and
+  only some of its pads carry paste, the fit now uses those.
 - **PCB-ESCAPE sees all of a custom pad's copper.** It read only the
   anchor. ICARUS Rev B's chip antenna draws its strip as custom pads on
   0.2 mm anchors, so six pads the strip joins were called walled in, and

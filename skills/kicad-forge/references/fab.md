@@ -84,6 +84,11 @@ stored - SRC-LIVE re-fetches at gate time.
   Where both footprints draw a polarity dot and they mark different pads,
   it is INCONCLUSIVE too and names the angle that puts the dots together:
   check the datasheet's mark and record that angle by hand.
+- `UNPAIRED PADS` means a pad only one footprint numbers (a mounting tab)
+  lands on nothing at the angle the numbered pads gave, so that angle may
+  be backwards. It names the pads, and the angle that lands all of them
+  when there is one. Check which pad numbers change places, look at the
+  part in JLCPCB's preview, and record it with `add-rotation`.
 - A fact can record that a part fits its footprint at no angle
   (`incompatible = "why"`, as C49435764 on LED_PLCC_2835). FAB-ROT fails
   such a part with that reason, and `board fab` refuses it.

@@ -682,6 +682,11 @@ def _cmd_facts_verify_rotation(args: argparse.Namespace) -> int:
                 f"  the recorded fact ({existing}) is the angle that puts the "
                 "dots together"
             )
+        if result.turned_deg is not None and existing == result.turned_deg:
+            print(
+                f"  the recorded fact ({existing}) is the angle at which every "
+                "pad lands"
+            )
         if args.record and result.incompatible:
             from kforge.facts import rotation_fact_filename, write_rotation_fact
 

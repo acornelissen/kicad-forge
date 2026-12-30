@@ -19,12 +19,16 @@ from kforge.model.rotation_match import (
     best_fit_rotation,
     board_pads_for_matching,
     fact_pads,
+    land_boxes,
     land_size_conflict,
     marked_pad,
     origin_by_extent,
     origin_offset,
     pair_pads,
     renamed,
+    solder_lands,
+    turned_fit,
+    unpaired_pads,
 )
 from kforge.source.easyeda import Fetch, component_footprint
 
@@ -49,6 +53,9 @@ class RotationVerification:
     # For a two-pad part whose dots say the pads' angle is wrong: the angle
     # that puts EasyEDA's dot on KiCad's. None otherwise.
     marks_deg: int | None = None
+    # The angle at which every pad lands, when the pads left out of the fit
+    # by number land on nothing at the angle that gave. None otherwise.
+    turned_deg: int | None = None
     # "polarity role" when the pads were paired by the anode and cathode
     # both symbols name, "pad number" otherwise; `pairing` says which pad
     # took which when paired by role.
@@ -112,6 +119,13 @@ def _local(part: Part) -> tuple[tuple[str, float, float], ...]:
     return board_pads_for_matching(part)
 
 
+def _name_pads(whose: str, pads: tuple[tuple[str, float, float], ...]) -> str:
+    return ", ".join(
+        f"{whose} {f'pad {n}' if n else 'unnumbered pad'} at ({x:.2f}, {y:.2f})"
+        for n, x, y in pads[:4]
+    ) + (f" and {len(pads) - 4} more" if len(pads) > 4 else "")
+
+
 def other_footprints_sharing_lcsc(
     design: Design, part: Part
 ) -> tuple[tuple[str, int], ...]:
@@ -145,7 +159,8 @@ def run_verify_rotation(
     if not part.lcsc:
         raise ForgeError(f"{ref} has no LCSC number; rotation facts key on LCSC")
 
-    kicad_pads = board_pads_for_matching(part)
+    solder = solder_lands(part)
+    kicad_pads = _local(solder)
     easyeda = component_footprint(part.lcsc, fetch=fetch)
     kicad_names = pin_names(part)
     easyeda_names = dict(easyeda.pin_names)
@@ -173,7 +188,7 @@ def run_verify_rotation(
         match = RotationMatch(None, None, None, 0, pairing.refusal)
         incompatible = f"{pairing.refusal.removeprefix('POLARITY: ')}. {seen}"
     else:
-        match = best_fit_rotation(kicad_pads, easyeda_pads, pad_half_sizes(part))
+        match = best_fit_rotation(kicad_pads, easyeda_pads, pad_half_sizes(solder))
 
     # Centres alone cannot tell which end of a two-pad part is which: C49435764's large pad is its anode and LED_PLCC_2835's is its
     # cathode, and by role the centres fit at 0 all the same. The pads'
@@ -182,7 +197,9 @@ def run_verify_rotation(
         sized = renamed(easyeda.sizes, pairing.renames)
         numbers = [n for n, _, _ in sized]
         conflict = land_size_conflict(
-            _unique_sizes(pad_half_sizes(part), [land.number for land in part.lands]),
+            _unique_sizes(
+                pad_half_sizes(solder), [land.number for land in solder.lands]
+            ),
             {n: (w, h) for n, w, h in sized if numbers.count(n) == 1},
             match.correction_deg,
         )
@@ -202,6 +219,54 @@ def run_verify_rotation(
                     "footprint drawn for it"
                 ),
             )
+
+    # A pad only one side numbers took no part in the fit, and may say the
+    # fit is the wrong way round: see unpaired_pads.
+    turned_deg = None
+    if match.correction_deg is not None:
+        boxes = land_boxes(solder)
+        own_number = {k: e for e, k in pairing.renames.items()}
+        left = unpaired_pads(boxes, easyeda_pads, match.correction_deg)
+        if left.kicad or left.easyeda:
+            theirs_left = tuple(
+                (own_number.get(n, n), x, y) for n, x, y in left.easyeda
+            )
+            named = "; ".join(
+                text
+                for text in (
+                    _name_pads("EasyEDA's", theirs_left),
+                    _name_pads("KiCad's", left.kicad),
+                )
+                if text
+            )
+            note = (
+                f"UNPAIRED PADS: the pads fit at {match.correction_deg} by "
+                f"{paired_by.removeprefix('pad ')}, but these meet no pad on "
+                f"the other footprint there: {named} mm. "
+            )
+            # Turning a part paired by polarity would reverse it.
+            turned = (
+                None
+                if pairing.by_role
+                else turned_fit(boxes, easyeda_pads, match.correction_deg)
+            )
+            if turned is None:
+                note += (
+                    "Compare the two drawings, and record the angle by hand once "
+                    "it is known"
+                )
+            else:
+                turned_deg, swaps = turned
+                pairs = sorted({tuple(sorted(s)) for s in swaps})
+                places = ", ".join(f"{a} and {b}" for a, b in pairs)
+                note += f"At {turned_deg} every pad lands" + (
+                    f", with pads {places} changing places. If the part does not "
+                    f"mind that (a switch's two terminals), {turned_deg} is the "
+                    "angle: check it and record it by hand"
+                    if places
+                    else ": check it and record it by hand"
+                )
+            match = replace(match, correction_deg=None, note=note)
 
     # On a part with two pads, nothing in their shape says which end is
     # which: the fit at 0 against 180 rests on pad numbers alone, and the
@@ -248,16 +313,17 @@ def run_verify_rotation(
         other_footprints=other_footprints_sharing_lcsc(design, part),
         pads=fact_pads(part),
         origin=(
-            origin_offset(_local(part), easyeda_pads, match.correction_deg)
+            origin_offset(kicad_pads, easyeda_pads, match.correction_deg)
             if match.correction_deg is not None
             else (0.0, 0.0)
         ),
         origin_by_extent=(
-            origin_by_extent(_local(part), easyeda_pads, match.correction_deg)
+            origin_by_extent(kicad_pads, easyeda_pads, match.correction_deg)
             if match.correction_deg is not None
             else (0.0, 0.0)
         ),
         marks_deg=marks_deg,
+        turned_deg=turned_deg,
         paired_by=paired_by,
         pairing=described,
         incompatible=incompatible if match.correction_deg is None else "",

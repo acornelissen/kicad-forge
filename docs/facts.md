@@ -245,6 +245,18 @@ pairing whose lands clearly disagree: one pad clearly larger than another
 on one footprint and clearly smaller on the other, or a clearly long pad
 lying across the other axis.
 
+A pad that only one side numbers takes no part in that fit, so it is
+checked by where it lands: a side switch's two terminals fit at 0 and at
+180 alike, and only its unnumbered mounting tabs say which. When a pad
+left out of the fit meets no pad on the other footprint at the angle the
+numbers gave, `verify-rotation` gives no angle, records nothing and names
+those pads. If turning the part to one other angle lands every pad, it
+says so, with the pad numbers that then change places: record that angle
+with `add-rotation` when the part does not mind the change. Unplated
+holes, paste-only apertures and thermal vias are left out of this. Where
+a footprint gives several pads one number and only some carry paste, those
+are the lands and the rest is drawn copper, which the fit ignores.
+
 A part that fits its footprint at no angle has a fact that says so, in
 place of `rotation`:
 

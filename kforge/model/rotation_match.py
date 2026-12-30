@@ -17,7 +17,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from kforge.model import Part
+    from kforge.model import Land, Part
 
 _CANDIDATES = (0, 90, 180, 270)
 
@@ -80,6 +80,12 @@ def _bucket(pads: tuple[Pad, ...]) -> dict[str, tuple[float, float]]:
     return {n: _centre(v) for n, v in d.items()}
 
 
+def shared_numbers(kicad: tuple[Pad, ...], easyeda: tuple[Pad, ...]) -> list[str]:
+    """The pad numbers both sides use. An empty number is not one: it says
+    a footprint left the pad unnumbered, not which pad it is."""
+    return sorted(({n for n, _, _ in kicad} & {n for n, _, _ in easyeda}) - {""})
+
+
 def _score_angles(kv, ev, common) -> dict[int, float]:
     """Mean pad-to-pad distance at each candidate angle."""
     score = {}
@@ -125,7 +131,7 @@ def best_fit_rotation(
     by pad number; with it, the fit is judged by whether every EasyEDA pad
     centre lands on its KiCad pad, not by MAX_RESIDUAL_MM.
     """
-    common = sorted({n for n, _, _ in kicad} & {n for n, _, _ in easyeda})
+    common = shared_numbers(kicad, easyeda)
     if not common:
         return RotationMatch(None, None, None, 0, "no pad numbers in common")
 
@@ -393,7 +399,7 @@ def origin_offset(
     With both pad sets' shared-pad centroids kc and ec, KiCad's pads are
     R(correction)(E - ec) + kc, so EasyEDA's origin (E = 0) sits at
     kc - R(correction) ec."""
-    common = sorted({n for n, _, _ in kicad} & {n for n, _, _ in easyeda})
+    common = shared_numbers(kicad, easyeda)
     if not common:
         raise ValueError("no pad numbers in common")
     K, E = _bucket(kicad), _bucket(easyeda)
@@ -401,6 +407,85 @@ def origin_offset(
     ec = _centre([E[n] for n in common])
     rx, ry = _rotate(ec[0], ec[1], correction_deg)
     return (kc[0] - rx, kc[1] - ry)
+
+
+@dataclass(frozen=True)
+class Box:
+    """A KiCad pad's place, and the box round its copper, which a custom
+    pad does not centre on its place. Footprint frame, Y-up mm."""
+
+    pad: Pad
+    lo: tuple[float, float]
+    hi: tuple[float, float]
+
+    @property
+    def number(self) -> str:
+        return self.pad[0]
+
+
+@dataclass(frozen=True)
+class Unpaired:
+    """The pads that took no part in a fit by number and land on nothing.
+    Both are given in KiCad's footprint frame, Y-up mm: EasyEDA's as they
+    sit at the fitted angle, under EasyEDA's own numbers."""
+
+    kicad: tuple[Pad, ...]
+    easyeda: tuple[Pad, ...]
+
+
+def _on(pad: Pad, box: Box) -> bool:
+    return box.lo[0] <= pad[1] <= box.hi[0] and box.lo[1] <= pad[2] <= box.hi[1]
+
+
+def _placed(
+    kicad: tuple[Box, ...], easyeda: tuple[Pad, ...], correction_deg: int
+) -> tuple[Pad, ...]:
+    """EasyEDA's pads in KiCad's footprint frame at `correction_deg`."""
+    ox, oy = origin_offset(tuple(k.pad for k in kicad), easyeda, correction_deg)
+    turned = ((n, *_rotate(x, y, correction_deg)) for n, x, y in easyeda)
+    return tuple((n, x + ox, y + oy) for n, x, y in turned)
+
+
+def unpaired_pads(
+    kicad: tuple[Box, ...], easyeda: tuple[Pad, ...], correction_deg: int
+) -> Unpaired:
+    """The pads the fit by number did not use, less those that meet a pad
+    the other side did not use either once the fit has placed them.
+
+    Numbers alone can fit a part the wrong way round: a side switch's two
+    terminals fit at 0 and at 180 alike, and only its mounting tabs, which
+    one footprint left unnumbered, say which (C139802, ICARUS Rev B)."""
+    common = set(shared_numbers(tuple(k.pad for k in kicad), easyeda))
+    ours = [k for k in kicad if k.number not in common]
+    placed = _placed(kicad, easyeda, correction_deg)
+    theirs = [e for e in placed if e[0] not in common]
+    return Unpaired(
+        kicad=tuple(k.pad for k in ours if not any(_on(e, k) for e in theirs)),
+        easyeda=tuple(e for e in theirs if not any(_on(e, k) for k in ours)),
+    )
+
+
+def turned_fit(
+    kicad: tuple[Box, ...], easyeda: tuple[Pad, ...], correction_deg: int
+) -> tuple[int, tuple[tuple[str, str], ...]] | None:
+    """The one other angle at which every pad lands on a pad, whatever the
+    numbers say, and the (EasyEDA, KiCad) numbers that then change places;
+    None when no other angle or more than one does."""
+    fits = []
+    for angle in _CANDIDATES:
+        if angle == correction_deg:
+            continue
+        placed = _placed(kicad, easyeda, angle)
+        landed = {e: next((k for k in kicad if _on(e, k)), None) for e in placed}
+        if None in landed.values():
+            continue
+        if not all(any(_on(e, k) for e in placed) for k in kicad):
+            continue
+        common = set(shared_numbers(tuple(k.pad for k in kicad), easyeda))
+        swaps = sorted({(e[0], k.number) for e, k in landed.items()
+                        if k and e[0] in common and e[0] != k.number})  # fmt: skip
+        fits.append((angle, tuple(swaps)))
+    return fits[0] if len(fits) == 1 else None
 
 
 # How far apart origin_offset and origin_by_extent may put EasyEDA's origin
@@ -422,7 +507,7 @@ def origin_by_extent(
     does not lean, but has its own blind spot on lands that are not
     symmetric. Neither is right everywhere: when the two disagree, the
     origin is not known."""
-    common = sorted({n for n, _, _ in kicad} & {n for n, _, _ in easyeda})
+    common = shared_numbers(kicad, easyeda)
     if not common:
         raise ValueError("no pad numbers in common")
     K, E = _bucket(kicad), _bucket(easyeda)
@@ -459,6 +544,80 @@ def board_pads_for_matching(part: Part) -> tuple[tuple[str, float, float], ...]:
     return tuple((land.number, land.x_mm, -land.y_mm) for land in part.lands)
 
 
+def _paste_only(land: Land) -> bool:
+    return (
+        land.pad_type != "np_thru_hole"
+        and bool(land.layers)
+        and not any(layer.endswith(".Cu") for layer in land.layers)
+    )
+
+
+def _half_size(land: Land, turn: float) -> tuple[float, float]:
+    """A pad's half extent on its footprint's own axes."""
+    t = math.radians(land.rotation_deg - turn)
+    c, s = abs(math.cos(t)), abs(math.sin(t))
+    return (
+        (c * land.size_x_mm + s * land.size_y_mm) / 2,
+        (s * land.size_x_mm + c * land.size_y_mm) / 2,
+    )
+
+
+def solder_lands(part: Part) -> Part:
+    """`part` with only the pads a fit by number should use. Where several
+    pads share a number and some carry paste, the others are copper drawn
+    as pads: ICARUS Rev B's chip antenna draws its strip and feed as pads
+    1, 2 and 3 again, and averaging those in put the lands 0.7 mm away."""
+    pasted = {
+        land.number
+        for land in part.lands
+        if not _paste_only(land) and any(x.endswith(".Paste") for x in land.layers)
+    }
+
+    def keep(land: Land) -> bool:
+        if land.number not in pasted or not land.number or land.pad_type != "smd":
+            return True
+        return any(x.endswith(".Paste") for x in land.layers)
+
+    return replace(part, lands=tuple(land for land in part.lands if keep(land)))
+
+
+def land_boxes(part: Part) -> tuple[Box, ...]:
+    """The part's copper pads with the box round each, in the frame
+    board_pads_for_matching gives, less paste apertures, unplated holes (an
+    EasyEDA footprint draws those as holes, not pads) and vias inside
+    another pad."""
+    turn = part.rotation_deg or 0.0
+    copper = [land for land in part.lands
+              if land.pad_type != "np_thru_hole" and not _paste_only(land)]  # fmt: skip
+
+    def via(land: Land) -> bool:
+        return land.pad_type == "thru_hole" and any(
+            pad.size_x_mm * pad.size_y_mm > land.size_x_mm * land.size_y_mm
+            and abs(land.x_mm - pad.x_mm) <= _half_size(pad, turn)[0]
+            and abs(land.y_mm - pad.y_mm) <= _half_size(pad, turn)[1]
+            for pad in copper
+            if pad is not land
+        )
+
+    kept = tuple(land for land in copper if not via(land))
+    up = 1 if part.side == "B" else -1  # as board_pads_for_matching has it
+    out = []
+    for pad, land in zip(board_pads_for_matching(replace(part, lands=kept)), kept):
+        hx, hy = _half_size(land, turn)
+        xs, ys = [-hx, hx], [-hy, hy]
+        t = math.radians(land.rotation_deg - turn)
+        for drawing in land.drawn:
+            r = drawing.width_mm / 2
+            for px, py in drawing.points:
+                x = px * math.cos(t) + py * math.sin(t)
+                y = up * (py * math.cos(t) - px * math.sin(t))
+                xs += [x - r, x + r]
+                ys += [y - r, y + r]
+        _, cx, cy = pad
+        out.append(Box(pad, (cx + min(xs), cy + min(ys)), (cx + max(xs), cy + max(ys))))
+    return tuple(out)
+
+
 def fact_pads(part: Part) -> tuple[tuple[str, float, float], ...]:
     """The pads a rotation fact records and is matched on: the part's pads as
     board_pads_for_matching gives them, less its paste-only apertures and its
@@ -472,10 +631,7 @@ def fact_pads(part: Part) -> tuple[tuple[str, float, float], ...]:
     turn = part.rotation_deg or 0.0
 
     def inside(via, pad) -> bool:
-        t = math.radians(pad.rotation_deg - turn)
-        c, s = abs(math.cos(t)), abs(math.sin(t))
-        hx = (c * pad.size_x_mm + s * pad.size_y_mm) / 2
-        hy = (s * pad.size_x_mm + c * pad.size_y_mm) / 2
+        hx, hy = _half_size(pad, turn)
         return abs(via.x_mm - pad.x_mm) <= hx and abs(via.y_mm - pad.y_mm) <= hy
 
     def via(land) -> bool:
@@ -487,12 +643,5 @@ def fact_pads(part: Part) -> tuple[tuple[str, float, float], ...]:
             for pad in part.lands
         )
 
-    def paste_only(land) -> bool:
-        return (
-            land.pad_type != "np_thru_hole"
-            and bool(land.layers)
-            and not any(layer.endswith(".Cu") for layer in land.layers)
-        )
-
-    keep = tuple(land for land in part.lands if not via(land) and not paste_only(land))
+    keep = tuple(land for land in part.lands if not via(land) and not _paste_only(land))
     return board_pads_for_matching(replace(part, lands=keep))

@@ -174,8 +174,11 @@ case.
   footprint left the tabs unnumbered, so `verify-rotation` fitted the terminals
   alone, gave 0 with a 0.0 mm residual, and the button would have been soldered
   facing into the board. FAB-ROT passed. JLCPCB's preview showed it (2026-12-29);
-  the angle is 180. Where a part has pads the fit did not use, compare those by
-  hand, and look at every edge part in the preview before paying.
+  the angle is 180. Since 2026-12-30 `verify-rotation` checks the pads the
+  numbers left out by where they land, and gives no angle (`UNPAIRED PADS`) when
+  one lands on nothing. Facts recorded before then were not checked this way:
+  measure again any part with tabs, and look at every edge part in the preview
+  before paying.
 - **A switch's bussed terminals don't each need a via.** A 4-pad tact switch numbered 1,1,2,2 is
   joined inside. Setting the footprint's `SetDuplicatePadNumbersAreJumpers(True)` makes KiCad's
   connectivity and DRC accept one route per pair, which took a stuck via out of a KMR2 pad
