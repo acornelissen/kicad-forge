@@ -105,6 +105,85 @@ def test_a_torus_is_bounded_by_its_own_extent_along_its_axis():
     assert u1.box.lo[0] == pytest.approx(9.0)  # radially, still inside the body
 
 
+def _patch(sense=".T.", loop=".T.", edges=(1, 2, 3, 4), quarter=True):
+    """A quarter-turn fillet on a torus about z at (-0.9, -0.4, 0.1), major
+    radius 1.0, minor 0.3: u and v both from 0 to 90 degrees, so it spans
+    x 0.1 to 0.4, y -0.4 to 0.9 and z 0.1 to 0.4, inside the solid's box
+    but for y. The whole torus would reach x and y of -2.2 and -1.7.
+    Its edges: v = 0 out along u (#71), up v at u = 90 (#72), back along
+    u at v = 90 (#73), and down v at u = 0 (#74)."""
+    cx, cy, cz = -0.9, -0.4, 0.1
+
+    def point(n, x, y, z):
+        return (
+            f"#{n} = CARTESIAN_POINT('',({cx + x},{cy + y},{cz + z}));\n"
+            f"#{n + 1} = VERTEX_POINT('',#{n});\n"
+        )
+
+    def circle(n, centre, axis, ref, r, a, b):
+        return (
+            f"#{n} = CARTESIAN_POINT('',({cx + centre[0]},{cy + centre[1]},"
+            f"{cz + centre[2]}));\n"
+            f"#{n + 1} = DIRECTION('',{axis});\n#{n + 2} = DIRECTION('',{ref});\n"
+            f"#{n + 3} = AXIS2_PLACEMENT_3D('',#{n},#{n + 1},#{n + 2});\n"
+            f"#{n + 4} = CIRCLE('',#{n + 3},{r});\n"
+            f"#{n + 5} = EDGE_CURVE('',#{a},#{b},#{n + 4},.T.);\n"
+        )
+
+    oriented = ",".join(f"#{70 + e}" for e in edges)
+    return (
+        point(110, 1.3, 0, 0) + point(112, 0, 1.3, 0)
+        + point(114, 0, 1.0, 0.3) + point(116, 1.0, 0, 0.3)
+        + circle(120, (0, 0, 0), "(0.,0.,1.)", "(1.,0.,0.)", 1.3, 111, 113)
+        + circle(130, (0, 1.0, 0), "(1.,0.,0.)", "(0.,1.,0.)", 0.3, 113, 115)
+        + circle(140, (0, 0, 0.3), "(0.,0.,1.)", "(1.,0.,0.)", 1.0, 117, 115)
+        + circle(150, (1.0, 0, 0), "(0.,-1.,0.)", "(1.,0.,0.)", 0.3, 111, 117)
+        + f"""#60 = ADVANCED_FACE('',(#69),#61,{sense});
+#61 = TOROIDAL_SURFACE('',#63,1.0,0.3);
+#62 = CARTESIAN_POINT('',({cx},{cy},{cz}));
+#63 = AXIS2_PLACEMENT_3D('',#62,#3,#4);
+#69 = FACE_OUTER_BOUND('',#70,{loop});
+#70 = EDGE_LOOP('',({oriented}));
+#71 = ORIENTED_EDGE('',*,*,#125,.T.);
+#72 = ORIENTED_EDGE('',*,*,#135,.T.);
+#73 = ORIENTED_EDGE('',*,*,#145,.F.);
+#74 = ORIENTED_EDGE('',*,*,#155,.F.);
+"""
+    )  # fmt: skip
+
+
+def _own_box(extra):
+    return bodies(_step(sense=".F.", extra=extra, place=(0.0, 0.0, 0.0)))["U1"].box
+
+
+def test_a_fillet_is_bounded_by_its_own_patch_of_the_torus():
+    """ICARUS Rev B's L1, a 2.0 x 1.6 mm inductor, read 4.06 mm square: its
+    corners are patches of a torus 2.03 mm in outer radius, and each was
+    boxed as the whole torus."""
+    box = _own_box(_patch())
+    assert box.lo == pytest.approx((-1.0, -0.5, 0.0), abs=0.01)
+    assert box.hi == pytest.approx((1.0, 0.9, 0.5), abs=0.01)
+    # Never smaller than the body, whatever the flattening.
+    assert box.hi[1] >= 0.9
+
+
+def test_a_patch_never_reaches_past_its_whole_torus():
+    """The allowance for flattening put 2 um on MRBP's USB-C shell."""
+    assert _own_box(_patch()).hi[1] == pytest.approx(0.9, abs=1e-9)
+
+
+def test_a_face_is_the_side_of_its_edges_the_file_says():
+    """The same four edges run the other way bound the rest of the torus."""
+    assert _own_box(_patch(sense=".F.")).lo[0] == pytest.approx(-2.2)
+    assert _own_box(_patch(loop=".F.")).lo[0] == pytest.approx(-2.2)
+    both = _own_box(_patch(sense=".F.", loop=".F."))
+    assert both.lo[0] == pytest.approx(-1.0)
+
+
+def test_a_torus_face_whose_edges_do_not_close_is_boxed_whole():
+    assert _own_box(_patch(edges=(1, 2, 3))).lo[0] == pytest.approx(-2.2)
+
+
 def test_a_file_in_inches_is_read_in_millimetres():
     unit = "CONVERSION_BASED_UNIT('INCH',#7)"
     box = bodies(_step(unit=unit, place=(0.0, 0.0, 0.0)))["U1"].box
@@ -274,3 +353,33 @@ def test_every_shipped_body_fact_cites_a_page():
 
     for fact in load_bodies().values():
         assert "p." in fact.source, fact.ident.label
+
+
+# --- the spline edges a rounded corner can have
+
+
+def _spline_edge(mults="(3,3)", knots="(0.,1.)"):
+    """_patch, its first edge drawn as the quadratic rational spline that is
+    exactly a quarter circle, as a CAD exporter writes one."""
+    text = _patch()
+    control = "#160 = CARTESIAN_POINT('',(0.4,0.9,0.1));\n"
+    spline = (
+        "#124 = ( BOUNDED_CURVE() B_SPLINE_CURVE(2,(#110,#160,#112),.UNSPECIFIED.,"
+        f".F.,.F.) B_SPLINE_CURVE_WITH_KNOTS({mults},{knots},.UNSPECIFIED.) CURVE() "
+        "GEOMETRIC_REPRESENTATION_ITEM() "
+        "RATIONAL_B_SPLINE_CURVE((1.,0.7071067811865476,1.)) REPRESENTATION_ITEM('') );\n"
+    )
+    old = next(ln for ln in text.splitlines(True) if ln.startswith("#124 = CIRCLE"))
+    return text.replace(old, control + spline)
+
+
+def test_a_spline_edge_is_traced():
+    assert _own_box(_spline_edge()).lo[0] == pytest.approx(-1.0, abs=0.01)
+
+
+def test_a_spline_that_does_not_add_up_leaves_the_whole_torus():
+    """The counts are the file's own: one asking for 10^15 knots is not
+    written out to see."""
+    for mults in ("(3,1000000000000000)", "(3,2)", "(3)"):
+        assert _own_box(_spline_edge(mults)).lo[0] == pytest.approx(-2.2)
+    assert _own_box(_spline_edge(knots="(1.,0.)")).lo[0] == pytest.approx(-2.2)

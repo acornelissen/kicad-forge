@@ -40,6 +40,12 @@ sync` and then the gates.
   another net's drawn copper would not have counted as a wall. A pad under
   its own net's drawn copper now passes; one that such copper seals in now
   fails, which can fail a board that passed.
+- **PCB-BODY measures a rounded corner, not the torus it is cut from.**
+  ICARUS Rev B's L1, a 2.0 x 1.6 mm inductor with large fillets, read
+  4.06 mm square and failed its courtyard. A toroidal face is now bounded
+  by the patch its edges enclose, and by the whole torus only where they do
+  not plainly enclose one. No body on three boards measures larger than
+  before.
 
 ## 0.9.0 (2026-12-29)
 

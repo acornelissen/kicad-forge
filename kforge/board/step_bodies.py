@@ -5,11 +5,12 @@ by its reference designator, placed by a transform, and often holding the
 model's own sub-assemblies with transforms of their own. This reads only
 what a box needs. For every solid it takes the vertices, the furthest
 points of the circle and ellipse arcs between them, the control points of
-spline curves and surfaces, and the box round each whole sphere and torus,
-square to its own axis. Then it
+spline curves and surfaces, the box round each whole sphere, square to its
+own axis, and the patch of each torus that its face's edges enclose, or
+the whole torus where they do not plainly enclose one. Then it
 follows the transforms up to the board. A box measured this way can come
-out larger than the body only where a spline or a sphere bulges less than
-its hull, never smaller.
+out larger than the body only where a spline, a sphere or a whole torus
+bulges less than its hull, never smaller.
 
 The file is untrusted input: a model can come from anywhere. Nothing in
 it is evaluated, references are followed with a visited set, and anything
@@ -18,6 +19,7 @@ this reader cannot follow raises ForgeError rather than measuring wrong.
 
 from __future__ import annotations
 
+import itertools
 import math
 import re
 from dataclasses import dataclass
@@ -289,6 +291,13 @@ class _Points:
                 pts.extend(self._edge(e["EDGE_CURVE"]))
                 todo.extend([e["EDGE_CURVE"][1], e["EDGE_CURVE"][2]])
                 continue
+            if "ADVANCED_FACE" in e:
+                patch = self._torus_patch(e["ADVANCED_FACE"])
+                if patch is not None:
+                    pts.extend(patch)
+                    # Its edges still count; its surface no longer does.
+                    todo.extend(_refs(e["ADVANCED_FACE"][1]))
+                    continue
             if "SPHERICAL_SURFACE" in e or "TOROIDAL_SURFACE" in e:
                 kind = (
                     "SPHERICAL_SURFACE"
@@ -318,6 +327,97 @@ class _Points:
             for args in e.values():
                 todo.extend(_refs(args))
         return pts
+
+    def _torus_patch(self, face) -> list | None:
+        """Points that bound a toroidal face, or None when its edges do not
+        plainly enclose a patch of its torus (one that runs right round it,
+        a curve this does not trace, edges that do not close): the whole
+        torus bounds it then.
+
+        The edges are traced in the torus's own two angles. A loop that
+        closes there without going round encloses the face when the face
+        lies on its left, which the file's orientation flags say: a rounded
+        corner's four edges also bound all the rest of its torus."""
+        step = self.step
+        surface = step.get(face[2]).get("TOROIDAL_SURFACE")
+        if surface is None:
+            return None
+        o, x, y, z = step.frame(surface[1])
+        major, minor = float(surface[2]), float(surface[3])
+        if not 0 < minor < major:
+            return None
+        for bound in _refs(face[1]):
+            e = step.get(bound)
+            args = e.get("FACE_OUTER_BOUND") or e.get("FACE_BOUND")
+            points = self._loop(args[1]) if args else None
+            if args is None or points is None:
+                return None
+            uv = _torus_angles(points, o, x, y, z, major)
+            if uv is None:
+                return None
+            area = sum(a[0] * b[1] - b[0] * a[1] for a, b in itertools.pairwise(uv))
+            if (args[2] == ".F.") != (face[3] == ".F."):
+                area = -area
+            if area > 1e-9:
+                return _torus_points(uv, o, x, y, z, major, minor)
+        return None
+
+    def _loop(self, n: int) -> list | None:
+        """An edge loop as a closed line of points, or None."""
+        loop = self.step.get(n).get("EDGE_LOOP")
+        if loop is None:
+            return None
+        out: list = []
+        for ref in _refs(loop[1])[::-1]:
+            edge = self.step.get(ref).get("ORIENTED_EDGE")
+            curve = self.step.get(edge[3]).get("EDGE_CURVE") if edge else None
+            traced = self._trace(curve) if edge and curve else None
+            if edge is None or traced is None:
+                return None
+            if edge[4] == ".F.":
+                traced = traced[::-1]
+            if out and math.dist(out[-1], traced[0]) > _JOIN:
+                return None
+            out += traced
+        return out if out and math.dist(out[-1], out[0]) <= _JOIN else None
+
+    def _trace(self, args) -> list | None:
+        """Points along an edge from its start to its end, or None for a
+        curve this does not trace."""
+        step = self.step
+        a = step.point(step.get(args[1])["VERTEX_POINT"][1])
+        b = step.point(step.get(args[2])["VERTEX_POINT"][1])
+        curve = self._curve(args[3])
+        same = args[4] != ".F."
+        if "CIRCLE" in curve:
+            o, x, y, _ = step.frame(curve["CIRCLE"][1])
+            r = float(curve["CIRCLE"][2])
+            t1, t2 = _angle(o, x, y, r, r, a), _angle(o, x, y, r, r, b)
+            turn = 2 * math.pi
+            if args[1] == args[2]:
+                span = turn if same else -turn
+            else:
+                span = (t2 - t1) % turn if same else -((t1 - t2) % turn)
+            n = max(2, math.ceil(abs(span) / _STEP))
+            out = []
+            for i in range(n + 1):
+                t = t1 + span * i / n
+                out.append(
+                    tuple(
+                        o[k] + r * (math.cos(t) * x[k] + math.sin(t) * y[k])
+                        for k in range(3)
+                    )
+                )
+            return out
+        spline = _spline(step, curve)
+        if spline is None:
+            return None
+        out = _spline_points(*spline)
+        if not same:
+            out = out[::-1]
+        if math.dist(out[0], a) > _JOIN or math.dist(out[-1], b) > _JOIN:
+            return None  # an edge that uses part of its curve
+        return out
 
     def _controls(self, e: dict) -> list:
         out = []
@@ -359,6 +459,108 @@ class _Points:
             r2 = float(c[3]) if kind == "ELLIPSE" else r1
             return _arc_extremes(o, x, y, r1, r2, a, b, same, args[1] == args[2])
         return []
+
+
+# How far apart two edges' ends may be and still meet, in the file's units.
+_JOIN = 1e-3
+_MAX_DEGREE = 25  # OpenCASCADE's own limit for a spline
+# The angle between points traced on an arc and across a torus.
+_STEP = math.pi / 24
+
+
+def _spline(step: _Step, curve: dict):
+    """A B-spline curve's (degree, control points, knots, weights), knots
+    repeated by their multiplicity, or None when the record is not one."""
+    knots = curve.get("B_SPLINE_CURVE_WITH_KNOTS")
+    if knots is None:
+        return None
+    base = curve.get("B_SPLINE_CURVE")
+    head = base if base is not None else knots[1:]
+    tail = knots if base is not None else knots[6:]
+    points = [step.point(r) for r in head[1]]
+    degree = int(head[0])
+    # Checked before the knots are written out: a count in a file kforge did
+    # not write could ask for any number of them.
+    if not 1 <= degree <= _MAX_DEGREE or len(tail[0]) != len(tail[1]):
+        return None
+    if any(not 1 <= m <= degree + 1 for m in tail[0]):
+        return None
+    vector = [float(k) for m, k in zip(tail[0], tail[1]) for _ in range(int(m))]
+    rational = curve.get("RATIONAL_B_SPLINE_CURVE")
+    weights = [float(w) for w in rational[0]] if rational else [1.0] * len(points)
+    if len(vector) != len(points) + degree + 1 or len(weights) != len(points):
+        return None
+    if min(weights) <= 0 or any(a > b for a, b in itertools.pairwise(vector)):
+        return None
+    return degree, points, vector, weights
+
+
+def _spline_points(degree, points, knots, weights, per_span: int = 8) -> list:
+    """Points along a B-spline (de Boor), `per_span` to each knot span."""
+    held = [(*(c * w for c in p), w) for p, w in zip(points, weights)]
+    out = []
+    for i in range(degree, len(points)):
+        lo, hi = knots[i], knots[i + 1]
+        if hi <= lo:
+            continue
+        for j in range(per_span + 1):
+            if j == 0 and out:
+                continue
+            t = lo + (hi - lo) * j / per_span
+            d = held[i - degree : i + 1]
+            for r in range(1, degree + 1):
+                for k in range(degree, r - 1, -1):
+                    left = knots[i - degree + k]
+                    f = (t - left) / (knots[i + 1 + k - r] - left)
+                    d[k] = tuple((1 - f) * p + f * q for p, q in zip(d[k - 1], d[k]))
+            x, y, z, w = d[degree]
+            out.append((x / w, y / w, z / w))
+    return out
+
+
+def _torus_angles(points, o, x, y, z, major) -> list | None:
+    """A closed line of points on a torus as its two angles, each following
+    on from the last, or None when the line goes round the torus."""
+    out: list[tuple[float, float]] = []
+    for p in points:
+        d = tuple(a - b for a, b in zip(p, o))
+        dx, dy, dz = (sum(a * b for a, b in zip(d, axis)) for axis in (x, y, z))
+        u, v = math.atan2(dy, dx), math.atan2(dz, math.hypot(dx, dy) - major)
+        if out:
+            u += 2 * math.pi * round((out[-1][0] - u) / (2 * math.pi))
+            v += 2 * math.pi * round((out[-1][1] - v) / (2 * math.pi))
+        out.append((u, v))
+    if any(abs(a - b) > 1.0 for a, b in zip(out[0], out[-1])):
+        return None
+    return [*out, out[0]]
+
+
+def _torus_points(uv, o, x, y, z, major, minor) -> list:
+    """Points whose hull holds the patch of the torus between the least and
+    greatest of each angle in `uv`, a few micrometres to spare: each is
+    moved out along the axes by as much as the surface can bulge between
+    them, and no further than the whole torus reaches."""
+    reach = (major + minor, major + minor, minor)
+    ranges = []
+    for k in (0, 1):
+        lo, hi = min(p[k] for p in uv), max(p[k] for p in uv)
+        n = max(1, math.ceil((hi - lo) / _STEP))
+        ranges.append([lo + (hi - lo) * i / n for i in range(n + 1)])
+    slack = (major + 2 * minor) * (1 - math.cos(_STEP / 2))
+    out = []
+    for u in ranges[0]:
+        for v in ranges[1]:
+            rho = major + minor * math.cos(v)
+            at = (rho * math.cos(u), rho * math.sin(u), minor * math.sin(v))
+            for corner in itertools.product((-slack, slack), repeat=3):
+                a, b, c = (
+                    max(-most, min(most, p + q))
+                    for p, q, most in zip(at, corner, reach)
+                )
+                out.append(
+                    tuple(o[i] + a * x[i] + b * y[i] + c * z[i] for i in range(3))
+                )
+    return out
 
 
 def _refs(args) -> list[int]:
