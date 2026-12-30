@@ -12,6 +12,12 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.11.0 (2026-12-30)
+
+FAB-PACKAGE can fail a board 0.10.0 passed: it now looks at where each part
+is placed, in kforge's own packages and in files other tools wrote. If a
+package has the switch C221676, write it again.
+
 - **`[board.pour]` sets how `board sync` fills its zones.** Clearance,
   minimum width, thermal gap and spoke were fixed at 0.25 mm. ICARUS Rev B,
   routed at 0.10 mm, got ground copper in 24% of the ring round a QFN-60's
