@@ -180,9 +180,9 @@ Then sync, pack the passives, and run `kforge gate --stage layout`
     at the centre of each such pad, on a board declared plugged and
     capped; on any other it reports the pad.
   - **A pour island with no via** (`island:GND:F.Cu@32,32`, the place in
-    whole mm): an island of at least 1 mm2 on an outer layer with no via
-    or plated hole of its net is tied to the rest by a track or by
-    nothing. `kforge board stitch --net GND` gives each one a via. Run
+    whole mm): an island of at least 1 mm2 on an outer layer that no via
+    or plated hole of its net overlaps is tied to the rest by a track or
+    by nothing. `kforge board stitch --net GND` gives each one a via. Run
     it after routing, then read the gate again.
 - **PCB-DRC** for `courtyards_overlap` and parts in a keep-out,
   **PCB-OUTLINE** for anything off the board, **FAB-PANEL** for parts in

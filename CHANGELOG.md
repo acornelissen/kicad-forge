@@ -12,6 +12,11 @@ sync` and then the gates.
 
 ## Unreleased
 
+- **PCB-PLACE no longer reports a pour island as having no via when a via's
+  ring overlaps it.** It looked only at the via's centre. On T45 6.2 the
+  copper round a pad ended 0.01 mm short of the centre of the via in that
+  pad, so an island that was tied was reported as loose.
+
 ## 0.11.0 (2026-12-30)
 
 FAB-PACKAGE can fail a board 0.10.0 passed: it now looks at where each part

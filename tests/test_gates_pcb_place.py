@@ -1,5 +1,6 @@
 """PCB-PLACE: a capacitor a datasheet asks for stands by the pin it serves."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -658,6 +659,20 @@ def test_a_through_hole_pad_ties_an_island_as_a_via_does(tmp_path):
     )  # fmt: skip
     design = _poured([j1], islands=[("GND", "F.Cu", 30, 30, 33, 33)])
     assert _board_only(tmp_path, design).status == "pass"
+
+
+def test_a_via_whose_ring_reaches_into_an_island_ties_it(tmp_path):
+    """T45 6.2: the fill round U5 pin 16 ends 0.01 mm short of the centre of
+    the via in that pad, and the via's 0.6 mm ring overlaps it."""
+    island = ("GND", "F.Cu", 30, 30, 33, 33)
+    joined = replace(_via(33.01, 31), size_mm=0.6)
+    assert _board_only(tmp_path, _poured(vias=[joined], islands=[island])).status == "pass"  # fmt: skip
+    for apart in (
+        replace(_via(33.5, 31), size_mm=0.6),
+        replace(joined, net="+3V3"),
+    ):
+        design = _poured(vias=[apart], islands=[island])
+        assert _board_only(tmp_path, design).status == "fail"
 
 
 def test_a_scrap_of_fill_between_pads_is_not_an_island(tmp_path):

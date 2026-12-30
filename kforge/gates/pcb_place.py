@@ -50,6 +50,7 @@ import math
 from kforge import ForgeError
 from kforge.gates.base import Context, Finding, finish, na, unchecked
 from kforge.gates.sch_datasheet import _SLACK, capacitor_requests
+from kforge.model.escape import _seg_distance
 from kforge.model.pads import exposed_pads
 from kforge.model.vias import absolute_pad_center, in_pad_frame, pad_gap_mm
 from kforge.model.zones import _point_in_ring
@@ -125,15 +126,26 @@ def _area_mm2(points) -> float:
     return abs(total) / 2
 
 
-def _holes(design) -> list[tuple[float, float, str | None]]:
-    """Every plated hole on the board, as (x, y, net): vias, and the
-    through-hole pads of parts, which tie layers together just the same."""
-    out = [(v.x_mm, v.y_mm, v.net) for v in design.vias]
+def _holes(design) -> list[tuple[float, float, float, str | None]]:
+    """Every plated hole on the board, as (x, y, radius of its land, net):
+    vias, and the through-hole pads of parts, which tie layers together just
+    the same. A pad's radius is that of the largest circle inside it."""
+    out = [(v.x_mm, v.y_mm, max(v.size_mm, v.drill_mm) / 2, v.net) for v in design.vias]
     for part in design.parts.values():
         for land in part.lands:
             if land.pad_type == "thru_hole":
-                out.append((*absolute_pad_center(part, land), land.net))
+                r = min(land.size_x_mm, land.size_y_mm) / 2
+                out.append((*absolute_pad_center(part, land), r, land.net))
     return out
+
+
+def _reaches(x: float, y: float, r: float, points) -> bool:
+    """Does a round land of radius r at (x, y) overlap this ring of copper."""
+    if _point_in_ring(x, y, points):
+        return True
+    return any(
+        _seg_distance(x, y, *a, *b) < r for a, b in zip(points, points[1:] + points[:1])
+    )
 
 
 def exposed_pads_without_a_via(design) -> tuple[int, list[tuple]]:
@@ -155,7 +167,7 @@ def exposed_pads_without_a_via(design) -> tuple[int, list[tuple]]:
             cx, cy = absolute_pad_center(part, land)
             hw, hh = land.size_x_mm / 2, land.size_y_mm / 2
             inside = False
-            for x, y, net in holes:
+            for x, y, _, net in holes:
                 dx, dy = in_pad_frame(land, x - cx, y - cy)
                 if net == land.net and abs(dx) <= hw and abs(dy) <= hh:
                     inside = True
@@ -167,8 +179,9 @@ def exposed_pads_without_a_via(design) -> tuple[int, list[tuple]]:
 
 def islands_without_a_via(design) -> tuple[int, list]:
     """How many fill islands of at least MIN_ISLAND_MM2 the outer layers
-    hold, and each of them with no plated hole of its net in it. A board
-    with one copper layer has nothing a via could tie an island to."""
+    hold, and each of them that no plated hole of its net overlaps, by its
+    land and not only its centre. A board with one copper layer has nothing
+    a via could tie an island to."""
     if len(design.stackup.copper_layers) < 2:
         return 0, []
     holes = _holes(design)
@@ -182,10 +195,10 @@ def islands_without_a_via(design) -> tuple[int, list]:
         looked += 1
         tied = any(
             net == zone.net
-            and zone.min_x_mm <= x <= zone.max_x_mm
-            and zone.min_y_mm <= y <= zone.max_y_mm
-            and _point_in_ring(x, y, zone.points)
-            for x, y, net in holes
+            and zone.min_x_mm - r <= x <= zone.max_x_mm + r
+            and zone.min_y_mm - r <= y <= zone.max_y_mm + r
+            and _reaches(x, y, r, zone.points)
+            for x, y, r, net in holes
         )
         if not tied:
             bare.append(zone)
