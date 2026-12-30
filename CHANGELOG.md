@@ -12,8 +12,11 @@ sync` and then the gates.
 
 ## Unreleased
 
+## 0.12.0 (2026-12-30)
+
 This can fail a board 0.11.0 passed: one with a JLCPCB part that has too
-few on the shelf for a single board.
+few on the shelf for a single board, or one that breaks a requirement of
+the three parts that now have facts.
 
 - **SRC-LIVE fails a JLCPCB part with less stock than one board needs.**
   With no `build_qty` set, any stock above zero passed. T45 6.2 passed with
