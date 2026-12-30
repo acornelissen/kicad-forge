@@ -13,6 +13,17 @@ from kforge import ForgeError
 
 
 @dataclass(frozen=True)
+class PadDrawing:
+    """One shape a custom pad draws round its anchor: a line of points in
+    millimetres in the pad's own frame (y down, before the pad's angle), a
+    closed shape repeating its first, a curve flattened."""
+
+    points: tuple[tuple[float, float], ...]
+    width_mm: float = 0.0  # the stroke's width; 0.0 for a bare filled shape
+    filled: bool = False
+
+
+@dataclass(frozen=True)
 class Land:
     number: str
     x_mm: float
@@ -42,6 +53,10 @@ class Land:
     # The pad's own solder mask expansion, (solder_mask_margin ...) in the
     # pad; None when it sets none and takes its footprint's or the board's.
     mask_margin_mm: float | None = None
+    # What a custom pad draws besides its anchor, which size_x_mm and
+    # size_y_mm give; empty for any other shape. Most of such a pad's copper
+    # can be here: an antenna's strip on a 0.2 mm anchor.
+    drawn: tuple[PadDrawing, ...] = ()
 
 
 @dataclass(frozen=True)

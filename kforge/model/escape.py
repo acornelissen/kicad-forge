@@ -10,8 +10,8 @@ connect it, whatever it is given.
 
 The region is traced on a grid of _PX mm, in a window _WINDOW_MM round the
 pad: a region that reaches the window's edge is open. Pads are drawn as
-their full rectangle (a rounded corner as square), a curved track as 16
-straight pieces. A rule area that forbids tracks is an obstacle on its
+their full rectangle (a rounded corner as square), a custom pad as its
+anchor and every shape it draws, a curved track as 16 straight pieces. A rule area that forbids tracks is an obstacle on its
 layers, and one that forbids vias takes its spots out of the via sites.
 The clearance rules of the board's .kicad_dru (kforge.model.dru) stand in
 for the net classes' clearance wherever one matches the escaping track or
@@ -72,6 +72,9 @@ class _Shape:
     # the footprint it belongs to.
     item: str = ""
     owner: str | None = None
+    # Which of its footprint's pads it is part of: a custom pad is several
+    # shapes, and none of them is other copper to the rest.
+    pad: int | None = None
 
 
 def _box(points, r: float) -> tuple[float, float, float, float]:
@@ -117,6 +120,31 @@ def _land_shape(part: Part, land: Land, layers: frozenset[str]) -> _Shape:
         return _Shape(net, layers, "capsule", (*ends[0], *ends[1], r), _box(ends, r))
     ring = _rect(x, y, ux, uy, hx, hy)
     return _Shape(net, layers, "poly", ring, _box(ring, 0.0))
+
+
+def _drawn_shapes(part: Part, land: Land, layers: frozenset[str]) -> list[_Shape]:
+    """What a custom pad draws round its anchor, on the board."""
+    x, y = absolute_pad_center(part, land)
+    rad = math.radians(land.rotation_deg)
+    ux, uy = math.cos(rad), -math.sin(rad)  # the pad's own x axis on the board
+    out = []
+    for d in land.drawn:
+        pts = [(x + px * ux - py * uy, y + px * uy + py * ux) for px, py in d.points]
+        if d.filled and len(pts) > 3:
+            ring = tuple(pts[:-1])
+            out.append(_Shape(land.net, layers, "poly", ring, _box(ring, 0.0)))
+        r = d.width_mm / 2
+        if r > 0:
+            for a, b in itertools.pairwise(pts):
+                box = _box([a, b], r)
+                out.append(_Shape(land.net, layers, "capsule", (*a, *b, r), box))
+    return out
+
+
+def _pad_shapes(part: Part, n: int, layers: frozenset[str], land: Land) -> list[_Shape]:
+    """All of a pad's copper, as pad `n` of its footprint."""
+    shapes = [_land_shape(part, land, layers), *_drawn_shapes(part, land, layers)]
+    return [replace(s, item="Pad", owner=part.ref, pad=n) for s in shapes]
 
 
 def _shapes(design: Design) -> list[_Shape]:
@@ -169,13 +197,12 @@ def _shapes(design: Design) -> list[_Shape]:
                 )
             )
     for part in design.parts.values():
-        for land in part.lands:
+        for n, land in enumerate(part.lands):
             layers = _land_layers(land, part, copper)
             if land.pad_type == "np_thru_hole":
                 layers = frozenset(copper)
             if layers:
-                shape = _land_shape(part, land, layers)
-                out.append(replace(shape, item="Pad", owner=part.ref))
+                out += _pad_shapes(part, n, layers, land)
     for area in design.rule_areas:
         layers = _copper_of(area.layers, copper)
         for what, marker in (("tracks", _NO_TRACKS), ("vias", _NO_VIAS)):
@@ -322,7 +349,7 @@ def walled_pads(
     out: list[Walled] = []
     checked = 0
     for part in sorted(design.parts.values(), key=lambda p: p.ref):
-        for land in part.lands:
+        for n, land in enumerate(part.lands):
             net = land.net
             if (
                 land.pad_type != "smd"
@@ -339,6 +366,7 @@ def walled_pads(
             checked += 1
             found = _walled(
                 part,
+                n,
                 land,
                 layer,
                 classes[net],
@@ -361,12 +389,21 @@ def _seg_distance(px, py, x0, y0, x1, y1) -> float:
     return math.hypot(px - (x0 + t * dx), py - (y0 + t * dy))
 
 
+def _same_pad(s: _Shape, me: _Shape) -> bool:
+    """Whether a shape is part of the pad `me` is, or lies exactly on it: a
+    footprint may stack two pads on one spot, which joins neither to
+    anything."""
+    return s.geom == me.geom or (
+        s.pad is not None and (s.owner, s.pad) == (me.owner, me.pad)
+    )
+
+
 def _touched(me: _Shape, net: str, layer: str, near: list[_Shape]) -> bool:
     """Whether its own net's track, via or fill covers the pad's centre: the
     common case on a routed board, settled without drawing anything."""
     x, y = (me.box[0] + me.box[2]) / 2, (me.box[1] + me.box[3]) / 2
     for s in near:
-        if s.net != net or layer not in s.layers or s.geom == me.geom:
+        if s.net != net or layer not in s.layers or _same_pad(s, me):
             continue
         if s.kind == "disc" and math.hypot(x - s.geom[0], y - s.geom[1]) <= s.geom[2]:
             return True
@@ -402,22 +439,28 @@ class _Gap:
 
 
 def _walled(
-    part, land, layer, nc: NetClass, clearance, edge_mm, shapes, copper, gap_of=None
+    part, n, land, layer, nc: NetClass, clearance, edge_mm, shapes, copper, gap_of=None
 ):
     """The area of the pad's free copper when it is walled in, else None."""
-    me = _land_shape(part, land, frozenset({layer}))
+    whole = _pad_shapes(part, n, frozenset({layer}), land)
+    me = whole[0]
     if _touched(me, land.net, layer, shapes.near(me.box)):
         return None
     reach = _WINDOW_MM + max(land.size_x_mm, land.size_y_mm)
-    cx = (me.box[0] + me.box[2]) / 2
-    cy = (me.box[1] + me.box[3]) / 2
+    box = me.box
+    if len(whole) > 1:
+        box = _box([p for s in whole for p in (s.box[:2], s.box[2:])], 0.0)
+        reach = _WINDOW_MM + max(box[2] - box[0], box[3] - box[1])
+    cx = (box[0] + box[2]) / 2
+    cy = (box[1] + box[3]) / 2
     window = (cx - reach, cy - reach, cx + reach, cy + reach)
     size = math.ceil(2 * reach / _PX)
     route = _Canvas(window[0], window[1], size, size)
     via = _Canvas(window[0], window[1], size, size)
     own = _Canvas(window[0], window[1], size, size)
     seed = _Canvas(window[0], window[1], size, size)
-    seed.shape(me, 0.0)
+    for s in whole:
+        seed.shape(s, 0.0)
     grown = (window[0] - 2, window[1] - 2, window[2] + 2, window[3] + 2)
     for s in shapes.near(grown):
         if not _overlaps(s.box, grown):
@@ -430,7 +473,7 @@ def _walled(
             via.shape(s, nc.via_mm / 2)
             continue
         if s.net == land.net:
-            if layer in s.layers and s.geom != me.geom:
+            if layer in s.layers and not _same_pad(s, me):
                 own.shape(s, 0.0)
             continue
         if s.net == _EDGE:

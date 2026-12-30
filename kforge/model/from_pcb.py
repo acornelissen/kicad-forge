@@ -21,6 +21,7 @@ from kforge.model import (
     Graphic,
     Land,
     Model3d,
+    PadDrawing,
     Part,
     Ply,
     RuleArea,
@@ -183,9 +184,58 @@ def _lands(fp: Node, names: dict[str, str]) -> tuple[Land, ...]:
                 if (fn := pad.first("pinfunction")) and fn.atoms()
                 else "",
                 mask_margin_mm=_mask_margin(pad),
+                drawn=_pad_drawings(pad),
             )
         )
     return tuple(out)
+
+
+def _pad_drawings(pad: Node) -> tuple[PadDrawing, ...]:
+    """The shapes in a custom pad's (primitives ...), in the pad's frame."""
+    prims = pad.first("primitives")
+    out = []
+    for node in prims.items if prims else []:
+        if not isinstance(node, Node) or not node.head.startswith("gr_"):
+            continue
+        if node.head == "gr_curve":
+            points = _bezier_points(node)
+        else:
+            points = _drawing_points(node, GRAPHIC_SAGITTA_MM)
+        if not points:
+            continue
+        fill = node.first("fill")
+        width = _stroke_width(node)
+        closed = node.head in ("gr_poly", "gr_rect", "gr_circle")
+        # A closed shape that says nothing of its fill and has no line to
+        # draw is a filled one: older files wrote a disc so.
+        filled = (
+            fill.atom() in ("yes", "solid") if fill and fill.atoms() else width == 0
+        )
+        out.append(PadDrawing(tuple(points), width, closed and filled))
+    return tuple(out)
+
+
+def _bezier_points(node: Node, steps: int = 16) -> list[tuple[float, float]]:
+    """A (gr_curve ...), a cubic Bezier's four points, as `steps` lines."""
+    pts = node.first("pts")
+    corners = [
+        (float(xy.atom(0)), float(xy.atom(1)))
+        for xy in (pts.all("xy") if pts else [])
+        if len(xy.atoms()) >= 2
+    ]
+    if len(corners) != 4:
+        return []
+    out = []
+    for i in range(steps + 1):
+        t = i / steps
+        w = ((1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t**3)
+        out.append(
+            (
+                sum(k * p[0] for k, p in zip(w, corners, strict=True)),
+                sum(k * p[1] for k, p in zip(w, corners, strict=True)),
+            )
+        )
+    return out
 
 
 def _mask_margin(node: Node) -> float | None:

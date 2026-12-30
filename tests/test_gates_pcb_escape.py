@@ -176,3 +176,77 @@ def test_a_dru_rule_it_cannot_read_stops_the_gate(tmp_path):
     r = _run(tmp_path, _ring(0.6, open_side=True))
     assert r.status == "fail" and r.findings[0].key == "unchecked"
     assert "'odd'" in r.findings[0].detail
+
+
+# --- custom pads: copper drawn round a small anchor
+
+
+def _custom(ref, x, y, net, *primitives, angle=0):
+    """A part of one custom pad: a 0.2 mm anchor and what it draws."""
+    return (
+        f'  (footprint "lib:C" (layer "F.Cu") (at {x} {y} {angle})\n'
+        f'    (property "Reference" "{ref}")\n'
+        f'    (pad "1" smd custom (at 0 0 {angle}) (size 0.2 0.2) (layers "F.Cu") '
+        f'(net "{net}") (options (clearance outline) (anchor rect))\n'
+        f"      (primitives {' '.join(primitives)})))\n"
+    )
+
+
+def _poly(*points, width=0, fill="yes"):
+    pts = " ".join(f"(xy {x} {y})" for x, y in points)
+    return f"(gr_poly (pts {pts}) (width {width}) (fill {fill}))"
+
+
+def test_a_pad_a_custom_pad_of_its_net_overlaps_is_joined(tmp_path):
+    """ICARUS Rev B's chip antenna draws its strip as a custom pad whose
+    anchor is 1 mm from the land its outline covers. DRC had it joined; the
+    gate saw the anchor alone and called the land walled in."""
+    strip = _poly((-0.2, -1.3), (0.2, -1.3), (0.2, 0.15), (-0.2, 0.15))
+    assert _run(tmp_path, _ring(0.6), _custom("A1", 10, 11, "SIG", strip)).status == (
+        "pass"
+    )
+
+
+def test_a_custom_pad_s_outline_turns_with_it(tmp_path):
+    """Turned 90 degrees, KiCad's counter-clockwise, the strip above reaches
+    left of its anchor: from (11, 10) it covers U1's pad, from (9, 10) not."""
+    strip = _poly((-0.2, -1.3), (0.2, -1.3), (0.2, 0.15), (-0.2, 0.15))
+    on = _custom("A1", 11, 10, "SIG", strip, angle=90)
+    off = _custom("A1", 9, 10, "SIG", strip, angle=90)
+    assert _run(tmp_path, _ring(0.6), on).status == "pass"
+    assert _run(tmp_path, _ring(0.6), off).status == "fail"
+
+
+def test_another_net_s_custom_pad_walls_a_pad_in(tmp_path):
+    """The missing side of the ring, drawn by a GND custom pad anchored off
+    to the right: before, the gate passed a pad that is sealed in."""
+    wall = _poly((-1.5, -0.7), (-1.3, -0.7), (-1.3, 0.7), (-1.5, 0.7))
+    r = _run(tmp_path, _ring(0.6, open_side=True), _custom("A1", 12, 10, "GND", wall))
+    assert [f.key for f in r.findings] == ["U1:1"]
+
+
+def test_a_custom_pad_s_unfilled_outline_and_lines_are_copper_too(tmp_path):
+    for shape in (
+        "(gr_line (start -1.4 -0.7) (end -1.4 0.7) (width 0.2))",
+        "(gr_rect (start -1.4 -0.7) (end -1.3 0.7) (width 0.2) (fill none))",
+        "(gr_curve (pts (xy -1.4 -0.7) (xy -1.4 -0.2) (xy -1.4 0.2) "
+        + "(xy -1.4 0.7)) (width 0.2))",
+    ):
+        wall = _custom("A1", 12, 10, "GND", shape)
+        r = _run(tmp_path, _ring(0.6, open_side=True), wall)
+        assert r.status == "fail", shape
+
+
+def test_a_custom_pad_does_not_join_itself(tmp_path):
+    """Its own outline is not other copper of its net: sealed in, it still
+    has no way out. And it starts from its whole outline, not its anchor."""
+    square = _poly((-0.25, -0.25), (0.25, -0.25), (0.25, 0.25), (-0.25, 0.25))
+    ring = "".join(
+        _track(*(v + d for v, d in zip(line, (5, 0, 5, 0))), "GND")
+        for line in ((9.4, 9.4, 10.6, 9.4), (9.4, 10.6, 10.6, 10.6),
+                     (9.4, 9.4, 9.4, 10.6), (10.6, 9.4, 10.6, 10.6))
+    )  # fmt: skip
+    r = _run(tmp_path, ring, _custom("A1", 15, 10, "SIG", square))
+    assert [f.key for f in r.findings] == ["A1:1"]
+    arm = _poly((-0.25, -0.1), (1.6, -0.1), (1.6, 0.1), (-0.25, 0.1))
+    assert _run(tmp_path, ring, _custom("A1", 15, 10, "SIG", arm)).status == "pass"

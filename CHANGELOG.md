@@ -23,6 +23,12 @@ sync` and then the gates.
   (only `jlcpcb` has one so far). Rails drawn only while the Gerbers are
   plotted are not in the board file: run the gate on the plotted copy with
   `--pcb`. This can fail a panel that passed.
+- **PCB-ESCAPE sees all of a custom pad's copper.** It read only the
+  anchor. ICARUS Rev B's chip antenna draws its strip as custom pads on
+  0.2 mm anchors, so six pads the strip joins were called walled in, and
+  another net's drawn copper would not have counted as a wall. A pad under
+  its own net's drawn copper now passes; one that such copper seals in now
+  fails, which can fail a board that passed.
 
 ## 0.9.0 (2026-12-29)
 
